@@ -200,7 +200,7 @@ export function App() {
   const [lobbyFirstId, setLobbyFirstId] = useState<string>("random");
   const [chatMessages, setChatMessages] = useState<ChatEntry[]>([]);
   const [chatDraft, setChatDraft] = useState("");
-  const [mobileChatOpen, setMobileChatOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const [unreadChat, setUnreadChat] = useState(0);
   const [matchHistory, setMatchHistory] = useState<MatchRecord[]>([]);
 
@@ -247,10 +247,11 @@ export function App() {
   const prevGameRef = useRef<GameView | null>(null);
   const latestGameRef = useRef<GameView | null>(null);
   const audioMenuRef = useRef<HTMLDetailsElement | null>(null);
+  const chatDrawerRef = useRef<HTMLElement | null>(null);
   const chatLogRef = useRef<HTMLDivElement | null>(null);
   const chatRoomRef = useRef("");
   const seenChatIdsRef = useRef<Set<string>>(new Set());
-  const mobileChatOpenRef = useRef(mobileChatOpen);
+  const chatOpenRef = useRef(chatOpen);
   const lastPromptKeyRef = useRef<string>("");
   const langRef = useRef(lang);
   const mutedRef = useRef(muted);
@@ -259,7 +260,7 @@ export function App() {
   mutedRef.current = muted;
   myIdRef.current = myId;
   latestGameRef.current = game;
-  mobileChatOpenRef.current = mobileChatOpen;
+  chatOpenRef.current = chatOpen;
 
   const t = useCallback((key: string) => TEXT[lang][key] ?? TEXT.en[key] ?? key, [lang]);
 
@@ -328,7 +329,7 @@ export function App() {
     if (!roomId) {
       chatRoomRef.current = "";
       seenChatIdsRef.current.clear();
-      setMobileChatOpen(false);
+      setChatOpen(false);
       setUnreadChat(0);
       return;
     }
@@ -343,17 +344,54 @@ export function App() {
     const othersIncoming = incoming.filter((entry) => entry.playerId !== myId);
     if (othersIncoming.length > 0) {
       playCue("chatReceive", mutedRef.current);
-      if (!mobileChatOpenRef.current && window.matchMedia("(max-width: 820px)").matches) {
+      if (!chatOpenRef.current) {
         setUnreadChat((count) => count + othersIncoming.length);
       }
     }
   }, [roomId, chatMessages, myId]);
 
   useEffect(() => {
-    if (mobileChatOpen) setUnreadChat(0);
-    document.documentElement.classList.toggle("chat-lock", mobileChatOpen);
-    return () => document.documentElement.classList.remove("chat-lock");
-  }, [mobileChatOpen]);
+    if (chatOpen) setUnreadChat(0);
+    document.documentElement.classList.toggle("chat-lock", chatOpen);
+    const drawer = chatDrawerRef.current;
+    const syncViewport = () => {
+      if (!drawer) return;
+      const vv = window.visualViewport;
+      if (!chatOpen || !vv || window.innerWidth > 680) {
+        drawer.style.bottom = "";
+        drawer.style.maxHeight = "";
+        drawer.style.paddingBottom = "";
+        return;
+      }
+      const layoutHeight = document.documentElement.clientHeight || window.innerHeight;
+      const keyboardOffset = Math.max(0, layoutHeight - (vv.offsetTop + vv.height));
+      drawer.style.bottom = `${Math.round(keyboardOffset)}px`;
+      drawer.style.maxHeight = `${Math.max(210, Math.round(vv.height - 14))}px`;
+      if (keyboardOffset > 40) drawer.style.paddingBottom = "10px";
+      else drawer.style.paddingBottom = "";
+      if (chatLogRef.current) chatLogRef.current.scrollTop = chatLogRef.current.scrollHeight;
+    };
+    syncViewport();
+    const vv = window.visualViewport;
+    if (chatOpen && vv) {
+      vv.addEventListener("resize", syncViewport);
+      vv.addEventListener("scroll", syncViewport);
+      window.addEventListener("resize", syncViewport);
+    }
+    return () => {
+      document.documentElement.classList.remove("chat-lock");
+      if (vv) {
+        vv.removeEventListener("resize", syncViewport);
+        vv.removeEventListener("scroll", syncViewport);
+      }
+      window.removeEventListener("resize", syncViewport);
+      if (drawer) {
+        drawer.style.bottom = "";
+        drawer.style.maxHeight = "";
+        drawer.style.paddingBottom = "";
+      }
+    };
+  }, [chatOpen]);
 
   useEffect(() => {
     const toEnd = () => {
@@ -362,7 +400,7 @@ export function App() {
     toEnd();
     const frame = requestAnimationFrame(toEnd);
     return () => cancelAnimationFrame(frame);
-  }, [chatMessages.length, mobileChatOpen]);
+  }, [chatMessages.length, chatOpen]);
 
   // Initialize LiveKit Media Client
   useEffect(() => {
@@ -382,13 +420,25 @@ export function App() {
       setSecondsLeft(null);
       return;
     }
-    const update = () => {
-      const rem = Math.max(0, Math.ceil((turnDeadline - Date.now()) / 1000));
+    let timerId = 0;
+    const tick = () => {
+      const msLeft = Math.max(0, turnDeadline - Date.now());
+      const rem = Math.ceil(msLeft / 1000);
       setSecondsLeft(rem);
+      if (msLeft <= 0 || document.hidden) return;
+      const nextTickDelay = (msLeft % 1000) || 1000;
+      timerId = window.setTimeout(tick, Math.max(50, nextTickDelay));
     };
-    update();
-    const id = window.setInterval(update, 250);
-    return () => window.clearInterval(id);
+    const onVisibility = () => {
+      window.clearTimeout(timerId);
+      if (!document.hidden) tick();
+    };
+    tick();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearTimeout(timerId);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [turnDeadline, roomId, game?.phase]);
 
   // Trigger Audio cues (always, even with reduceMotion) & Three.js 3D FX on every game state diff
@@ -948,7 +998,7 @@ export function App() {
     setSeatReactions({});
     setChatMessages([]);
     setChatDraft("");
-    setMobileChatOpen(false);
+    setChatOpen(false);
     setUnreadChat(0);
     setMatchHistory([]);
     setUnopenedSlots([]);
@@ -1039,8 +1089,8 @@ export function App() {
         audioMenuRef.current.open = false;
         return;
       }
-      if (mobileChatOpen) {
-        setMobileChatOpen(false);
+      if (chatOpen) {
+        setChatOpen(false);
       } else if (inspectRole) {
         setInspectRole(null);
       } else if (showReference) {
@@ -1063,12 +1113,13 @@ export function App() {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("pointerdown", onPointerDown);
     };
-  }, [mobileChatOpen, inspectRole, showReference, showRules, showTurnModal]);
+  }, [chatOpen, inspectRole, showReference, showRules, showTurnModal]);
 
   const handleToggleCamera = useCallback(async () => {
     const client = liveMediaRef.current;
     if (!client) return;
     if (!client.getSnapshot().connected && !client.getSnapshot().connecting) {
+      client.invalidateTicket();
       sendRoom("request-livekit-ticket");
     }
     const videoOn = await client.toggleVideo();
@@ -1079,6 +1130,7 @@ export function App() {
     const client = liveMediaRef.current;
     if (!client) return;
     if (!client.getSnapshot().connected && !client.getSnapshot().connecting) {
+      client.invalidateTicket();
       sendRoom("request-livekit-ticket");
     }
     const audioOn = await client.toggleAudio();
@@ -1100,80 +1152,7 @@ export function App() {
   };
 
   const renderRoomUtilities = () => (
-    <section className="room-utilities" aria-label={lang === "th" ? "แชตและประวัติห้อง" : "Room chat and match history"}>
-      {mobileChatOpen && (
-        <div
-          className="chat-backdrop"
-          aria-hidden="true"
-          onClick={() => setMobileChatOpen(false)}
-        />
-      )}
-      <section className="room-card room-chat mobile-chat-sheet" data-open={mobileChatOpen}>
-        <div className="room-card__heading">
-          <div><MessageCircle size={16} /><h2>{lang === "th" ? "แชตในห้อง" : "Room chat"}</h2></div>
-          <div className="room-chat__head-right">
-            <span>{chatMessages.length}/40</span>
-            <button
-              type="button"
-              className="icon-button mobile-chat-close"
-              aria-label={lang === "th" ? "ปิดแชต" : "Close chat"}
-              onClick={() => setMobileChatOpen(false)}
-            >
-              <X size={16} />
-            </button>
-          </div>
-        </div>
-        <div
-          className="room-chat__messages"
-          ref={chatLogRef}
-          role="log"
-          aria-live="polite"
-          aria-relevant="additions"
-        >
-          {chatMessages.length === 0 ? (
-            <p className="room-chat__empty">{lang === "th" ? "ยังไม่มีข้อความ…" : "No messages yet…"}</p>
-          ) : chatMessages.map((entry, idx) => {
-            const mine = entry.playerId === myId;
-            const prev = idx > 0 ? chatMessages[idx - 1] : undefined;
-            const grouped = Boolean(prev && prev.playerId === entry.playerId && entry.ts - prev.ts < 90_000);
-            const isSenderHost = Boolean(roomHostId && entry.playerId === roomHostId);
-            return (
-              <div
-                key={entry.id}
-                className={`chat-row ${mine ? "is-mine" : "is-other"}${grouped ? " is-grouped" : ""}`}
-              >
-                {!grouped && (
-                  <div className="chat-meta">
-                    <b className="chat-author">{mine ? t("you") : entry.playerName}</b>
-                    {!mine && isSenderHost && <span className="chat-host-tag">HOST</span>}
-                  </div>
-                )}
-                <div className="chat-bubble">{entry.text}</div>
-              </div>
-            );
-          })}
-        </div>
-        <form className="room-chat__form" onSubmit={handleChatSubmit}>
-          <label className="sr-only" htmlFor="room-chat-input">{lang === "th" ? "ข้อความแชต" : "Chat message"}</label>
-          <input
-            id="room-chat-input"
-            value={chatDraft}
-            maxLength={140}
-            onChange={(event) => setChatDraft(event.target.value)}
-            placeholder={lang === "th" ? "พิมพ์ข้อความไม่เกิน 140 ตัวอักษร" : "Message (up to 140 characters)"}
-          />
-          <button
-            type="submit"
-            className="button button--primary"
-            data-no-tap
-            disabled={!chatDraft.trim()}
-            aria-label={lang === "th" ? "ส่งข้อความ" : "Send message"}
-          >
-            <Send size={15} />
-          </button>
-        </form>
-      </section>
-
+    <section className="room-utilities" aria-label={lang === "th" ? "ประวัติแมตช์" : "Match history"}>
       <section className="room-card room-history">
         <div className="room-card__heading">
           <div><Clock size={16} /><h2>{lang === "th" ? "ประวัติแมตช์" : "Match history"}</h2></div>
@@ -1210,6 +1189,26 @@ export function App() {
         </a>
         <div className="topbar__right">
           <span className="table-chip"><i className="live-dot" />{online ? t("online") : t("local")}</span>
+          {roomId && (screen === "lobby" || screen === "game") && (
+            <button
+              type="button"
+              className={`icon-button chat-topbar-btn${chatOpen ? " is-open" : ""}${unreadChat > 0 && !chatOpen ? " has-unread" : ""}`}
+              aria-label={chatOpen ? (lang === "th" ? "ปิดแชต" : "Close chat") : (lang === "th" ? "เปิดแชต" : "Open chat")}
+              title={lang === "th" ? "แชตในห้อง" : "Room chat"}
+              aria-expanded={chatOpen}
+              onClick={() => {
+                if (audioMenuRef.current) audioMenuRef.current.open = false;
+                setChatOpen((open) => !open);
+              }}
+            >
+              <MessageCircle size={18} />
+              {!chatOpen && (
+                <span className={`unread-badge${unreadChat > 0 ? " is-unread" : " is-zero"}`}>
+                  {unreadChat > 99 ? "99+" : unreadChat}
+                </span>
+              )}
+            </button>
+          )}
           <button type="button" className="icon-button" onClick={() => setLang((l) => (l === "en" ? "th" : "en"))} aria-label="Toggle language" title={lang === "en" ? "เปลี่ยนเป็นภาษาไทย" : "Switch to English"}>
             {lang === "en" ? "TH" : "EN"}
           </button>
@@ -1726,7 +1725,7 @@ export function App() {
         })();
 
         return (
-          <main id="main-content" className="page-shell game-shell" tabIndex={-1}>
+          <main id="main-content" className={`page-shell game-shell${!isWinner ? " game-shell--mobile-hud" : ""}`} tabIndex={-1}>
             <section className="game-topline">
               <div className="game-topline__left">
                 <h1>{isWinner ? endHeading : t("statusPlaying")}</h1>
@@ -1959,56 +1958,56 @@ export function App() {
                   </div>
                 </section>
 
-                <div className="play-dock play-dock--clean">
-                  <section className="hand-panel">
-                    <div className="hand-heading">
-                      <div>
-                        <p className="eyebrow">{t("privateHand")}</p>
-                        <h2>{t("cardHand")}</h2>
+                <div className={`play-dock play-dock--clean${!isWinner ? " play-dock--mobile-hud" : ""}`}>
+                  <div className="play-dock__hud">
+                    <section className="hand-panel">
+                      <div className="hand-heading">
+                        <div>
+                          <p className="eyebrow">{t("privateHand")}</p>
+                          <h2>{t("cardHand")}</h2>
+                        </div>
+                        <div className="hand-meta">
+                          <span className="hand-coins"><Coin3D size={22} reduceMotion={reduceMotion} /><b>{handCoins}</b></span>
+                          <span className="hand-count">{hand?.influence.filter((c) => !c.faceUp).length ?? 0} / 2</span>
+                        </div>
                       </div>
-                      <div className="hand-meta">
-                        <span className="hand-coins"><Coin3D size={22} reduceMotion={reduceMotion} /><b>{handCoins}</b></span>
-                        <span className="hand-count">{hand?.influence.filter((c) => !c.faceUp).length ?? 0} / 2</span>
+                      <div className="hand-cards">
+                        {(hand?.influence ?? []).map((card) =>
+                          card.role && !card.faceUp && !isWinner && unopenedSlots.includes(card.index) ? (
+                            <button
+                              key={card.index}
+                              type="button"
+                              className="deck-back-card deck-back-card--hand holo-card"
+                              data-no-tap
+                              onPointerMove={(e) => holoPointerMove(e, reduceMotion)}
+                              onPointerLeave={holoPointerLeave}
+                              onClick={() => {
+                                playCue("reveal", muted);
+                                setUnopenedSlots((cur) => cur.filter((i) => i !== card.index));
+                              }}
+                            >
+                              <span className="holo-sheen" aria-hidden="true" />
+                              <span className="holo-glare" aria-hidden="true" />
+                              <span className="deck-back-card__crest"><Crown size={22} /></span>
+                              <span className="deck-back-card__label">{lang === "th" ? "ไพ่ใบใหม่ · แตะเปิดดู" : "New card · Tap to flip"}</span>
+                            </button>
+                          ) : card.role ? (
+                            <RoleCard
+                              key={card.index}
+                              role={card.role}
+                              lang={lang}
+                              compact
+                              revealed={card.faceUp}
+                              reduceMotion={reduceMotion}
+                              onInspect={setInspectRole}
+                            />
+                          ) : (
+                            <CardBack key={card.index} label={t("hidden")} />
+                          ),
+                        )}
                       </div>
-                    </div>
-                    <div className="hand-cards">
-                      {(hand?.influence ?? []).map((card) =>
-                        card.role && !card.faceUp && !isWinner && unopenedSlots.includes(card.index) ? (
-                          <button
-                            key={card.index}
-                            type="button"
-                            className="deck-back-card deck-back-card--hand holo-card"
-                            data-no-tap
-                            onPointerMove={(e) => holoPointerMove(e, reduceMotion)}
-                            onPointerLeave={holoPointerLeave}
-                            onClick={() => {
-                              playCue("reveal", muted);
-                              setUnopenedSlots((cur) => cur.filter((i) => i !== card.index));
-                            }}
-                          >
-                            <span className="holo-sheen" aria-hidden="true" />
-                            <span className="holo-glare" aria-hidden="true" />
-                            <span className="deck-back-card__crest"><Crown size={22} /></span>
-                            <span className="deck-back-card__label">{lang === "th" ? "ไพ่ใบใหม่ · แตะเปิดดู" : "New card · Tap to flip"}</span>
-                          </button>
-                        ) : card.role ? (
-                          <RoleCard
-                            key={card.index}
-                            role={card.role}
-                            lang={lang}
-                            compact
-                            revealed={card.faceUp}
-                            reduceMotion={reduceMotion}
-                            onInspect={setInspectRole}
-                          />
-                        ) : (
-                          <CardBack key={card.index} label={t("hidden")} />
-                        ),
-                      )}
-                    </div>
-                  </section>
+                    </section>
 
-                  <div className="play-dock__feed">
                     {!isWinner && (
                       <section className={`turn-status-bar${needsMyInput ? " is-ready" : ""}`}>
                         {needsMyInput ? (
@@ -2026,25 +2025,25 @@ export function App() {
                         )}
                       </section>
                     )}
-
-                    <section className="chronicle">
-                      <div className="panel-card__heading">
-                        <span className="eyebrow">03 / {lang === "th" ? "บันทึก" : "CHRONICLE"}</span>
-                        <span className="chronicle-counter">{String(game.log.length).padStart(2, "0")}</span>
-                      </div>
-                      <div className="chronicle-list">
-                        {game.log.slice(-12).reverse().map((line, i) => {
-                          const { kind, tag } = classifyLog(line);
-                          return (
-                            <p key={`${game.log.length - i}-${line}`} className={`chronicle-entry chronicle-entry--${kind}${i === 0 ? " is-latest" : ""}`}>
-                              <span className="chronicle-badge" aria-hidden="true">{tag}</span>
-                              <span className="chronicle-text">{renderLogTokens(line, lang, playerNames)}</span>
-                            </p>
-                          );
-                        })}
-                      </div>
-                    </section>
                   </div>
+
+                  <section className="chronicle">
+                    <div className="panel-card__heading">
+                      <span className="eyebrow">03 / {lang === "th" ? "บันทึก" : "CHRONICLE"}</span>
+                      <span className="chronicle-counter">{String(game.log.length).padStart(2, "0")}</span>
+                    </div>
+                    <div className="chronicle-list">
+                      {game.log.slice(-12).reverse().map((line, i) => {
+                        const { kind, tag } = classifyLog(line);
+                        return (
+                          <p key={`${game.log.length - i}-${line}`} className={`chronicle-entry chronicle-entry--${kind}${i === 0 ? " is-latest" : ""}`}>
+                            <span className="chronicle-badge" aria-hidden="true">{tag}</span>
+                            <span className="chronicle-text">{renderLogTokens(line, lang, playerNames)}</span>
+                          </p>
+                        );
+                      })}
+                    </div>
+                  </section>
                 </div>
               </section>
             </div>
@@ -2327,17 +2326,86 @@ export function App() {
           </div>
         </div>
       )}
-      {roomId && (screen === "lobby" || screen === "game") && !mobileChatOpen && !dealActive && !replacementDraw && !showTurnModal && !inspectRole && !showRules && !showReference && (
-        <button
-          type="button"
-          className="mobile-chat-toggle"
-          aria-label={lang === "th" ? "เปิดแชต" : "Open chat"}
-          onClick={() => setMobileChatOpen(true)}
-        >
-          <MessageCircle size={19} />
-          <span>{lang === "th" ? "แชต" : "Chat"}</span>
-          {unreadChat > 0 && <span className="unread-badge">{unreadChat > 99 ? "99+" : unreadChat}</span>}
-        </button>
+      {roomId && (screen === "lobby" || screen === "game") && (
+        <>
+          {chatOpen && (
+            <div
+              className="chat-backdrop"
+              aria-hidden="true"
+              onClick={() => setChatOpen(false)}
+            />
+          )}
+          <aside
+            ref={chatDrawerRef}
+            className="room-card room-chat chat-drawer"
+            data-open={chatOpen}
+            aria-label={lang === "th" ? "แชตในห้อง" : "Room chat"}
+          >
+            <div className="room-card__heading">
+              <div><MessageCircle size={16} /><h2>{lang === "th" ? "แชตในห้อง" : "Room chat"}</h2></div>
+              <div className="room-chat__head-right">
+                <span>{chatMessages.length}/40</span>
+                <button
+                  type="button"
+                  className="icon-button chat-drawer__close"
+                  aria-label={lang === "th" ? "ปิดแชต" : "Close chat"}
+                  onClick={() => setChatOpen(false)}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+            <div
+              className="room-chat__messages"
+              ref={chatLogRef}
+              role="log"
+              aria-live="polite"
+              aria-relevant="additions"
+            >
+              {chatMessages.length === 0 ? (
+                <p className="room-chat__empty">{lang === "th" ? "ยังไม่มีข้อความ…" : "No messages yet…"}</p>
+              ) : chatMessages.map((entry, idx) => {
+                const mine = entry.playerId === myId;
+                const prev = idx > 0 ? chatMessages[idx - 1] : undefined;
+                const grouped = Boolean(prev && prev.playerId === entry.playerId && entry.ts - prev.ts < 90_000);
+                const isSenderHost = Boolean(roomHostId && entry.playerId === roomHostId);
+                return (
+                  <div
+                    key={entry.id}
+                    className={`chat-row ${mine ? "is-mine" : "is-other"}${grouped ? " is-grouped" : ""}`}
+                  >
+                    {!grouped && (
+                      <div className="chat-meta">
+                        <b className="chat-author">{mine ? t("you") : entry.playerName}</b>
+                        {!mine && isSenderHost && <span className="chat-host-tag">HOST</span>}
+                      </div>
+                    )}
+                    <div className="chat-bubble">{entry.text}</div>
+                  </div>
+                );
+              })}
+            </div>
+            <form className="room-chat__form" onSubmit={handleChatSubmit}>
+              <label className="sr-only" htmlFor="room-chat-input">{lang === "th" ? "ข้อความแชต" : "Chat message"}</label>
+              <input
+                id="room-chat-input"
+                value={chatDraft}
+                maxLength={140}
+                onChange={(event) => setChatDraft(event.target.value)}
+                placeholder={lang === "th" ? "พิมพ์ข้อความไม่เกิน 140 ตัวอักษร" : "Message (up to 140 characters)"}
+              />
+              <button
+                type="submit"
+                className="button button--primary"
+                data-no-tap
+                disabled={!chatDraft.trim()}
+                aria-label={lang === "th" ? "ส่งข้อความ" : "Send message"}
+              >
+                <Send size={15} />
+              </button>
+            </form>
+          </aside>
+        </>
       )}
     </>
   );

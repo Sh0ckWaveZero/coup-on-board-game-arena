@@ -48,7 +48,33 @@ let bgmLfo: OscillatorNode | null = null;
 let bgmPluckTimer = 0;
 let bgmEnabled = false;
 let bgmVolume = 0.45;
+let bgmPausedByVisibility = false;
+let visibilityListenerBound = false;
 let audioSessionType: "" | "playback" | "play-and-record" = "";
+
+function bindAudioVisibility(): void {
+  if (visibilityListenerBound || typeof document === "undefined") return;
+  visibilityListenerBound = true;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      if (bgmEnabled) {
+        bgmPausedByVisibility = true;
+        cancelAnimationFrame(bgmFadeRaf);
+        bgmFadeRaf = 0;
+        if (bgmTrack && !bgmTrack.paused) bgmTrack.pause();
+        stopProceduralBgm();
+      }
+      if (sharedCtx && sharedCtx.state === "running" && audioSessionType !== "play-and-record") {
+        void sharedCtx.suspend().catch(() => {});
+      }
+      return;
+    }
+    if (bgmPausedByVisibility) {
+      bgmPausedByVisibility = false;
+      if (bgmEnabled) startAmbientTrack();
+    }
+  });
+}
 
 export function setAudioSession(type: "playback" | "play-and-record"): void {
   if (type === audioSessionType) return;
@@ -253,8 +279,14 @@ function startBgmNodes(ctx: AudioContext): void {
 }
 
 export function setBgmEnabled(enabled: boolean): void {
+  bindAudioVisibility();
   bgmEnabled = enabled;
+  bgmPausedByVisibility = false;
   if (enabled) {
+    if (typeof document !== "undefined" && document.hidden) {
+      bgmPausedByVisibility = true;
+      return;
+    }
     startAmbientTrack();
     return;
   }
@@ -402,6 +434,8 @@ function scheduleSwoosh(ctx: AudioContext, dest: AudioNode, startTime: number, f
 
 export function playCue(kind: CueKind = "tap", muted = false, count = 1): void {
   if (muted) return;
+  if (typeof document !== "undefined" && document.hidden) return;
+  bindAudioVisibility();
   const context = getAudioContext();
   if (!context) return;
   if (context.state === "suspended") {
@@ -911,6 +945,7 @@ export function startHeartbeat(intense = false, muted = false): void {
   if (!ctx) return;
 
   const beat = () => {
+    if (typeof document !== "undefined" && document.hidden) return;
     if (!sharedCtx || sharedCtx.state !== "running") return;
     playHeartbeatPulse(sharedCtx, intense);
   };

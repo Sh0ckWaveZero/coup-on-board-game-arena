@@ -16,6 +16,17 @@ const VIDEO_CONSTRAINTS: MediaTrackConstraints = {
   frameRate: { ideal: 15, max: 20 },
 };
 
+const MOBILE_VIDEO_CONSTRAINTS: MediaTrackConstraints = {
+  facingMode: "user",
+  width: { ideal: 240, max: 320 },
+  height: { ideal: 180, max: 240 },
+  frameRate: { ideal: 12, max: 15 },
+};
+
+function isCoarsePointerDevice(): boolean {
+  return typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: coarse)").matches);
+}
+
 export interface MediaSnapshot {
   connected: boolean;
   connecting: boolean;
@@ -73,6 +84,12 @@ export class LiveKitMedia {
     return this.room === room && this.roomVersion === version;
   }
 
+  invalidateTicket(): void {
+    if (this.room?.state !== ConnectionState.Connected && !this.connectPromise) {
+      this.lastTicket = null;
+    }
+  }
+
   private resolveTicketWaiters(ok: boolean): void {
     if (!this.ticketWaiters.length) return;
     const waiters = this.ticketWaiters.splice(0);
@@ -110,7 +127,7 @@ export class LiveKitMedia {
       this.room &&
       this.selfId === selfId &&
       this.lastTicket?.url === url &&
-      (this.connectPromise || this.room.state === ConnectionState.Connected)
+      (this.room.state === ConnectionState.Connected || (this.connectPromise && this.lastTicket?.token === token))
     ) {
       this.lastTicket = { url, token, selfId };
       const ok = this.connectPromise ? await this.connectPromise : true;
@@ -125,7 +142,7 @@ export class LiveKitMedia {
     this.emit();
 
     const room = new Room({
-      adaptiveStream: false,
+      adaptiveStream: true,
       dynacast: true,
       stopLocalTrackOnUnpublish: true,
     });
@@ -185,6 +202,7 @@ export class LiveKitMedia {
       this.videoOn = false;
       this.wants.audio = false;
       this.wants.video = false;
+      this.lastTicket = null;
       setAudioSession("playback");
       this.streams.clear();
       this.speaking.clear();
@@ -210,6 +228,7 @@ export class LiveKitMedia {
       } catch (err) {
         if (this.isCurrent(room, version)) {
           this.connecting = false;
+          this.lastTicket = null;
           const detail = err instanceof Error && err.message ? ` (${err.message})` : "";
           this.onError(`Unable to connect to LiveKit media server.${detail}`);
           await this.disconnect(false);
@@ -269,8 +288,9 @@ export class LiveKitMedia {
         return track;
       });
     }
+    const videoConstraints = isCoarsePointerDevice() ? MOBILE_VIDEO_CONSTRAINTS : VIDEO_CONSTRAINTS;
     return navigator.mediaDevices
-      .getUserMedia({ video: VIDEO_CONSTRAINTS, audio: false })
+      .getUserMedia({ video: videoConstraints, audio: false })
       .catch((err) => {
         const name = err instanceof Error ? err.name : "";
         if (name === "OverconstrainedError" || name === "ConstraintNotSatisfiedError") {
@@ -353,7 +373,20 @@ export class LiveKitMedia {
               rawTrack.stop();
               return;
             }
-            const pub = await room.localParticipant.publishTrack(rawTrack, { source });
+            const coarse = isCoarsePointerDevice();
+            const pub = await room.localParticipant.publishTrack(
+              rawTrack,
+              kind === "video"
+                ? {
+                    source,
+                    simulcast: false,
+                    videoEncoding: {
+                      maxBitrate: coarse ? 150_000 : 280_000,
+                      maxFramerate: coarse ? 12 : 18,
+                    },
+                  }
+                : { source },
+            );
             acquiredTrack = null; // Owned by LiveKit LocalTrackPublication now
             const publishedTrack = pub.track?.mediaStreamTrack ?? rawTrack;
             publishedTrack.addEventListener(
@@ -415,6 +448,7 @@ export class LiveKitMedia {
     const existing = this.room?.localParticipant.getTrackPublication(Track.Source.Microphone);
     const needCapture = enable && !(existing?.track && existing.track.mediaStreamTrack.readyState === "live");
     const capturedPromise = needCapture ? this.captureRawTrack("audio") : null;
+    capturedPromise?.catch(() => {});
     await this.applyKind("audio", capturedPromise);
     return this.audioOn;
   }
@@ -429,6 +463,7 @@ export class LiveKitMedia {
     const existing = this.room?.localParticipant.getTrackPublication(Track.Source.Camera);
     const needCapture = enable && !(existing?.track && existing.track.mediaStreamTrack.readyState === "live");
     const capturedPromise = needCapture ? this.captureRawTrack("video") : null;
+    capturedPromise?.catch(() => {});
     await this.applyKind("video", capturedPromise);
     return this.videoOn;
   }

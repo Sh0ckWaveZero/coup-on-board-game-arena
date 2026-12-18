@@ -205,7 +205,9 @@ export class ThreeFxEngine {
   private ambientEmbers: Points | null = null;
   private emberVel: Float32Array = new Float32Array(0);
   private reducedMotion = false;
+  private coarsePointer = false;
   private onResizeBound: () => void;
+  private onVisibilityBound: () => void;
 
   private coinGeo = new CylinderGeometry(13, 13, 3.8, 8);
   private coinInnerGeo = new CylinderGeometry(9.4, 9.4, 4.15, 8);
@@ -222,7 +224,9 @@ export class ThreeFxEngine {
 
   constructor(private container: HTMLElement, reducedMotion = false) {
     this.reducedMotion = reducedMotion;
+    this.coarsePointer = typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: coarse)").matches);
     this.onResizeBound = () => this.resize();
+    this.onVisibilityBound = () => this.handleVisibilityChange();
     this.glowTex = makeGlowTexture();
     this.streakTex = makeStreakTexture();
     this.crescentTex = makeCrescentTexture();
@@ -230,14 +234,19 @@ export class ThreeFxEngine {
     this.beamTex = makeBeamTexture();
 
     try {
-      this.renderer = new WebGLRenderer({ alpha: true, antialias: true, powerPreference: "high-performance" });
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      this.renderer = new WebGLRenderer({
+        alpha: true,
+        antialias: !this.coarsePointer,
+        powerPreference: this.coarsePointer ? "low-power" : "high-performance",
+      });
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.coarsePointer ? 1 : 2));
       this.renderer.domElement.style.position = "fixed";
       this.renderer.domElement.style.inset = "0";
       this.renderer.domElement.style.width = "100%";
       this.renderer.domElement.style.height = "100%";
       this.renderer.domElement.style.pointerEvents = "none";
       this.renderer.domElement.style.zIndex = "60";
+      this.renderer.domElement.style.display = "none";
       this.container.append(this.renderer.domElement);
 
       const ambient = new AmbientLight(0xfff1d0, 1.4);
@@ -248,18 +257,70 @@ export class ThreeFxEngine {
       this.scene.add(ambient, key, rim);
 
       this.resize();
-      this.initAmbientEmbers();
+      if (!this.coarsePointer) this.initAmbientEmbers();
       window.addEventListener("resize", this.onResizeBound);
-      this.lastTime = performance.now();
-      this.loop(this.lastTime);
+      document.addEventListener("visibilitychange", this.onVisibilityBound);
+      this.syncLoopState();
     } catch {
       this.renderer = null;
     }
   }
 
+  private shouldRunEmbers(): boolean {
+    return Boolean(this.ambientEmbers) && !this.reducedMotion && !this.coarsePointer;
+  }
+
+  private shouldRunLoop(): boolean {
+    if (!this.renderer) return false;
+    if (typeof document !== "undefined" && document.hidden) return false;
+    return this.animations.length > 0 || this.shouldRunEmbers();
+  }
+
+  private enqueueAnimation(anim: ActiveAnim): void {
+    this.animations.push(anim);
+    this.syncLoopState();
+  }
+
+  private syncLoopState(): void {
+    if (!this.renderer) return;
+    if (this.shouldRunLoop()) {
+      this.renderer.domElement.style.display = "block";
+      if (!this.raf) {
+        this.lastTime = performance.now();
+        this.raf = requestAnimationFrame((t) => this.loop(t));
+      }
+      return;
+    }
+    if (this.raf) {
+      cancelAnimationFrame(this.raf);
+      this.raf = 0;
+    }
+    if (typeof document === "undefined" || !document.hidden) {
+      if (this.ambientEmbers) this.ambientEmbers.visible = this.shouldRunEmbers();
+      this.renderer.render(this.scene, this.camera);
+    }
+    if (this.animations.length === 0 && !this.shouldRunEmbers()) {
+      this.renderer.domElement.style.display = "none";
+    }
+  }
+
+  private handleVisibilityChange(): void {
+    if (!this.renderer) return;
+    if (document.hidden) {
+      if (this.raf) {
+        cancelAnimationFrame(this.raf);
+        this.raf = 0;
+      }
+      return;
+    }
+    this.lastTime = performance.now();
+    this.syncLoopState();
+  }
+
   setReducedMotion(value: boolean): void {
     this.reducedMotion = value;
-    if (this.ambientEmbers) this.ambientEmbers.visible = !value;
+    if (this.ambientEmbers) this.ambientEmbers.visible = this.shouldRunEmbers();
+    this.syncLoopState();
   }
 
   private resize(): void {
@@ -326,7 +387,7 @@ export class ThreeFxEngine {
     this.scene.add(mesh);
 
     let time = 0;
-    this.animations.push({
+    this.enqueueAnimation({
       update: (dt) => {
         time += dt;
         const p = Math.min(1, time / duration);
@@ -361,7 +422,7 @@ export class ThreeFxEngine {
     this.scene.add(mesh);
 
     let time = -delay;
-    this.animations.push({
+    this.enqueueAnimation({
       update: (dt) => {
         time += dt;
         if (time < 0) {
@@ -412,7 +473,7 @@ export class ThreeFxEngine {
       let time = 0;
       const duration = 0.58 + Math.random() * 0.22;
 
-      this.animations.push({
+      this.enqueueAnimation({
         update: (dt) => {
           time += dt;
           const p = Math.min(1, time / duration);
@@ -487,7 +548,7 @@ export class ThreeFxEngine {
       let time = -delay;
       let trailAccum = 0;
 
-      this.animations.push({
+      this.enqueueAnimation({
         update: (dt) => {
           time += dt;
           if (time < 0) {
@@ -573,7 +634,7 @@ export class ThreeFxEngine {
     const duration = 0.36;
     let trailTimer = 0;
 
-    this.animations.push({
+    this.enqueueAnimation({
       update: (dt) => {
         time += dt;
         const p = Math.min(1, time / duration);
@@ -658,7 +719,7 @@ export class ThreeFxEngine {
 
     let time = 0;
     const duration = 0.44;
-    this.animations.push({
+    this.enqueueAnimation({
       update: (dt) => {
         time += dt;
         const p = Math.min(1, time / duration);
@@ -718,7 +779,7 @@ export class ThreeFxEngine {
 
     let time = 0;
     const duration = 0.88;
-    this.animations.push({
+    this.enqueueAnimation({
       update: (dt) => {
         time += dt;
         const p = Math.min(1, time / duration);
@@ -795,7 +856,7 @@ export class ThreeFxEngine {
       let time = -cfg.delay;
       const duration = 0.58;
 
-      this.animations.push({
+      this.enqueueAnimation({
         update: (dt) => {
           time += dt;
           if (time < 0) {
@@ -872,7 +933,7 @@ export class ThreeFxEngine {
 
       let time = 0;
       const duration = 0.68;
-      this.animations.push({
+      this.enqueueAnimation({
         update: (dt) => {
           time += dt;
           const p = Math.min(1, time / duration);
@@ -935,7 +996,7 @@ export class ThreeFxEngine {
       const arcAmp = (28 + (i % 4) * 14) * arcSign;
       let time = -delay;
 
-      this.animations.push({
+      this.enqueueAnimation({
         update: (dt) => {
           time += dt;
           if (time < 0) return true;
@@ -1028,7 +1089,7 @@ export class ThreeFxEngine {
     let time = 0;
     let flickerAccum = 0;
     const duration = 0.52;
-    this.animations.push({
+    this.enqueueAnimation({
       update: (dt) => {
         time += dt;
         flickerAccum += dt;
@@ -1069,7 +1130,7 @@ export class ThreeFxEngine {
 
       let bt = -idx * 0.04;
       const bDur = 0.42;
-      this.animations.push({
+      this.enqueueAnimation({
         update: (dt) => {
           bt += dt;
           if (bt < 0) {
@@ -1121,7 +1182,7 @@ export class ThreeFxEngine {
     this.scene.add(mesh);
 
     let time = -delay;
-    this.animations.push({
+    this.enqueueAnimation({
       update: (dt) => {
         time += dt;
         if (time < 0) {
@@ -1217,7 +1278,7 @@ export class ThreeFxEngine {
       const baseScale = 0.95 + Math.random() * 0.5;
       let time = -delay;
 
-      this.animations.push({
+      this.enqueueAnimation({
         update: (dt) => {
           time += dt;
           if (time < 0) return true;
@@ -1273,7 +1334,7 @@ export class ThreeFxEngine {
       const ry = (Math.random() - 0.5) * 10;
       let time = -delay;
 
-      this.animations.push({
+      this.enqueueAnimation({
         update: (dt) => {
           time += dt;
           if (time < 0) return true;
@@ -1306,7 +1367,7 @@ export class ThreeFxEngine {
     for (const fw of fireworks) {
       let elapsed = 0;
       let fired = false;
-      this.animations.push({
+      this.enqueueAnimation({
         update: (dt) => {
           elapsed += dt;
           if (!fired && elapsed >= fw.delay) {
@@ -1353,7 +1414,7 @@ export class ThreeFxEngine {
     this.scene.add(points);
 
     let time = 0;
-    this.animations.push({
+    this.enqueueAnimation({
       update: (dt) => {
         time += dt;
         const p = Math.min(1, time / duration);
@@ -1376,12 +1437,14 @@ export class ThreeFxEngine {
   }
 
   private loop(now: number): void {
-    this.raf = requestAnimationFrame((t) => this.loop(t));
-    if (!this.renderer) return;
+    if (!this.shouldRunLoop()) {
+      this.raf = 0;
+      return;
+    }
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
 
-    if (this.ambientEmbers && !this.reducedMotion) {
+    if (this.ambientEmbers && this.shouldRunEmbers()) {
       const attr = this.ambientEmbers.geometry.getAttribute("position") as BufferAttribute;
       for (let i = 0; i < attr.count; i += 1) {
         let x = attr.getX(i) + this.emberVel[i * 2] * dt;
@@ -1403,12 +1466,22 @@ export class ThreeFxEngine {
       }
     }
 
-    this.renderer.render(this.scene, this.camera);
+    this.renderer?.render(this.scene, this.camera);
+    if (this.shouldRunLoop()) {
+      this.raf = requestAnimationFrame((t) => this.loop(t));
+    } else {
+      this.raf = 0;
+      if (this.renderer && this.animations.length === 0 && !this.shouldRunEmbers()) {
+        this.renderer.domElement.style.display = "none";
+      }
+    }
   }
 
   dispose(): void {
     cancelAnimationFrame(this.raf);
+    this.raf = 0;
     window.removeEventListener("resize", this.onResizeBound);
+    document.removeEventListener("visibilitychange", this.onVisibilityBound);
     for (const anim of this.animations) anim.dispose();
     this.animations = [];
     this.coinGeo.dispose();

@@ -30,18 +30,26 @@ class SharedCoinEngine {
   private subscribers = new Set<CoinSubscriber>();
   private raf = 0;
   private lastTime = 0;
+  private lastDraw = 0;
   private initialized = false;
+  private coarsePointer = false;
+  private visibilityBound = false;
 
   private init(): boolean {
     if (this.initialized) return Boolean(this.renderer);
     this.initialized = true;
+    this.coarsePointer = typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: coarse)").matches);
     try {
-      this.renderer = new WebGLRenderer({ alpha: true, antialias: true, powerPreference: "low-power" });
+      this.renderer = new WebGLRenderer({ alpha: true, antialias: !this.coarsePointer, powerPreference: "low-power" });
       this.renderer.setPixelRatio(1);
       this.renderer.setSize(RENDER_SIZE, RENDER_SIZE, false);
     } catch {
       this.renderer = null;
       return false;
+    }
+    if (!this.visibilityBound && typeof document !== "undefined") {
+      this.visibilityBound = true;
+      document.addEventListener("visibilitychange", () => this.syncLoop());
     }
 
     this.camera.position.set(0, 0.14, 4.15);
@@ -101,10 +109,7 @@ class SharedCoinEngine {
     if (!this.init()) return () => {};
     this.subscribers.add(sub);
     this.paintOnce(performance.now());
-    if (!this.raf && this.shouldAnimate()) {
-      this.lastTime = performance.now();
-      this.raf = requestAnimationFrame((t) => this.loop(t));
-    }
+    this.syncLoop();
     return () => {
       this.subscribers.delete(sub);
       if (this.subscribers.size === 0 && this.raf) {
@@ -115,10 +120,28 @@ class SharedCoinEngine {
   }
 
   private shouldAnimate(): boolean {
+    if (this.coarsePointer) return false;
+    if (typeof document !== "undefined" && document.hidden) return false;
     for (const sub of this.subscribers) {
       if (!sub.reduceMotion) return true;
     }
     return false;
+  }
+
+  private syncLoop(): void {
+    if (this.subscribers.size > 0 && this.shouldAnimate()) {
+      if (!this.raf) {
+        const now = performance.now();
+        this.lastTime = now;
+        this.lastDraw = now;
+        this.raf = requestAnimationFrame((t) => this.loop(t));
+      }
+      return;
+    }
+    if (this.raf) {
+      cancelAnimationFrame(this.raf);
+      this.raf = 0;
+    }
   }
 
   private paintOnce(now: number): void {
@@ -126,11 +149,12 @@ class SharedCoinEngine {
     if (!this.shouldAnimate()) {
       this.coinGroup.rotation.set(0.18, 0.38, 0);
     } else {
-      const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
+      const dt = Math.min(0.1, Math.max(0.001, (now - this.lastTime) / 1000));
       this.coinGroup.rotation.y += dt * 1.65;
       this.coinGroup.rotation.x = 0.16 + Math.sin(now * 0.0018) * 0.12;
     }
     this.lastTime = now;
+    this.lastDraw = now;
     this.renderer.render(this.scene, this.camera);
     const source = this.renderer.domElement;
     for (const sub of this.subscribers) {
@@ -146,7 +170,10 @@ class SharedCoinEngine {
       this.raf = 0;
       return;
     }
-    this.paintOnce(now);
+    const minInterval = this.coarsePointer ? 1000 / 24 : 0;
+    if (!minInterval || now - this.lastDraw >= minInterval) {
+      this.paintOnce(now);
+    }
     this.raf = requestAnimationFrame((t) => this.loop(t));
   }
 }
@@ -159,7 +186,8 @@ export function Coin3D({ size = 22, reduceMotion = false }: { size?: number; red
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const coarse = Boolean(window.matchMedia?.("(pointer: coarse)").matches);
+    const dpr = Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2);
     canvas.width = Math.round(size * dpr);
     canvas.height = Math.round(size * dpr);
     return sharedCoin.subscribe({ canvas, reduceMotion });

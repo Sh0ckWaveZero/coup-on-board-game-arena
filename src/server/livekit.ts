@@ -45,9 +45,10 @@ export class RoomConference {
       })
       .catch((error) => {
         this.setup = undefined;
-        throw error;
+        console.warn("LiveKit createRoom pre-setup failed; falling back to JWT room auto-create:", error instanceof Error ? error.message : error);
       });
-    await this.setup;
+    // Do not block ticket issuance on outbound HTTP createRoom; LiveKit creates the room on join with the JWT.
+    void this.setup;
     if (this.closed) return null;
     const jwt = new AccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET, {
       identity,

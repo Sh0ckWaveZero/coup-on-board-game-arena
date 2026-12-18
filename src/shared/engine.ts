@@ -349,7 +349,8 @@ export function localizeError(message: string | undefined, lang: Lang = "en"): s
   if (!message) return "";
   if (lang !== "th") return message;
   if (message.startsWith("Unable to connect to LiveKit media server.")) {
-    return "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เสียงและวิดีโอได้";
+    const detail = message.slice("Unable to connect to LiveKit media server.".length).trim();
+    return detail ? `ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เสียงและวิดีโอได้ ${detail}` : "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เสียงและวิดีโอได้";
   }
   return TH_ERROR_MAP[message] ?? message;
 }

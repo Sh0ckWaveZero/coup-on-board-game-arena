@@ -55,9 +55,18 @@ export function MediaStrip({
   onToggleMic: () => void;
 }) {
   const t = (key: string) => TEXT[lang][key] ?? TEXT.en[key] ?? key;
+  const anyVideo = players.some((p) => Boolean(media.streams.get(p.id)?.getVideoTracks().some((tr) => tr.readyState === "live" && tr.enabled)));
+  const activeVoicePlayers = players.filter((p) => {
+    const self = p.id === myId;
+    const stream = media.streams.get(p.id);
+    const hasAudio = self
+      ? media.audioOn
+      : Boolean(stream?.getAudioTracks().some((tr) => tr.readyState === "live" && tr.enabled));
+    return hasAudio || media.speaking.has(p.id);
+  });
 
   return (
-    <section className="media-panel">
+    <section className={`media-panel${anyVideo ? " has-video-grid" : " is-compact-voice"}`}>
       <div className="media-panel__heading">
         <div>
           <p className="eyebrow">{t("mediaTitle")}</p>
@@ -66,7 +75,9 @@ export function MediaStrip({
               ? (lang === "th" ? "ตั้งค่า LIVEKIT_URL เพื่อเปิดเสียง/วิดีโอ" : "Configure LIVEKIT_URL for voice & video")
               : media.connecting
                 ? (lang === "th" ? "กำลังเชื่อมต่อเซิร์ฟเวอร์เสียง/วิดีโอ…" : "Connecting voice & video…")
-                : t("mediaHint")}
+                : anyVideo || activeVoicePlayers.length > 0
+                  ? t("mediaHint")
+                  : (lang === "th" ? "กดเปิดไมค์หรือกล้องได้ทุกเมื่อ" : "Mic & camera ready anytime")}
           </small>
         </div>
         <div className="media-controls">
@@ -80,34 +91,61 @@ export function MediaStrip({
           </button>
         </div>
       </div>
-      <div className="media-tiles">
-        {players.map((player) => {
-          const self = player.id === myId;
-          const stream = media.streams.get(player.id);
-          const hasVideo = Boolean(stream?.getVideoTracks().some((tr) => tr.readyState === "live" && tr.enabled));
-          const hasAudio = self
-            ? media.audioOn
-            : Boolean(stream?.getAudioTracks().some((tr) => tr.readyState === "live" && tr.enabled));
-          const isSpeaking = media.speaking.has(player.id);
-          return (
-            <article key={player.id} className={`media-tile${self ? " is-self" : ""}${hasVideo ? " has-video" : ""}${isSpeaking ? " is-speaking" : ""}`}>
-              <div className="media-tile__screen">
-                {stream && <StreamElement stream={stream} self={self} />}
-                {!hasVideo && (
-                  <div className="media-avatar">
-                    <span>{initials(player.name)}</span>
-                    <small>{player.connected === false ? t("disconnected") : t("noCamera")}</small>
+
+      {anyVideo ? (
+        <div className="media-tiles">
+          {players.map((player) => {
+            const self = player.id === myId;
+            const stream = media.streams.get(player.id);
+            const hasVideo = Boolean(stream?.getVideoTracks().some((tr) => tr.readyState === "live" && tr.enabled));
+            const hasAudio = self
+              ? media.audioOn
+              : Boolean(stream?.getAudioTracks().some((tr) => tr.readyState === "live" && tr.enabled));
+            const isSpeaking = media.speaking.has(player.id);
+            return (
+              <article key={player.id} className={`media-tile${self ? " is-self" : ""}${hasVideo ? " has-video" : ""}${isSpeaking ? " is-speaking" : ""}`}>
+                <div className="media-tile__screen">
+                  {stream && <StreamElement stream={stream} self={self} />}
+                  {!hasVideo && (
+                    <div className="media-avatar">
+                      <span>{initials(player.name)}</span>
+                      <small>{player.connected === false ? t("disconnected") : t("noCamera")}</small>
+                    </div>
+                  )}
+                  <div className="media-tile__badge">
+                    <i className={hasAudio || isSpeaking ? "mic-live" : "mic-muted"}>{hasAudio || isSpeaking ? <Mic size={12} /> : <MicOff size={12} />}</i>
+                    <span>{self ? t("you") : player.name}</span>
                   </div>
-                )}
-                <div className="media-tile__badge">
-                  <i className={hasAudio || isSpeaking ? "mic-live" : "mic-muted"}>{hasAudio || isSpeaking ? <Mic size={12} /> : <MicOff size={12} />}</i>
-                  <span>{self ? t("you") : player.name}</span>
                 </div>
-              </div>
-            </article>
-          );
-        })}
-      </div>
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        <>
+          {activeVoicePlayers.length > 0 && (
+            <div className="media-voice-strip" aria-label={t("mediaTitle")}>
+              {activeVoicePlayers.map((player) => {
+                const self = player.id === myId;
+                const isSpeaking = media.speaking.has(player.id);
+                return (
+                  <span key={player.id} className={`media-voice-pill${self ? " is-self" : ""}${isSpeaking ? " is-speaking" : ""}`}>
+                    <Mic size={12} />
+                    <span>{self ? t("you") : player.name}</span>
+                  </span>
+                );
+              })}
+            </div>
+          )}
+          <div className="sr-only" aria-hidden="true">
+            {players.map((player) => {
+              const self = player.id === myId;
+              const stream = media.streams.get(player.id);
+              return !self && stream ? <StreamElement key={player.id} stream={stream} self={false} /> : null;
+            })}
+          </div>
+        </>
+      )}
     </section>
   );
 }

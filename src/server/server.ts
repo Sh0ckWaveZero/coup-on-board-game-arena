@@ -341,8 +341,10 @@ function scheduleTurnTimer(room: RoomRecord): void {
   if (!roomPlayer) return;
 
   const isBotControlled = roomPlayer.isBot || roomPlayer.autoBot;
-  const delay = isBotControlled ? AFK_AUTOBOT_DELAY_MS : phaseTimeoutMs(room, game.phase);
-  if (delay <= 0) return;
+  const baseDelay = isBotControlled ? AFK_AUTOBOT_DELAY_MS : phaseTimeoutMs(room, game.phase);
+  if (baseDelay <= 0) return;
+  const dealBuffer = !isBotControlled && game.phase === "chooseFaction" && baseDelay >= 5_000 ? 10_000 : 0;
+  const delay = baseDelay + dealBuffer;
   room.turnDeadline = Date.now() + delay;
 
   room.turnTimer = setTimeout(() => {
@@ -448,8 +450,9 @@ function attachPlayer(socket: ServerWebSocket<SocketData>, room: RoomRecord, pla
           safeSend(socket, { type: "livekit-ticket", url: ticket.url, token: ticket.token });
         }
       })
-      .catch(() => {
-        if (player.socket === socket) sendError(socket, "LiveKit is not configured on this server.");
+      .catch((err) => {
+        console.warn("LiveKit createTicket failed:", err);
+        if (player.socket === socket) sendError(socket, "Unable to connect to LiveKit media server.");
       });
   }
 }
@@ -689,7 +692,10 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
             safeSend(socket, { type: "livekit-ticket", url: ticket.url, token: ticket.token });
           }
         })
-        .catch(() => sendError(socket, "LiveKit is not configured on this server."));
+        .catch((err) => {
+          console.warn("LiveKit createTicket failed:", err);
+          if (player.socket === socket) sendError(socket, "Unable to connect to LiveKit media server.");
+        });
       return;
     }
     if (!room.game) throw new Error("The host has not started the game.");
