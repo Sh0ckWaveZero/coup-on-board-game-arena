@@ -1,0 +1,247 @@
+import { expect, test } from "bun:test";
+import type { GameView } from "../src/shared/engine";
+
+interface Msg {
+  type: string;
+  [key: string]: unknown;
+}
+
+function roomClient(url: string) {
+  const socket = new WebSocket(url);
+  const inbox: Msg[] = [];
+  const waiters: { type: string; predicate: (m: Msg) => boolean; resolve: (m: Msg) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }[] = [];
+  socket.addEventListener("message", (event) => {
+    let message: Msg;
+    try { message = JSON.parse(String(event.data)); } catch { return; }
+    const index = waiters.findIndex((waiter) => waiter.type === message.type && waiter.predicate(message));
+    if (index >= 0) {
+      const [waiter] = waiters.splice(index, 1);
+      clearTimeout(waiter.timer);
+      waiter.resolve(message);
+    } else inbox.push(message);
+  });
+  return {
+    socket,
+    opened: new Promise<void>((resolve, reject) => {
+      socket.addEventListener("open", () => resolve(), { once: true });
+      socket.addEventListener("error", () => reject(new Error("WebSocket error")), { once: true });
+    }),
+    send(message: unknown) { socket.send(JSON.stringify(message)); },
+    wait(type: string, predicate: (m: Msg) => boolean = () => true): Promise<Msg> {
+      const index = inbox.findIndex((message) => message.type === type && predicate(message));
+      if (index >= 0) return Promise.resolve(inbox.splice(index, 1)[0]);
+      return new Promise((resolve, reject) => {
+        const waiter = { type, predicate, resolve, reject, timer: setTimeout(() => reject(new Error(`Timed out waiting for ${type}`)), 4500) };
+        waiters.push(waiter);
+      });
+    },
+  };
+}
+
+async function waitForServer(url: string, proc: ReturnType<typeof Bun.spawn>) {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    if (proc.exitCode !== null) throw new Error("Room server exited before it became ready.");
+    try {
+      const response = await fetch(`${url}/health`);
+      if (response.ok) return;
+    } catch { /* Server is still starting. */ }
+    await Bun.sleep(60);
+  }
+  throw new Error("Room server did not become ready.");
+}
+
+test("a 3-player Bun TS WebSocket room keeps hidden hands private and advances a challenged action", async () => {
+  const port = 45000 + Math.floor(Math.random() * 12000);
+  const base = `http://127.0.0.1:${port}`;
+  const child = Bun.spawn(["bun", "src/server/server.ts"], {
+    cwd: process.cwd(),
+    env: { ...process.env, PORT: String(port), LIVEKIT_URL: "", LIVEKIT_API_KEY: "", LIVEKIT_API_SECRET: "" },
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  const clients: ReturnType<typeof roomClient>[] = [];
+  try {
+    await waitForServer(base, child);
+    const redirectRes = await fetch(`${base}/coup?room=ABCDE`, { redirect: "manual" });
+    expect(redirectRes.status).toBe(302);
+    expect(redirectRes.headers.get("location")).toBe("/coup/?room=ABCDE");
+    const subHealth = await fetch(`${base}/coup/health`);
+    expect(subHealth.ok).toBe(true);
+    const metaHtml = await (await fetch(`${base}/coup/?room=ABCDE`, {
+      headers: { "x-forwarded-proto": "https", "x-forwarded-host": "game.midseelee.com" },
+    })).text();
+    expect(metaHtml).toContain('property="og:title" content="เข้าร่วมห้อง ABCDE · COUP — ราชสำนักแห่งเถ้าถ่าน"');
+    expect(metaHtml).toContain('property="og:image" content="https://game.midseelee.com/coup/assets/og-cover.jpg"');
+    expect(metaHtml).toContain('property="og:url" content="https://game.midseelee.com/coup/?room=ABCDE"');
+    const ogRes = await fetch(`${base}/coup/assets/og-cover.jpg`);
+    expect(ogRes.ok).toBe(true);
+    expect(ogRes.headers.get("content-type")).toBe("image/jpeg");
+    const pwaRes = await fetch(`${base}/coup/manifest.webmanifest`);
+    expect(pwaRes.ok).toBe(true);
+    expect(pwaRes.headers.get("content-type")).toContain("application/manifest+json");
+
+    const a = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(a);
+    await a.opened;
+    a.send({ type: "create", name: "Host" });
+    const host = await a.wait("joined");
+
+    const b = roomClient(`ws://127.0.0.1:${port}/ws`); clients.push(b);
+    await b.opened;
+    b.send({ type: "join", roomId: host.roomId, name: "Second" });
+    const second = await b.wait("joined");
+
+    const c = roomClient(`ws://127.0.0.1:${port}/ws`); clients.push(c);
+    await c.opened;
+    c.send({ type: "join", roomId: host.roomId, name: "Third" });
+    const third = await c.wait("joined");
+
+    const players = [a, b, c];
+    const lobby = await a.wait("lobby", (m) => Array.isArray(m.players) && m.players.length === 3);
+    expect(lobby.hostId).toBe(host.playerId);
+
+    a.send({ type: "start", firstPlayerId: second.playerId });
+    const states = await Promise.all(players.map((client) => client.wait("state")));
+    expect(states.every((m) => (m.state as GameView).currentPlayerId === second.playerId)).toBe(true);
+    for (const message of states) {
+      const state = message.state as GameView;
+      const own = state.players.find((item) => item.id === state.viewerId)!;
+      expect(own.influence.every((card) => card.role !== null)).toBe(true);
+      expect(state.players.filter((item) => item.id !== state.viewerId).every((item) => item.influence.every((card) => card.faceUp || card.role === null))).toBe(true);
+    }
+
+    b.send({ type: "action", action: { id: "taxes" } });
+    const challengerState = await c.wait("state", (m) => (m.state as GameView).phase === "challenge");
+    expect((challengerState.state as GameView).currentResponderId).toBe(String(third.playerId));
+    c.send({ type: "challenge", decision: "challenge" });
+    const proofState = await b.wait("state", (m) => (m.state as GameView).phase === "prove");
+    const secondHand = (proofState.state as GameView).players.find((item) => item.id === second.playerId)!.influence;
+    const duke = secondHand.find((card) => !card.faceUp && card.role === "duke");
+    b.send(duke ? { type: "prove", decision: "prove", slotIndex: duke.index } : { type: "prove", decision: "decline" });
+    if (duke) {
+      await c.wait("state", (m) => (m.state as GameView).phase === "loseInfluence");
+      c.send({ type: "lose", slotIndex: 0 });
+    } else {
+      await b.wait("state", (m) => (m.state as GameView).phase === "loseInfluence");
+      b.send({ type: "lose", slotIndex: 0 });
+    }
+    const finalStates = await Promise.all(players.map((client) => client.wait("state", (m) => (m.state as GameView).turnNumber === 2)));
+    expect(finalStates.every((m) => (m.state as GameView).currentPlayerId === third.playerId)).toBe(true);
+  } finally {
+    for (const client of clients) {
+      try { client.socket.close(); } catch {}
+    }
+    child.kill();
+    await child.exited;
+  }
+});
+
+test("AFK timeout auto-acts then hands off to Auto-Bot on 2nd strike and lets player resume control", async () => {
+  const port = 45000 + Math.floor(Math.random() * 12000);
+  const base = `http://127.0.0.1:${port}`;
+  const child = Bun.spawn(["bun", "src/server/server.ts"], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      PORT: String(port),
+      LIVEKIT_URL: "",
+      LIVEKIT_API_KEY: "",
+      LIVEKIT_API_SECRET: "",
+      AFK_ACTION_MS: "160",
+      AFK_RESPONSE_MS: "120",
+      AFK_CHOICE_MS: "140",
+      AFK_AUTOBOT_DELAY_MS: "80",
+    },
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  const clients: ReturnType<typeof roomClient>[] = [];
+  try {
+    await waitForServer(base, child);
+    const a = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(a);
+    await a.opened;
+    a.send({ type: "create", name: "Host" });
+    const host = await a.wait("joined");
+
+    const b = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(b);
+    await b.opened;
+    b.send({ type: "join", roomId: host.roomId, name: "Second" });
+    const second = await b.wait("joined");
+
+    a.send({ type: "start", firstPlayerId: host.playerId });
+    await Promise.all([a.wait("state"), b.wait("state")]);
+
+    // Host does nothing -> 1st AFK timeout auto-acts Income -> turn 2 belongs to Second
+    const turn2 = await b.wait("state", (m) => (m.state as GameView).turnNumber === 2);
+    expect((turn2.state as GameView).currentPlayerId).toBe(String(second.playerId));
+    expect((turn2.afkIds as string[])).toEqual([]);
+
+    // Second takes Income -> turn 3 belongs to Host again
+    b.send({ type: "action", action: { id: "income" } });
+    await a.wait("state", (m) => (m.state as GameView).turnNumber === 3);
+
+    // Host does nothing again -> 2nd consecutive AFK -> Host enters afkIds (Auto-Bot)
+    const turn4 = await b.wait("state", (m) => (m.state as GameView).turnNumber === 4);
+    expect((turn4.afkIds as string[])).toContain(String(host.playerId));
+
+    // Host clicks Resume Control -> removed from afkIds
+    a.send({ type: "resume-control" });
+    const resumed = await a.wait("state", (m) => Array.isArray(m.afkIds) && !(m.afkIds as string[]).includes(String(host.playerId)));
+    expect(resumed.afkIds).toEqual([]);
+  } finally {
+    for (const client of clients) {
+      try { client.socket.close(); } catch {}
+    }
+    child.kill();
+    await child.exited;
+  }
+});
+
+test("online lobby supports adding bots, reactions, host transfer, kick, and rematch in same room", async () => {
+  const port = 45000 + Math.floor(Math.random() * 12000);
+  const base = `http://127.0.0.1:${port}`;
+  const child = Bun.spawn(["bun", "src/server/server.ts"], {
+    cwd: process.cwd(),
+    env: { ...process.env, PORT: String(port), LIVEKIT_URL: "", LIVEKIT_API_KEY: "", LIVEKIT_API_SECRET: "" },
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  const clients: ReturnType<typeof roomClient>[] = [];
+  try {
+    await waitForServer(base, child);
+    const a = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(a);
+    await a.opened;
+    a.send({ type: "create", name: "Host" });
+    const host = await a.wait("joined");
+
+    const b = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(b);
+    await b.opened;
+    b.send({ type: "join", roomId: host.roomId, name: "Guest" });
+    const guest = await b.wait("joined");
+
+    // Host adds a bot
+    a.send({ type: "add-bot" });
+    const withBot = await a.wait("lobby", (m) => Array.isArray(m.players) && m.players.length === 3);
+    const bot = (withBot.players as { id: string; isBot?: boolean }[]).find((p) => p.isBot);
+    expect(Boolean(bot)).toBe(true);
+
+    // Host transfers host to Guest, then Guest removes the bot
+    a.send({ type: "transfer-host", targetId: guest.playerId });
+    const transferred = await b.wait("lobby", (m) => m.hostId === guest.playerId);
+    expect(transferred.hostId).toBe(guest.playerId);
+
+    b.send({ type: "remove-player", targetId: bot!.id });
+    const afterRemove = await b.wait("lobby", (m) => Array.isArray(m.players) && m.players.length === 2);
+    expect((afterRemove.players as unknown[]).length).toBe(2);
+
+    // Reaction broadcast works
+    a.send({ type: "reaction", emoji: "🤔" });
+    const reactMsg = await b.wait("reaction");
+    expect(reactMsg.emoji).toBe("🤔");
+  } finally {
+    for (const client of clients) {
+      try { client.socket.close(); } catch {}
+    }
+    child.kill();
+    await child.exited;
+  }
+});

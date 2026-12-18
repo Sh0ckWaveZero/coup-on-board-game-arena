@@ -1,0 +1,1731 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import {
+  ArrowRight,
+  BookOpen,
+  Clock,
+  Copy,
+  Crown,
+  Eye,
+  HelpCircle,
+  Layers,
+  Settings,
+  Volume2,
+  VolumeX,
+  X,
+  Zap,
+} from "lucide-react";
+import {
+  ACTIONS,
+  ROLE_IDS,
+  ROLES,
+  TEXT,
+  answerChallenge,
+  botChooseAction,
+  botChooseBlock,
+  botChooseExchange,
+  botChooseLoss,
+  botChooseProof,
+  botShouldChallenge,
+  chooseInfluence,
+  completeExchange,
+  createGame,
+  formatLog,
+  localizeError,
+  respondBlock,
+  respondChallenge,
+  submitAction,
+  viewGameForPlayer,
+  type ActionId,
+  type ExchangeSelection,
+  type GameState,
+  type GameView,
+  type Lang,
+  type RoleId,
+} from "../shared/engine";
+import { playCue } from "./audio";
+import { ThreeFxEngine, type ScreenPoint } from "./fx3d";
+import { LiveKitMedia, type MediaSnapshot } from "./live-media";
+import { Coin3D } from "./components/Coin3D";
+import { DealOverlay } from "./components/DealOverlay";
+import { MediaStrip, type MediaPlayerInfo } from "./components/MediaStrip";
+import { CardBack, RoleCard, RoleInsignia } from "./components/RoleCard";
+import { TurnModal } from "./components/TurnModal";
+
+const BOT_NAMES = ["Morrow", "Vela", "Rook", "Sable", "Orrin"];
+const LOCAL_ID = "you";
+
+type ScreenMode = "setup" | "lobby" | "game";
+type SetupTab = "solo" | "create" | "join";
+
+interface LobbyData {
+  roomId: string;
+  hostId: string;
+  livekitEnabled: boolean;
+  turnTimeoutSec?: number;
+  roundNumber?: number;
+  scores?: Record<string, number>;
+  players: (MediaPlayerInfo & { isHost: boolean; isBot?: boolean; wins?: number })[];
+}
+
+const REACTION_EMOJIS = ["🤔", "😂", "😱", "🔥", "👏", "💀"] as const;
+
+function classifyLog(rawLine: string): { kind: string; tag: string } {
+  if (/wins the court/i.test(rawLine)) return { kind: "win", tag: "★" };
+  if (/reveals the|must choose an influence|declines proof/i.test(rawLine)) return { kind: "reveal", tag: "✕" };
+  if (/pays 7 coins to Coup|target is no longer/i.test(rawLine)) return { kind: "attack", tag: "⚡" };
+  if (/challenges /i.test(rawLine)) return { kind: "challenge", tag: "!" };
+  if (/block/i.test(rawLine)) return { kind: "block", tag: "◈" };
+  if (/steals /i.test(rawLine)) return { kind: "steal", tag: "⇄" };
+  if (/takes \d+ coin|receives \d+ coin/i.test(rawLine)) return { kind: "coin", tag: "+" };
+  if (/declares |proves the |draws two cards|exchanges one|keeps their/i.test(rawLine)) return { kind: "claim", tag: "✦" };
+  if (/passes\.|allows the action\./i.test(rawLine)) return { kind: "quiet", tag: "·" };
+  return { kind: "info", tag: "•" };
+}
+
+function renderLogTokens(rawLine: string, lang: Lang, playerNames: string[]) {
+  const text = formatLog(rawLine, lang);
+  const roleMap = new Map(ROLE_IDS.map((id) => [ROLES[id].name, ROLES[id].color]));
+  const sortedNames = [...new Set(playerNames.filter(Boolean))].sort((a, b) => b.length - a.length);
+  const parts: React.ReactNode[] = [];
+  const escapedNames = sortedNames.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const rolePattern = ROLE_IDS.map((id) => ROLES[id].name).join("|");
+  const tokenRegex = new RegExp(
+    `(\\d+\\s*(?:เหรียญ|coins?)|\\b(?:${rolePattern})\\b${escapedNames.length ? `|${escapedNames.join("|")}` : ""})`,
+    "gi",
+  );
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let key = 0;
+  while ((match = tokenRegex.exec(text)) !== null) {
+    if (match.index > lastIndex) parts.push(text.slice(lastIndex, match.index));
+    const token = match[0];
+    const roleColor = roleMap.get(token);
+    if (roleColor) {
+      parts.push(<span key={key++} className="log-role" style={{ "--role-color": roleColor } as CSSProperties}>{token}</span>);
+    } else if (/^\d+\s*(?:เหรียญ|coins?)$/i.test(token)) {
+      parts.push(<span key={key++} className="log-coin">{token}</span>);
+    } else if (sortedNames.includes(token)) {
+      parts.push(<strong key={key++} className="log-player">{token}</strong>);
+    } else {
+      parts.push(token);
+    }
+    lastIndex = match.index + token.length;
+  }
+  if (lastIndex < text.length) parts.push(text.slice(lastIndex));
+  return parts;
+}
+
+function appBasePath(): string {
+  const path = location.pathname || "/";
+  return path.endsWith("/") ? path : path.replace(/\/[^/]*$/, "/");
+}
+
+function centerOf(el: Element | null): ScreenPoint | null {
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  if (!r.width && !r.height) return null;
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+
+function initials(name: string): string {
+  return name.split(/\s+/).filter(Boolean).map((p) => p[0]).slice(0, 2).join("").toUpperCase() || "?";
+}
+
+export function App() {
+  const [lang, setLang] = useState<Lang>(() => (localStorage.getItem("court-lang") === "th" ? "th" : "en"));
+  const [muted, setMuted] = useState<boolean>(() => localStorage.getItem("court-muted") !== "false");
+  const [reduceMotion, setReduceMotion] = useState<boolean>(
+    () => localStorage.getItem("court-motion") === "true" || matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
+
+  const [screen, setScreen] = useState<ScreenMode>("setup");
+  const [setupTab, setSetupTab] = useState<SetupTab>(() => (new URL(location.href).searchParams.has("room") ? "join" : "solo"));
+  const [playerCount, setPlayerCount] = useState(4);
+  const [firstSeat, setFirstSeat] = useState(-1);
+  const [name, setName] = useState("");
+  const [roomCodeInput, setRoomCodeInput] = useState(() => (new URL(location.href).searchParams.get("room") || "").toUpperCase());
+
+  const [roomId, setRoomId] = useState<string | null>(null);
+  const [myId, setMyId] = useState<string>(LOCAL_ID);
+  const [isHost, setIsHost] = useState(false);
+  const [livekitEnabled, setLivekitEnabled] = useState(false);
+  const [lobby, setLobby] = useState<LobbyData | null>(null);
+  const [lobbyFirstId, setLobbyFirstId] = useState<string>("random");
+
+  const [game, setGame] = useState<GameView | null>(null);
+  const [turnDeadline, setTurnDeadline] = useState<number | null>(null);
+  const [afkIds, setAfkIds] = useState<string[]>([]);
+  const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
+  const [scores, setScores] = useState<Record<string, number>>({});
+  const [roundNumber, setRoundNumber] = useState(1);
+  const [seatReactions, setSeatReactions] = useState<Record<string, { id: number; emoji: string }>>({});
+  const [selectedAction, setSelectedAction] = useState<ActionId>("income");
+  const [selectedTarget, setSelectedTarget] = useState("");
+  const [turnModalHidden, setTurnModalHidden] = useState(false);
+  const [dealActive, setDealActive] = useState(false);
+  const [unopenedSlots, setUnopenedSlots] = useState<number[]>([]);
+  const [replacementDraw, setReplacementDraw] = useState<{ slotIndex: number; role: RoleId; step: "draw" | "flip" | "done" } | null>(null);
+
+  const [toast, setToast] = useState<{ text: string; isError: boolean } | null>(null);
+  const [inspectRole, setInspectRole] = useState<RoleId | null>(null);
+  const [showRules, setShowRules] = useState(false);
+  const [showReference, setShowReference] = useState(false);
+
+  const [media, setMedia] = useState<MediaSnapshot>({
+    connected: false,
+    connecting: false,
+    audioOn: false,
+    videoOn: false,
+    busyAudio: false,
+    busyVideo: false,
+    streams: new Map(),
+    speaking: new Set(),
+  });
+
+  const engineRef = useRef<GameState | null>(null);
+  const socketRef = useRef<WebSocket | null>(null);
+  const suppressReconnectRef = useRef(false);
+  const reconnectTimerRef = useRef<number>(0);
+  const botTimerRef = useRef<number>(0);
+  const toastTimerRef = useRef<number>(0);
+  const fxRef = useRef<ThreeFxEngine | null>(null);
+  const liveMediaRef = useRef<LiveKitMedia | null>(null);
+  const prevGameRef = useRef<GameView | null>(null);
+  const lastPromptKeyRef = useRef<string>("");
+  const langRef = useRef(lang);
+  const mutedRef = useRef(muted);
+  langRef.current = lang;
+  mutedRef.current = muted;
+
+  const t = useCallback((key: string) => TEXT[lang][key] ?? TEXT.en[key] ?? key, [lang]);
+
+  const showToast = useCallback((text: string, isError = true) => {
+    window.clearTimeout(toastTimerRef.current);
+    setToast({ text, isError });
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
+  }, []);
+
+  // Initialize Three.js WebGL FX Overlay
+  useEffect(() => {
+    const fx = new ThreeFxEngine(document.body, reduceMotion);
+    fxRef.current = fx;
+    return () => {
+      fx.dispose();
+      fxRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    fxRef.current?.setReducedMotion(reduceMotion);
+    document.body.classList.toggle("reduce-motion", reduceMotion);
+    localStorage.setItem("court-motion", String(reduceMotion));
+  }, [reduceMotion]);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    localStorage.setItem("court-lang", lang);
+  }, [lang]);
+
+  useEffect(() => {
+    document.body.classList.toggle("sound-muted", muted);
+    localStorage.setItem("court-muted", String(muted));
+  }, [muted]);
+
+  // Initialize LiveKit Media Client
+  useEffect(() => {
+    const client = new LiveKitMedia(
+      (snapshot) => setMedia(snapshot),
+      (err) => showToast(localizeError(err, langRef.current)),
+    );
+    liveMediaRef.current = client;
+    return () => {
+      void client.disconnect();
+      liveMediaRef.current = null;
+    };
+  }, [showToast]);
+
+  useEffect(() => {
+    if (!turnDeadline || !roomId || game?.phase === "finished") {
+      setSecondsLeft(null);
+      return;
+    }
+    const update = () => {
+      const rem = Math.max(0, Math.ceil((turnDeadline - Date.now()) / 1000));
+      setSecondsLeft(rem);
+    };
+    update();
+    const id = window.setInterval(update, 250);
+    return () => window.clearInterval(id);
+  }, [turnDeadline, roomId, game?.phase]);
+
+  // Trigger Audio cues (always, even with reduceMotion) & Three.js 3D FX on every game state diff
+  useEffect(() => {
+    const prev = prevGameRef.current;
+    prevGameRef.current = game;
+    if (!prev || !game || dealActive) return;
+
+    const prevById = new Map(prev.players.map((p) => [p.id, p]));
+    const gainers: { id: string; diff: number }[] = [];
+    const losers: { id: string; diff: number }[] = [];
+    const revealedIds: string[] = [];
+
+    for (const p of game.players) {
+      const before = prevById.get(p.id);
+      if (!before) continue;
+      const diff = p.coins - before.coins;
+      if (diff > 0) gainers.push({ id: p.id, diff });
+      else if (diff < 0) losers.push({ id: p.id, diff: -diff });
+
+      const prevRev = before.influence.filter((c) => c.faceUp).length;
+      const nextRev = p.influence.filter((c) => c.faceUp).length;
+      if (nextRev > prevRev) revealedIds.push(p.id);
+    }
+
+    const isStealTransfer = gainers.length === 1 && losers.length === 1 && gainers[0].diff === losers[0].diff;
+    const prevKey = prev.pending ? `${prev.pending.actorId}:${prev.pending.action.id}:${prev.pending.action.targetId ?? ""}` : "";
+    const nextKey = game.pending ? `${game.pending.actorId}:${game.pending.action.id}:${game.pending.action.targetId ?? ""}` : "";
+    const newTargetedAct = game.pending?.action.targetId && nextKey !== prevKey ? game.pending : null;
+    const newNonTargetClaim =
+      game.pending && !game.pending.action.targetId && nextKey !== prevKey && (game.pending.action.id === "taxes" || game.pending.action.id === "exchange")
+        ? game.pending
+        : null;
+    const enteredExchange = game.phase === "exchange" && prev.phase !== "exchange";
+    const assassinateLanded = game.phase === "loseInfluence" && prev.phase !== "loseInfluence" && game.loss?.reason === "assassinate";
+    const newChallenge = game.phase === "prove" && prev.phase !== "prove" && game.currentChallenge ? game.currentChallenge : null;
+    const newBlockerId = game.pending?.blockerId && game.pending.blockerId !== prev.pending?.blockerId ? game.pending.blockerId : null;
+    const justFinished = game.phase === "finished" && prev.phase !== "finished" && Boolean(game.winnerId);
+
+    // 1. Play sounds synchronously (never cancelled by rAF or blocked by reduceMotion)
+    if (revealedIds.length > 0 && !justFinished) playCue("reveal", mutedRef.current);
+    if (isStealTransfer) {
+      playCue("steal", mutedRef.current, gainers[0].diff);
+    } else {
+      for (const g of gainers) playCue("coin", mutedRef.current, g.diff);
+      for (const l of losers) playCue("coinPay", mutedRef.current, l.diff);
+    }
+    if (newTargetedAct) {
+      if (newTargetedAct.action.id === "coup") playCue("coup", mutedRef.current);
+      else if (newTargetedAct.action.id === "assassinate") playCue("assassinate", mutedRef.current);
+      else if (newTargetedAct.action.id === "steal") playCue("stealCast", mutedRef.current);
+    }
+    if (enteredExchange) playCue("shuffle", mutedRef.current);
+    if (assassinateLanded) playCue("assassinate", mutedRef.current);
+    if (newChallenge) playCue("challenge", mutedRef.current);
+    if (newBlockerId) playCue("block", mutedRef.current);
+    if (justFinished) playCue("win", mutedRef.current);
+
+    // Detect newly replaced hidden card (e.g. after proving a claim) so the player can flip it open
+    const prevSelf = prev.players.find((p) => p.id === myId);
+    const nextSelf = game.players.find((p) => p.id === myId);
+    if (prevSelf && nextSelf && prev.phase !== "exchange") {
+      const newlyReplaced: number[] = [];
+      for (const card of nextSelf.influence) {
+        const oldCard = prevSelf.influence.find((c) => c.index === card.index);
+        if (oldCard && !card.faceUp && card.role && oldCard.role && card.role !== oldCard.role) {
+          newlyReplaced.push(card.index);
+        }
+      }
+      if (newlyReplaced.length > 0) {
+        setUnopenedSlots((cur) => Array.from(new Set([...cur, ...newlyReplaced])));
+        const firstIdx = newlyReplaced[0];
+        const firstRole = nextSelf.influence.find((c) => c.index === firstIdx)?.role;
+        if (firstRole) {
+          setReplacementDraw({ slotIndex: firstIdx, role: firstRole, step: "draw" });
+        }
+      }
+    }
+
+    // 2. Trigger 3D visual FX when motion is enabled
+    const fx = fxRef.current;
+    if (!fx || reduceMotion) return;
+
+    const raf = requestAnimationFrame(() => {
+      const treasury = centerOf(document.querySelector("[data-treasury]")) || centerOf(document.querySelector(".table-board"));
+      const handCoinPt = centerOf(document.querySelector(".hand-coins"));
+      const seatPt = (id: string, sub?: string) => {
+        const seat = document.querySelector(`[data-seat-player="${CSS.escape(id)}"]`);
+        return centerOf(sub ? seat?.querySelector(sub) ?? seat ?? null : seat);
+      };
+      const pulseSeat = (id: string, cls: string) => {
+        const seat = document.querySelector(`[data-seat-player="${CSS.escape(id)}"]`);
+        if (!seat) return;
+        seat.classList.remove("fx-hit", "fx-gain", "fx-shield", "fx-steal-hit", "fx-challenge-hit");
+        void (seat as HTMLElement).offsetWidth;
+        seat.classList.add(cls);
+        setTimeout(() => seat.classList.remove(cls), 640);
+      };
+      const shakeBoard = (heavy = false) => {
+        const board = document.querySelector(".table-board");
+        if (!board) return;
+        board.classList.remove("fx-board-shake", "fx-board-shake-heavy");
+        void (board as HTMLElement).offsetWidth;
+        const cls = heavy ? "fx-board-shake-heavy" : "fx-board-shake";
+        board.classList.add(cls);
+        setTimeout(() => board.classList.remove(cls), 420);
+      };
+
+      for (const revId of revealedIds) {
+        const pt = seatPt(revId);
+        pulseSeat(revId, "fx-hit");
+        if (pt) {
+          fx.spawnShockwave(pt, 0xe95f55, 2.3);
+          fx.spawnBurst(pt, 0xe95f55, 28, 170);
+        }
+      }
+
+      if (isStealTransfer) {
+        const from = seatPt(losers[0].id, ".seat-coin");
+        const to = seatPt(gainers[0].id, ".seat-coin");
+        if (from && to) fx.spawnCoins(from, to, gainers[0].diff, "steal");
+        if (gainers[0].id === myId && from && handCoinPt) fx.spawnCoins(from, handCoinPt, gainers[0].diff, "steal");
+        pulseSeat(gainers[0].id, "fx-gain");
+        pulseSeat(losers[0].id, "fx-hit");
+      } else {
+        for (const g of gainers) {
+          const to = seatPt(g.id, ".seat-coin");
+          if (treasury && to) fx.spawnCoins(treasury, to, g.diff, "gain");
+          if (g.id === myId && treasury && handCoinPt) fx.spawnCoins(treasury, handCoinPt, g.diff, "gain");
+          pulseSeat(g.id, "fx-gain");
+        }
+        for (const l of losers) {
+          const from = seatPt(l.id, ".seat-coin");
+          if (from && treasury) fx.spawnCoins(from, treasury, l.diff, "loss");
+        }
+      }
+
+      if (newTargetedAct && newTargetedAct.action.targetId) {
+        const actId = newTargetedAct.action.id;
+        const actorId = newTargetedAct.actorId;
+        const targetId = newTargetedAct.action.targetId;
+        const from = seatPt(actorId);
+        const to = seatPt(targetId);
+        if (actId === "coup") {
+          if (from && to) fx.spawnCoup(from, to);
+          setTimeout(() => {
+            pulseSeat(targetId, "fx-hit");
+            shakeBoard(true);
+          }, 320);
+        } else if (actId === "assassinate") {
+          if (from && to) fx.spawnAssassinate(from, to);
+          setTimeout(() => {
+            pulseSeat(targetId, "fx-hit");
+            shakeBoard(true);
+          }, 200);
+        } else if (actId === "steal") {
+          if (from && to) fx.spawnSteal(from, to);
+          setTimeout(() => pulseSeat(targetId, "fx-steal-hit"), 180);
+          setTimeout(() => pulseSeat(actorId, "fx-gain"), 540);
+        }
+      }
+
+      if (newNonTargetClaim) {
+        const pt = seatPt(newNonTargetClaim.actorId);
+        if (pt) {
+          fx.spawnRoleAura(pt, newNonTargetClaim.action.id === "taxes" ? 0xa967d7 : 0x76b874);
+        }
+      }
+
+      if (enteredExchange && game.pending) {
+        const pt = seatPt(game.pending.actorId);
+        if (pt) fx.spawnRoleAura(pt, 0x76b874);
+      }
+
+      if (assassinateLanded && game.loss) {
+        const to = seatPt(game.loss.playerId);
+        if (to) fx.spawnAssassinateSlash(to);
+        pulseSeat(game.loss.playerId, "fx-hit");
+        shakeBoard(true);
+      }
+
+      if (newChallenge) {
+        const from = seatPt(newChallenge.challengerId);
+        const to = seatPt(newChallenge.claimantId);
+        if (from && to) fx.spawnChallenge(from, to);
+        pulseSeat(newChallenge.claimantId, "fx-challenge-hit");
+        shakeBoard(false);
+      }
+
+      if (newBlockerId) {
+        const pt = seatPt(newBlockerId);
+        if (pt) fx.spawnBlockShield(pt);
+        pulseSeat(newBlockerId, "fx-shield");
+      }
+
+      if (justFinished && game.winnerId) {
+        const winPt = seatPt(game.winnerId);
+        fx.spawnVictory(winPt);
+        pulseSeat(game.winnerId, "fx-gain");
+      }
+    });
+
+    return () => cancelAnimationFrame(raf);
+  }, [game, myId, reduceMotion, dealActive]);
+
+  const saveSoloState = useCallback((eng: GameState, playerName: string, pCount: number, fSeat: number) => {
+    try {
+      sessionStorage.setItem(
+        "court-solo-state",
+        JSON.stringify({ engine: eng, name: playerName, playerCount: pCount, firstSeat: fSeat }),
+      );
+    } catch {
+      /* Storage optional */
+    }
+  }, []);
+
+  const syncSoloView = useCallback((eng: GameState, playerName = name, pCount = playerCount, fSeat = firstSeat) => {
+    const view = viewGameForPlayer(eng, LOCAL_ID);
+    saveSoloState(eng, playerName, pCount, fSeat);
+    setGame(view);
+  }, [name, playerCount, firstSeat, saveSoloState]);
+
+  const runSoloStep = useCallback((fn: (eng: GameState) => void, cue: Parameters<typeof playCue>[0] = "tap") => {
+    const eng = engineRef.current;
+    if (!eng) return;
+    try {
+      fn(eng);
+      playCue(cue, mutedRef.current);
+      syncSoloView(eng);
+    } catch (err) {
+      showToast(localizeError(err instanceof Error ? err.message : undefined, langRef.current) || t("error"));
+    }
+  }, [syncSoloView, showToast, t]);
+
+  // Solo bot turn scheduler
+  useEffect(() => {
+    window.clearTimeout(botTimerRef.current);
+    if (screen !== "game" || roomId || dealActive || !engineRef.current || !game || game.phase === "finished") return;
+    const eng = engineRef.current;
+    let task: ((g: GameState) => void) | null = null;
+    if (eng.phase === "action") {
+      const actor = eng.players[eng.turnIndex];
+      if (actor?.isBot) task = (g) => submitAction(g, actor.id, botChooseAction(g, actor.id));
+    } else if (eng.currentResponderId) {
+      const responder = eng.players.find((p) => p.id === eng.currentResponderId);
+      if (responder?.isBot) {
+        if (eng.phase === "challenge") task = (g) => respondChallenge(g, responder.id, botShouldChallenge(g, responder.id) ? "challenge" : "pass");
+        else if (eng.phase === "block") {
+          const dec = botChooseBlock(eng, responder.id);
+          task = (g) => respondBlock(g, responder.id, dec.choice, dec.role ?? null);
+        } else if (eng.phase === "prove") {
+          const dec = botChooseProof(eng, responder.id);
+          task = (g) => answerChallenge(g, responder.id, dec.decision, dec.slotIndex ?? null);
+        } else if (eng.phase === "loseInfluence") task = (g) => chooseInfluence(g, responder.id, botChooseLoss(g, responder.id));
+        else if (eng.phase === "exchange") task = (g) => completeExchange(g, responder.id, botChooseExchange(g, responder.id));
+      }
+    }
+    if (task) {
+      const fn = task;
+      botTimerRef.current = window.setTimeout(() => runSoloStep(fn, eng.phase === "challenge" ? "challenge" : "tap"), 540 + Math.random() * 420);
+    }
+    return () => window.clearTimeout(botTimerRef.current);
+  }, [screen, roomId, dealActive, game, runSoloStep]);
+
+  const clearRoomSession = useCallback((code?: string | null) => {
+    const id = code || roomId || sessionStorage.getItem("court-room-id");
+    sessionStorage.removeItem("court-player-id");
+    sessionStorage.removeItem("court-room-id");
+    if (id) {
+      try { localStorage.removeItem(`court-room-player:${id.toUpperCase()}`); } catch {}
+    }
+  }, [roomId]);
+
+  const sendRoom = useCallback((type: string, payload: Record<string, unknown> = {}) => {
+    const sock = socketRef.current;
+    if (!sock || sock.readyState !== WebSocket.OPEN) {
+      showToast(t("reconnecting"));
+      return;
+    }
+    sock.send(JSON.stringify({ type, ...payload }));
+  }, [showToast, t]);
+
+  const connectRoom = useCallback((mode: "create" | "join" | "resume", args: { name?: string; roomCode?: string; roomId?: string; playerId?: string; soft?: boolean }) => {
+    sessionStorage.removeItem("court-solo-state");
+    suppressReconnectRef.current = false;
+    setScreen("lobby");
+    showToast(TEXT[langRef.current].connect, false);
+
+    const prevSock = socketRef.current;
+    const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+    const socket = new WebSocket(`${protocol}//${location.host}${appBasePath()}ws`);
+    socketRef.current = socket;
+    if (prevSock && prevSock !== socket && (prevSock.readyState === WebSocket.OPEN || prevSock.readyState === WebSocket.CONNECTING)) {
+      try { prevSock.close(1000, "Superseded"); } catch {}
+    }
+
+    let pingTimer = 0;
+
+    socket.addEventListener("open", () => {
+      if (socketRef.current !== socket) return;
+      pingTimer = window.setInterval(() => {
+        if (socket.readyState === WebSocket.OPEN) {
+          socket.send(JSON.stringify({ type: "ping" }));
+        }
+      }, 25_000);
+      const existingId = args.playerId || sessionStorage.getItem("court-player-id");
+      const existingRoom = args.roomId || sessionStorage.getItem("court-room-id");
+      if (existingId && existingRoom && (mode === "resume" || args.roomCode === existingRoom)) {
+        socket.send(JSON.stringify({ type: "resume", playerId: existingId, roomId: existingRoom, soft: Boolean(args.soft) }));
+      } else if (mode === "create") {
+        socket.send(JSON.stringify({ type: "create", name: args.name }));
+      } else if (mode === "join") {
+        socket.send(JSON.stringify({ type: "join", name: args.name, roomId: args.roomCode }));
+      }
+    });
+
+    socket.addEventListener("message", (event) => {
+      let data: Record<string, unknown>;
+      try { data = JSON.parse(String(event.data)); } catch { return; }
+
+      if (data.type === "joined") {
+        const rId = String(data.roomId);
+        const pId = String(data.playerId);
+        setRoomId(rId);
+        setMyId(pId);
+        setIsHost(Boolean(data.isHost));
+        setLivekitEnabled(Boolean(data.livekitEnabled));
+        sessionStorage.setItem("court-player-id", pId);
+        sessionStorage.setItem("court-room-id", rId);
+        try { localStorage.setItem(`court-room-player:${rId.toUpperCase()}`, pId); } catch {}
+        history.replaceState(null, "", `${appBasePath()}?room=${encodeURIComponent(rId)}`);
+        setToast(null);
+      } else if (data.type === "livekit-ticket") {
+        const pId = sessionStorage.getItem("court-player-id") || "";
+        void liveMediaRef.current?.connect(String(data.url), String(data.token), pId);
+      } else if (data.type === "resume-declined") {
+        suppressReconnectRef.current = true;
+        socket.close();
+        socketRef.current = null;
+        setRoomId(null);
+        setLobby(null);
+        setToast(null);
+        setSetupTab("join");
+        setScreen("setup");
+      } else if (data.type === "lobby") {
+        const lobbyMsg = data as unknown as LobbyData;
+        setRoomId(lobbyMsg.roomId);
+        setLobby(lobbyMsg);
+        setIsHost(lobbyMsg.hostId === (sessionStorage.getItem("court-player-id") || ""));
+        setLivekitEnabled(Boolean(lobbyMsg.livekitEnabled));
+        if (lobbyMsg.scores) setScores(lobbyMsg.scores);
+        if (typeof lobbyMsg.roundNumber === "number") setRoundNumber(lobbyMsg.roundNumber);
+        setLobbyFirstId((prev) => (prev === "random" || (prev && lobbyMsg.players.some((p) => p.id === prev)) ? prev : "random"));
+        setScreen("lobby");
+      } else if (data.type === "kicked") {
+        suppressReconnectRef.current = true;
+        socket.close();
+        socketRef.current = null;
+        clearRoomSession();
+        setRoomId(null);
+        setLobby(null);
+        setGame(null);
+        setScreen("setup");
+        showToast(langRef.current === "th" ? "หัวหน้าห้องนำคุณออกจากห้องแล้ว" : "You were removed from the room by the host.");
+      } else if (data.type === "reaction") {
+        const pId = String(data.playerId || "");
+        const emoji = String(data.emoji || "");
+        if (pId && emoji) {
+          const rid = Date.now() + Math.random();
+          setSeatReactions((prev) => ({ ...prev, [pId]: { id: rid, emoji } }));
+          window.setTimeout(() => {
+            setSeatReactions((prev) => (prev[pId]?.id === rid ? Object.fromEntries(Object.entries(prev).filter(([k]) => k !== pId)) : prev));
+          }, 2200);
+        }
+      } else if (data.type === "state") {
+        const nextState = data.state as GameView;
+        setTurnDeadline(typeof data.turnDeadline === "number" ? data.turnDeadline : null);
+        setAfkIds(Array.isArray(data.afkIds) ? data.afkIds.map(String) : []);
+        if (data.scores && typeof data.scores === "object") setScores(data.scores as Record<string, number>);
+        if (typeof data.roundNumber === "number") setRoundNumber(data.roundNumber);
+        if (typeof data.hostId === "string") setIsHost(data.hostId === (sessionStorage.getItem("court-player-id") || ""));
+        setGame((prev) => {
+          if ((!prev || prev.phase === "finished") && nextState.turnNumber === 1 && nextState.phase !== "finished") {
+            setUnopenedSlots([]);
+            setReplacementDraw(null);
+            setDealActive(true);
+          }
+          return nextState;
+        });
+        setScreen("game");
+      } else if (data.type === "error") {
+        const msg = String(data.message || "");
+        if (msg.includes("expired") && mode === "resume") {
+          suppressReconnectRef.current = true;
+          socket.close();
+          socketRef.current = null;
+          clearRoomSession();
+          setRoomId(null);
+          setLobby(null);
+          setGame(null);
+          setScreen("setup");
+        }
+        showToast(localizeError(msg, langRef.current) || TEXT[langRef.current].error);
+      }
+    });
+
+    socket.addEventListener("close", (ev) => {
+      window.clearInterval(pingTimer);
+      if (socketRef.current !== socket) return;
+      if (ev.code === 4001 || ev.code === 4002 || ev.reason === "Session resumed in another tab" || ev.reason === "Removed by host") {
+        suppressReconnectRef.current = true;
+        return;
+      }
+      if (suppressReconnectRef.current || !sessionStorage.getItem("court-room-id")) return;
+      showToast(TEXT[langRef.current].reconnecting, false);
+      window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = window.setTimeout(() => connectRoom("resume", {}), 1500);
+    });
+  }, [clearRoomSession, showToast]);
+
+  // Restore session on reload (Online Room OR Solo Game)
+  useEffect(() => {
+    const urlRoom = (new URL(location.href).searchParams.get("room") || "").trim().toUpperCase();
+    const sessionRoom = (sessionStorage.getItem("court-room-id") || "").trim().toUpperCase();
+    const sessionPlayer = sessionStorage.getItem("court-player-id");
+    if (sessionRoom && sessionPlayer && /^[a-z0-9]+$/i.test(sessionRoom) && (!urlRoom || urlRoom === sessionRoom)) {
+      setRoomId(sessionRoom);
+      setMyId(sessionPlayer);
+      connectRoom("resume", { roomId: sessionRoom, playerId: sessionPlayer });
+      return;
+    }
+    if (urlRoom && /^[a-z0-9]+$/i.test(urlRoom)) {
+      let savedPlayer: string | null = null;
+      try { savedPlayer = localStorage.getItem(`court-room-player:${urlRoom}`); } catch {}
+      if (savedPlayer) {
+        setRoomId(urlRoom);
+        setMyId(savedPlayer);
+        connectRoom("resume", { roomId: urlRoom, playerId: savedPlayer, soft: true });
+        return;
+      }
+    }
+    const savedSolo = sessionStorage.getItem("court-solo-state");
+    if (savedSolo) {
+      try {
+        const parsed = JSON.parse(savedSolo) as { engine?: GameState; name?: string; playerCount?: number; firstSeat?: number };
+        if (parsed.engine && Array.isArray(parsed.engine.players)) {
+          engineRef.current = parsed.engine;
+          setName(parsed.name || "");
+          setPlayerCount(Number(parsed.playerCount || parsed.engine.players.length));
+          setFirstSeat(typeof parsed.firstSeat === "number" ? parsed.firstSeat : -1);
+          setMyId(LOCAL_ID);
+          setRoomId(null);
+          setGame(viewGameForPlayer(parsed.engine, LOCAL_ID));
+          setScreen("game");
+        }
+      } catch {
+        sessionStorage.removeItem("court-solo-state");
+      }
+    }
+  }, [connectRoom]);
+
+  const restartGame = useCallback(() => {
+    window.clearTimeout(botTimerRef.current);
+    window.clearTimeout(reconnectTimerRef.current);
+    void liveMediaRef.current?.disconnect();
+    if (socketRef.current) {
+      suppressReconnectRef.current = true;
+      socketRef.current.close();
+      socketRef.current = null;
+    }
+    clearRoomSession();
+    sessionStorage.removeItem("court-solo-state");
+    history.replaceState(null, "", location.pathname);
+    engineRef.current = null;
+    prevGameRef.current = null;
+    setRoomId(null);
+    setMyId(LOCAL_ID);
+    setLobby(null);
+    setGame(null);
+    setTurnDeadline(null);
+    setAfkIds([]);
+    setSecondsLeft(null);
+    setScores({});
+    setRoundNumber(1);
+    setSeatReactions({});
+    setUnopenedSlots([]);
+    setReplacementDraw(null);
+    setDealActive(false);
+    setSelectedAction("income");
+    setSelectedTarget("");
+    setToast(null);
+    setScreen("setup");
+  }, [clearRoomSession]);
+
+  const handleSetupSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    const cleanName = name.trim().slice(0, 22);
+    if (!cleanName) return showToast(t("namePlaceholder"));
+    if (setupTab === "solo") {
+      const defs = [{ id: LOCAL_ID, name: cleanName, isBot: false }];
+      BOT_NAMES.slice(0, playerCount - 1).forEach((botName, i) => defs.push({ id: `bot-${i + 1}`, name: botName, isBot: true }));
+      const starterIdx = firstSeat < 0 ? Math.floor(Math.random() * defs.length) : Math.min(firstSeat, defs.length - 1);
+      const starter = defs[starterIdx] ?? defs[0];
+      const eng = createGame(defs, starter.id);
+      engineRef.current = eng;
+      prevGameRef.current = null;
+      setRoomId(null);
+      setMyId(LOCAL_ID);
+      setSelectedAction("income");
+      setSelectedTarget("");
+      setToast(null);
+      syncSoloView(eng, cleanName, playerCount, firstSeat);
+      setScreen("game");
+      setDealActive(true);
+    } else if (setupTab === "create") {
+      connectRoom("create", { name: cleanName });
+    } else {
+      const code = roomCodeInput.trim().toUpperCase();
+      if (!code) return showToast(t("joinError"));
+      connectRoom("join", { name: cleanName, roomCode: code });
+    }
+  };
+
+  // Auto-open TurnModal whenever a new turn or decision prompt starts
+  const isWinner = game?.phase === "finished";
+  const myTurn = Boolean(game && game.currentPlayerId === myId);
+  const humanResponder = Boolean(game && game.currentResponderId === myId);
+  const isMyAction = Boolean(game && !isWinner && game.phase === "action" && myTurn);
+  const isMyResponse = Boolean(game && !isWinner && humanResponder);
+  const needsMyInput = isMyAction || isMyResponse;
+
+  const promptKey = useMemo(
+    () => (needsMyInput && game ? `${game.turnNumber}:${game.phase}:${game.currentPlayerId}:${game.currentResponderId ?? ""}` : ""),
+    [needsMyInput, game],
+  );
+
+  useEffect(() => {
+    if (dealActive) return;
+    if (promptKey && promptKey !== lastPromptKeyRef.current) {
+      lastPromptKeyRef.current = promptKey;
+      setTurnModalHidden(false);
+      const isUrgentPrompt = game && (game.phase === "block" || game.phase === "challenge" || game.phase === "prove" || game.phase === "loseInfluence");
+      playCue(isUrgentPrompt ? "alertPrompt" : "turnPrompt", mutedRef.current);
+    } else if (!promptKey) {
+      lastPromptKeyRef.current = "";
+      setTurnModalHidden(false);
+    }
+  }, [promptKey, dealActive, game]);
+
+  const showTurnModal = needsMyInput && !turnModalHidden && !dealActive;
+
+  const handleToggleCamera = useCallback(async () => {
+    const client = liveMediaRef.current;
+    if (!client) return;
+    if (!client.getSnapshot().connected && !client.getSnapshot().connecting) {
+      sendRoom("request-livekit-ticket");
+    }
+    const videoOn = await client.toggleVideo();
+    sendRoom("media-status", { audioOn: client.getSnapshot().audioOn, videoOn });
+  }, [sendRoom]);
+
+  const handleToggleMic = useCallback(async () => {
+    const client = liveMediaRef.current;
+    if (!client) return;
+    if (!client.getSnapshot().connected && !client.getSnapshot().connecting) {
+      sendRoom("request-livekit-ticket");
+    }
+    const audioOn = await client.toggleAudio();
+    sendRoom("media-status", { audioOn, videoOn: client.getSnapshot().videoOn });
+  }, [sendRoom]);
+
+  const copyInviteLink = () => {
+    const value = roomId ? `${location.origin}${appBasePath()}?room=${encodeURIComponent(roomId)}` : location.href;
+    navigator.clipboard?.writeText(value).then(() => showToast(t("copied"), false)).catch(() => showToast(value, false));
+  };
+
+  const renderHeader = () => {
+    const online = Boolean(roomId) || setupTab === "create" || setupTab === "join" || screen === "lobby";
+    return (
+      <header className="topbar">
+        <a className="brand" href="#" onClick={(e) => { e.preventDefault(); restartGame(); }}>
+          <span className="brand__sigil"><Crown size={20} /></span>
+          <span className="brand__word">COUP<span>COURT OF ASHES</span></span>
+        </a>
+        <div className="topbar__right">
+          <span className="table-chip"><i className="live-dot" />{online ? t("online") : t("local")}</span>
+          <button type="button" className="icon-button" onClick={() => setLang((l) => (l === "en" ? "th" : "en"))} aria-label="Toggle language">
+            {lang === "en" ? "TH" : "EN"}
+          </button>
+          <button type="button" className="icon-button" aria-pressed={!muted} onClick={() => { setMuted((m) => !m); if (muted) playCue("tap", false); }} aria-label={t("sound")}>
+            {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+          </button>
+          <button type="button" className="icon-button" aria-pressed={reduceMotion} onClick={() => setReduceMotion((r) => !r)} aria-label={t("motion")}>
+            <Settings size={18} />
+          </button>
+          <button type="button" className="icon-button" onClick={() => setShowRules(true)} aria-label={t("rules")}>
+            <HelpCircle size={18} />
+          </button>
+        </div>
+      </header>
+    );
+  };
+
+  return (
+    <>
+      {renderHeader()}
+
+      {screen === "setup" && (
+        <main id="main-content" className={`page-shell setup-shell${setupTab === "join" ? " setup-shell--joining" : ""}`} tabIndex={-1}>
+          <section className="hero-copy">
+            <p className="eyebrow"><span className="eyebrow-mark" />{t("appKicker")}</p>
+            <h1>
+              {lang === "th" ? <>ราชสำนัก<br />แห่ง<em>เถ้าถ่าน</em></> : <>The court<br />of <em>ashes</em></>}
+            </h1>
+            <p className="hero-subtitle">{t("subtitle")}</p>
+            <div className="hero-meta">
+              <span><Layers size={15} /> {t("references")}</span>
+              <span><Eye size={15} /> {t("tutorialLine")}</span>
+            </div>
+          </section>
+
+          <section className="setup-panel">
+            <div className="panel-kicker">
+              <span>01 / {lang === "th" ? "จัดโต๊ะ" : "GATHER THE COURT"}</span>
+              <span className="panel-line" />
+              <span className="panel-index">15 · 05</span>
+            </div>
+            <div className="mode-switch" role="tablist" aria-label={t("gameMode")}>
+              {(["solo", "create", "join"] as SetupTab[]).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={setupTab === tab}
+                  onClick={() => { setSetupTab(tab); setToast(null); }}
+                >
+                  {t(tab)}
+                </button>
+              ))}
+            </div>
+
+            <section className="setup-tabpanel" role="tabpanel">
+              <form className="setup-form" onSubmit={handleSetupSubmit}>
+                <label className="field-label" htmlFor="playerName">{t("name")}</label>
+                <input
+                  id="playerName"
+                  maxLength={22}
+                  autoComplete="nickname"
+                  placeholder={t("namePlaceholder")}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  required
+                />
+
+                <div className="mode-fields">
+                  <div className="mode-fields__set" aria-hidden={setupTab !== "solo"}>
+                    <div className="solo-pickers">
+                      <div className="field-group">
+                        <span className="field-label">{t("players")}</span>
+                        <div className="choice-pills" role="group">
+                          {[2, 3, 4, 5, 6].map((n) => (
+                            <button
+                              key={n}
+                              type="button"
+                              className={`choice-pill${playerCount === n ? " is-selected" : ""}`}
+                              onClick={() => { setPlayerCount(n); setFirstSeat((s) => (s < 0 ? -1 : Math.min(s, n - 1))); playCue("tap", muted); }}
+                            >
+                              {n}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="field-group">
+                        <span className="field-label">{t("firstTurn")}</span>
+                        <div className="choice-pills" role="group">
+                          <button
+                            type="button"
+                            className={`choice-pill${firstSeat === -1 ? " is-selected" : ""}`}
+                            onClick={() => { setFirstSeat(-1); playCue("tap", muted); }}
+                          >
+                            {lang === "th" ? "สุ่ม" : "Random"}
+                          </button>
+                          {Array.from({ length: playerCount }, (_, idx) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              className={`choice-pill${firstSeat === idx ? " is-selected" : ""}`}
+                              onClick={() => { setFirstSeat(idx); playCue("tap", muted); }}
+                            >
+                              {idx === 0 ? (name || (lang === "th" ? "คุณ" : "You")) : `${lang === "th" ? "บอท" : "Bot"} ${idx}`}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mode-fields__set mode-fields__set--note" aria-hidden={setupTab !== "create"}>
+                    <p><Eye size={18} /><span>{t("hostNote")}</span></p>
+                  </div>
+
+                  <div className="mode-fields__set" aria-hidden={setupTab !== "join"}>
+                    <div className="field-group">
+                      <label className="field-label" htmlFor="roomCode">{t("roomCode")}</label>
+                      <input
+                        id="roomCode"
+                        maxLength={8}
+                        autoCapitalize="characters"
+                        placeholder={t("roomPlaceholder")}
+                        value={roomCodeInput}
+                        onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
+                        required={setupTab === "join"}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <button className="button button--primary" type="submit">
+                  {setupTab === "join" ? t("joinRoom") : setupTab === "create" ? t("createRoom") : t("start")}
+                  <ArrowRight size={17} />
+                </button>
+                <p className="setup-footnote">
+                  {setupTab === "solo" ? <Zap size={14} /> : <Eye size={14} />}
+                  {setupTab === "solo" ? t("setupNote") : setupTab === "create" ? t("references") : t("tutorialLine")}
+                </p>
+              </form>
+              {toast && <p className={toast.isError ? "inline-error" : "inline-notice"}>{toast.text}</p>}
+            </section>
+          </section>
+
+          <section className="gallery-section">
+            <div className="section-heading">
+              <div>
+                <p className="eyebrow">{lang === "th" ? "ผู้มีอิทธิพลทั้งห้า" : "FIVE FACES OF POWER"}</p>
+                <h2>{lang === "th" ? "ไม่มีไพ่ใบไหนไร้ความหมาย" : "Every face hides a move."}</h2>
+              </div>
+              <span className="gallery-count">05 / 15</span>
+            </div>
+            <div className="role-gallery">
+              {ROLE_IDS.map((role) => (
+                <RoleCard key={role} role={role} lang={lang} compact reduceMotion={reduceMotion} onInspect={setInspectRole} />
+              ))}
+            </div>
+          </section>
+
+          <footer className="page-footer">
+            <span>COUP · COURT OF ASHES</span>
+            <span>{t("poweredBy")}</span>
+            <button type="button" className="text-button" onClick={() => setShowRules(true)}>{t("openRules")}</button>
+          </footer>
+        </main>
+      )}
+
+      {screen === "lobby" && lobby && (
+        <main id="main-content" className="page-shell lobby-shell" tabIndex={-1}>
+          <div className="screen-heading">
+            <div>
+              <p className="eyebrow">{t("online")} · {t("waitingPlayers")}</p>
+              <h1>{t("crown")}</h1>
+              <p>{t("invite")}</p>
+            </div>
+            <span className="room-code">{lobby.roomId}</span>
+          </div>
+
+          <section className="lobby-panel">
+            <div className="lobby-panel__top">
+              <div>
+                <span className="panel-kicker__label">{t("roomCode")}</span>
+                <p className="invite-link">{`${location.origin}${appBasePath()}?room=${encodeURIComponent(lobby.roomId)}`}</p>
+              </div>
+              <button type="button" className="button button--quiet" onClick={copyInviteLink}>
+                <Copy size={15} /> {t("copyLink")}
+              </button>
+            </div>
+
+            <MediaStrip
+              players={lobby.players}
+              myId={myId}
+              lang={lang}
+              livekitEnabled={livekitEnabled}
+              media={media}
+              onToggleCamera={() => void handleToggleCamera()}
+              onToggleMic={() => void handleToggleMic()}
+            />
+
+            <div className="lobby-grid">
+              {Array.from({ length: 6 }, (_, i) => {
+                const p = lobby.players[i];
+                const canManage = isHost && Boolean(p) && !p!.isHost;
+                return (
+                  <article key={i} className={`lobby-seat ${p ? "is-filled" : "is-open"}`}>
+                    <span className="seat-number">0{i + 1}</span>
+                    {canManage && p && (
+                      <div className="lobby-seat__actions">
+                        {!p.isBot && (
+                          <button
+                            type="button"
+                            className="lobby-seat__btn"
+                            title={lang === "th" ? "โอนหัวหน้าห้อง" : "Make host"}
+                            onClick={() => { playCue("tap", muted); sendRoom("transfer-host", { targetId: p.id }); }}
+                          >
+                            <Crown size={13} />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="lobby-seat__btn is-danger"
+                          title={lang === "th" ? "นำออกจากห้อง" : "Remove"}
+                          onClick={() => { playCue("tap", muted); sendRoom("remove-player", { targetId: p.id }); }}
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                    )}
+                    <span className="seat-monogram">{p ? initials(p.name) : "·"}</span>
+                    <strong>{p ? p.name : t("available")}</strong>
+                    <small>{p?.isHost ? t("host") : p?.isBot ? "BOT" : p ? t("ready") : t("waitingTag")}</small>
+                  </article>
+                );
+              })}
+            </div>
+
+            {isHost && lobby.players.length < 6 && (
+              <div className="lobby-bot-bar">
+                <button
+                  type="button"
+                  className="button button--quiet"
+                  onClick={() => { playCue("tap", muted); sendRoom("add-bot"); }}
+                >
+                  + {lang === "th" ? "เพิ่มบอทเข้าห้อง" : "Add bot"} ({lobby.players.length}/6)
+                </button>
+              </div>
+            )}
+
+            <div className="lobby-controls">
+              <div className="field-group">
+                <span className="field-label">{t("chooseFirst")}</span>
+                <div className="choice-pills" role="group">
+                  <button
+                    type="button"
+                    className={`choice-pill${lobbyFirstId === "random" ? " is-selected" : ""}`}
+                    disabled={!isHost}
+                    onClick={() => setLobbyFirstId("random")}
+                  >
+                    {lang === "th" ? "สุ่ม" : "Random"}
+                  </button>
+                  {lobby.players.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className={`choice-pill${p.id === lobbyFirstId ? " is-selected" : ""}`}
+                      disabled={!isHost}
+                      onClick={() => setLobbyFirstId(p.id)}
+                    >
+                      {p.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="field-group">
+                <span className="field-label">{lang === "th" ? "เวลาต่อตา (AFK)" : "Turn timer (AFK)"}</span>
+                <div className="choice-pills" role="group">
+                  {[15, 25, 45, 60, 0].map((sec) => {
+                    const currentSec = lobby.turnTimeoutSec ?? 45;
+                    return (
+                      <button
+                        key={sec}
+                        type="button"
+                        className={`choice-pill${currentSec === sec ? " is-selected" : ""}`}
+                        disabled={!isHost}
+                        onClick={() => {
+                          playCue("tap", muted);
+                          sendRoom("room-settings", { turnTimeoutSec: sec });
+                        }}
+                      >
+                        {sec === 0
+                          ? (lang === "th" ? "ไม่จำกัด" : "Off")
+                          : `${sec}${lang === "th" ? " วิ" : "s"}`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              {isHost ? (
+                <button
+                  type="button"
+                  className="button button--primary"
+                  disabled={lobby.players.length < 2}
+                  onClick={() => sendRoom("start", { firstPlayerId: lobbyFirstId, turnTimeoutSec: lobby.turnTimeoutSec ?? 45 })}
+                >
+                  {t("hostStart")} <ArrowRight size={16} />
+                </button>
+              ) : (
+                <p className="waiting-note"><i className="live-dot" />{t("waitingPlayers")}</p>
+              )}
+            </div>
+            {lobby.players.length < 2 && <p className="field-hint">{t("needPlayers")}</p>}
+            {toast && <p className={toast.isError ? "inline-error" : "inline-notice"}>{toast.text}</p>}
+          </section>
+
+          <footer className="page-footer">
+            <span>{t("poweredBy")}</span>
+            <button type="button" className="text-button" onClick={restartGame}>{t("cancel")}</button>
+          </footer>
+        </main>
+      )}
+
+      {screen === "game" && game && (() => {
+        const actor = game.players.find((p) => p.id === game.currentPlayerId);
+        const hand = game.players.find((p) => p.id === myId);
+        const handCoins = hand?.coins ?? 0;
+        const winnerPlayer = isWinner ? game.players.find((p) => p.id === game.winnerId) : null;
+        const iWon = isWinner && game.winnerId === myId;
+        const endHeading = iWon ? t("endTitle") : (lang === "th" ? "จบเกม" : "Game over");
+        const waitingPlayerId = !isWinner
+          ? (game.phase === "action" ? game.currentPlayerId : game.currentResponderId)
+          : null;
+        const waitingPlayer = waitingPlayerId ? game.players.find((p) => p.id === waitingPlayerId) : null;
+        const waitingPhaseLabel =
+          game.phase === "action"
+            ? (lang === "th" ? "รอเลือกท่า" : "Choosing action")
+            : game.phase === "challenge"
+              ? (lang === "th" ? "รอตัดสินใจ" : "Responding")
+              : game.phase === "block"
+                ? (lang === "th" ? "รอบล็อก / ผ่าน" : "Blocking")
+                : game.phase === "prove"
+                  ? (lang === "th" ? "รอพิสูจน์ไพ่" : "Proving claim")
+                  : game.phase === "loseInfluence"
+                    ? (lang === "th" ? "รอเลือกทิ้งไพ่" : "Choosing loss")
+                    : (lang === "th" ? "รอสลับไพ่" : "Exchanging");
+        const tableTurnText = isWinner
+          ? `${winnerPlayer?.name ?? ""} ${t("winner")}`.trim()
+          : waitingPlayer && game.phase !== "action"
+            ? `${waitingPlayer.name} · ${waitingPhaseLabel}`
+            : `${actor?.name ?? ""} · ${myTurn ? t("yourTurn") : t("activeTurn")}`;
+        const waitText = waitingPlayer
+          ? (lang === "th" ? `รอ ${waitingPlayer.name} (${waitingPhaseLabel})…` : `Waiting for ${waitingPlayer.name} (${waitingPhaseLabel})…`)
+          : t("waiting");
+        const activeActionObj = handCoins >= 10 ? ACTIONS.find((a) => a.id === "coup")! : ACTIONS.find((a) => a.id === selectedAction) ?? ACTIONS[0];
+        const playerNames = game.players.map((p) => p.name);
+        const liveMoveText = (() => {
+          if (isWinner) return `${winnerPlayer?.name ?? ""} ${t("winner")}`.trim();
+          const p = game.pending;
+          if (!p) {
+            return game.log[0] ? formatLog(game.log[0], lang) : tableTurnText;
+          }
+          const actObj = ACTIONS.find((a) => a.id === p.action.id);
+          const actName = actObj ? (lang === "th" ? actObj.nameTh : actObj.name) : p.action.id;
+          const pActor = game.players.find((pl) => pl.id === p.actorId)?.name ?? "";
+          const pTarget = p.action.targetId ? (game.players.find((pl) => pl.id === p.action.targetId)?.name ?? "") : "";
+          const pBlocker = p.blockerId ? (game.players.find((pl) => pl.id === p.blockerId)?.name ?? "") : "";
+          if (p.blockerId && p.blockRole) {
+            return lang === "th"
+              ? `${pBlocker} บล็อกด้วย ${ROLES[p.blockRole].name} (กัน ${actName} ของ ${pActor})`
+              : `${pBlocker} blocks ${pActor}'s ${actName} with ${ROLES[p.blockRole].name}`;
+          }
+          return lang === "th"
+            ? `${pActor} ${p.role ? `อ้าง ${ROLES[p.role].name} · ` : ""}${actName}${pTarget ? ` → ${pTarget}` : ""}`
+            : `${pActor} ${p.role ? `claims ${ROLES[p.role].name} · ` : ""}${actName}${pTarget ? ` → ${pTarget}` : ""}`;
+        })();
+
+        return (
+          <main id="main-content" className="page-shell game-shell" tabIndex={-1}>
+            <section className="game-topline">
+              <div className="game-topline__left">
+                <h1>{isWinner ? endHeading : t("statusPlaying")}</h1>
+                {roomId && roundNumber > 1 && (
+                  <span className="turn-stamp">{lang === "th" ? `รอบ ${roundNumber}` : `R${roundNumber}`}</span>
+                )}
+                <span className="turn-stamp">{t("turn")} {String(game.turnNumber).padStart(2, "0")}</span>
+              </div>
+              <div className="game-topline__right">
+                <button
+                  type="button"
+                  className="icon-button icon-button--outlined"
+                  onClick={() => setShowReference(true)}
+                  aria-label={t("reference")}
+                  title={t("reference")}
+                >
+                  <BookOpen size={17} />
+                </button>
+                {roomId && (
+                  <>
+                    <span className="table-chip"><i className="live-dot" />{`${t("roomCode")} ${roomId}`}</span>
+                    <button type="button" className="button button--quiet" onClick={copyInviteLink}>
+                      <Copy size={14} /> {t("copyLink")}
+                    </button>
+                  </>
+                )}
+                <button type="button" className="button button--quiet" onClick={restartGame}>{t("restart")}</button>
+              </div>
+            </section>
+
+            {toast && <p className={toast.isError ? "inline-error" : "inline-notice"}>{toast.text}</p>}
+
+            {isWinner && (
+              <section className={`winner-banner${iWon ? " is-victory" : ""}`}>
+                <span className="winner-sigil"><Crown size={28} /></span>
+                <div>
+                  <p className="eyebrow">{endHeading}</p>
+                  <h2>{winnerPlayer?.name ?? ""}</h2>
+                  <p>{t("winner")}</p>
+                </div>
+                <div className="winner-banner__actions">
+                  {roomId ? (
+                    isHost ? (
+                      <button
+                        type="button"
+                        className="button button--primary"
+                        onClick={() => { playCue("tap", muted); sendRoom("rematch", { firstPlayerId: "random" }); }}
+                      >
+                        {lang === "th" ? "เล่นรอบใหม่ในห้องเดิม" : "Rematch in room"} <ArrowRight size={16} />
+                      </button>
+                    ) : (
+                      <p className="waiting-note"><i className="live-dot" />{lang === "th" ? "รอหัวหน้าห้องเริ่มรอบใหม่…" : "Waiting for host to rematch…"}</p>
+                    )
+                  ) : (
+                    <button type="button" className="button button--primary" onClick={restartGame}>
+                      {t("anotherRound")} <ArrowRight size={16} />
+                    </button>
+                  )}
+                  {roomId && (
+                    <button type="button" className="button button--quiet" onClick={restartGame}>
+                      {lang === "th" ? "ออกจากห้อง" : "Leave room"}
+                    </button>
+                  )}
+                </div>
+              </section>
+            )}
+
+            {roomId && !isWinner && afkIds.includes(myId) && (
+              <section className="afk-banner">
+                <div>
+                  <p className="eyebrow">{lang === "th" ? "โหมด AFK อัตโนมัติ" : "AFK AUTO-BOT ACTIVE"}</p>
+                  <p>{lang === "th" ? "บอทกำลังคุมแทนคุณชั่วคราว กดปุ่มเพื่อกลับมาเล่นเองได้ทันที" : "Auto-Bot is playing for you while AFK. Resume manual control anytime."}</p>
+                </div>
+                <button type="button" className="button button--primary" onClick={() => sendRoom("resume-control")}>
+                  {lang === "th" ? "กลับมาเล่นเอง" : "Resume control"} <ArrowRight size={15} />
+                </button>
+              </section>
+            )}
+
+            <div className="game-layout game-layout--single">
+              <section className="main-column">
+                {roomId && (
+                  <MediaStrip
+                    players={game.players}
+                    myId={myId}
+                    lang={lang}
+                    livekitEnabled={livekitEnabled}
+                    media={media}
+                    onToggleCamera={() => void handleToggleCamera()}
+                    onToggleMic={() => void handleToggleMic()}
+                  />
+                )}
+
+                <section className="table-board">
+                  <div className="table-board__rim">
+                    <div className="table-board__header">
+                      <span>{t("court")} · {game.players.filter((p) => p.alive).length} / {game.players.length}</span>
+                      <span className="table-board__turn">
+                        <Crown size={14} /> {tableTurnText}
+                        {roomId && secondsLeft !== null && !isWinner && (
+                          <span className={`turn-timer${secondsLeft <= 4 ? " is-urgent" : secondsLeft <= 7 ? " is-warn" : ""}`}>{secondsLeft}s</span>
+                        )}
+                      </span>
+                      <span data-treasury className="table-board__treasury"><Coin3D size={18} reduceMotion={reduceMotion} />{t("treasury")} <b>∞</b></span>
+                    </div>
+                    <div className="seat-grid" data-seats={game.players.length}>
+                      {game.players.map((player, seatIdx) => {
+                        const active = game.currentPlayerId === player.id;
+                        const isWaiting = waitingPlayerId === player.id;
+                        const isYou = player.id === myId;
+                        const targetable = isMyAction && !isYou && player.alive && activeActionObj.kind.includes("target");
+                        const targeted = targetable && selectedTarget === player.id;
+                        return (
+                          <article
+                            key={player.id}
+                            data-seat-player={player.id}
+                            className={`seat-card${active ? " is-active" : ""}${isWaiting ? " is-waiting-action" : ""}${isYou ? " is-you" : ""}${player.alive ? "" : " is-out"}${targetable ? " is-targetable" : ""}${targeted ? " is-targeted" : ""}`}
+                            onClick={targetable ? () => { setSelectedTarget(player.id); setTurnModalHidden(false); playCue("tap", muted); } : undefined}
+                          >
+                            {isWaiting && <span className="seat-waiting-scan" aria-hidden="true" />}
+                            {seatReactions[player.id] && (
+                              <span key={seatReactions[player.id].id} className="seat-reaction-bubble" aria-hidden="true">
+                                {seatReactions[player.id].emoji}
+                              </span>
+                            )}
+                            <div className="seat-card__head">
+                              <span className="seat-monogram">{initials(player.name)}</span>
+                              <div className="seat-name">
+                                <strong>
+                                  {player.name}
+                                  {isYou && <> <em>{t("you")}</em></>}
+                                  {roomId && (scores[player.id] ?? 0) > 0 && (
+                                    <span className="seat-wins" title={lang === "th" ? "จำนวนครั้งที่ชนะ" : "Wins"}>★ {scores[player.id]}</span>
+                                  )}
+                                  {afkIds.includes(player.id) && <span className="seat-afk">AFK · BOT</span>}
+                                </strong>
+                                {isWaiting ? (
+                                  <span className={`seat-waiting-pill${roomId && secondsLeft !== null && secondsLeft <= 4 ? " is-urgent" : ""}`}>
+                                    <Clock size={12} />
+                                    <span>{waitingPhaseLabel}</span>
+                                    {roomId && secondsLeft !== null && <b>{secondsLeft}s</b>}
+                                  </span>
+                                ) : (
+                                  <small>{!player.alive ? t("eliminated") : active ? (isYou ? t("yourTurn") : t("activeTurn")) : `${t("seat")} ${String(seatIdx + 1).padStart(2, "0")}`}</small>
+                                )}
+                              </div>
+                              <span className="seat-coin"><Coin3D size={20} reduceMotion={reduceMotion} /><b>{player.coins}</b></span>
+                            </div>
+                            <div className="influence-row">
+                              {player.influence.map((card) =>
+                                card.role ? (
+                                  <div key={card.index} className="influence-face" title={ROLES[card.role].name}>
+                                    <RoleCard role={card.role} lang={lang} compact micro revealed={card.faceUp} reduceMotion={reduceMotion} />
+                                  </div>
+                                ) : (
+                                  <CardBack key={card.index} tiny label={t("hidden")} />
+                                ),
+                              )}
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                    <div className="table-live-banner" aria-live="polite">
+                      <span className="table-live-banner__dot" aria-hidden="true" />
+                      <span>{liveMoveText}</span>
+                    </div>
+                    <div className="reaction-bar" role="group" aria-label={lang === "th" ? "ส่งรีแอ็กชัน" : "Send reaction"}>
+                      {REACTION_EMOJIS.map((emoji) => (
+                        <button
+                          key={emoji}
+                          type="button"
+                          className="reaction-btn"
+                          onClick={() => {
+                            playCue("tap", muted);
+                            if (roomId) {
+                              sendRoom("reaction", { emoji });
+                            } else {
+                              const rid = Date.now() + Math.random();
+                              setSeatReactions((prev) => ({ ...prev, [myId]: { id: rid, emoji } }));
+                              window.setTimeout(() => {
+                                setSeatReactions((prev) => (prev[myId]?.id === rid ? Object.fromEntries(Object.entries(prev).filter(([k]) => k !== myId)) : prev));
+                              }, 2200);
+                            }
+                          }}
+                        >
+                          {emoji}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </section>
+
+                <div className="play-dock play-dock--clean">
+                  <section className="hand-panel">
+                    <div className="hand-heading">
+                      <div>
+                        <p className="eyebrow">{t("privateHand")}</p>
+                        <h2>{t("cardHand")}</h2>
+                      </div>
+                      <div className="hand-meta">
+                        <span className="hand-coins"><Coin3D size={22} reduceMotion={reduceMotion} /><b>{handCoins}</b></span>
+                        <span className="hand-count">{hand?.influence.filter((c) => !c.faceUp).length ?? 0} / 2</span>
+                      </div>
+                    </div>
+                    <div className="hand-cards">
+                      {(hand?.influence ?? []).map((card) =>
+                        card.role && !card.faceUp && unopenedSlots.includes(card.index) ? (
+                          <button
+                            key={card.index}
+                            type="button"
+                            className="deck-back-card deck-back-card--hand holo-card"
+                            onClick={() => {
+                              playCue("reveal", muted);
+                              setUnopenedSlots((cur) => cur.filter((i) => i !== card.index));
+                            }}
+                          >
+                            <span className="holo-sheen" aria-hidden="true" />
+                            <span className="deck-back-card__crest"><Crown size={22} /></span>
+                            <span className="deck-back-card__label">{lang === "th" ? "ไพ่ใบใหม่ · แตะเปิดดู" : "New card · Tap to flip"}</span>
+                          </button>
+                        ) : card.role ? (
+                          <RoleCard
+                            key={card.index}
+                            role={card.role}
+                            lang={lang}
+                            compact
+                            revealed={card.faceUp}
+                            reduceMotion={reduceMotion}
+                            onInspect={setInspectRole}
+                          />
+                        ) : (
+                          <CardBack key={card.index} label={t("hidden")} />
+                        ),
+                      )}
+                    </div>
+                  </section>
+
+                  <div className="play-dock__feed">
+                    {!isWinner && (
+                      <section className={`turn-status-bar${needsMyInput ? " is-ready" : ""}`}>
+                        {needsMyInput ? (
+                          <>
+                            <div className="turn-status-bar__copy">
+                              <span className="eyebrow">{t("yourTurn")}</span>
+                              <span>{isMyAction ? t("chooseAction") : waitingPhaseLabel}</span>
+                            </div>
+                            <button type="button" className="button button--primary" onClick={() => setTurnModalHidden(false)}>
+                              {isMyAction ? t("openTurnModal") : t("openDecisionModal")} <ArrowRight size={15} />
+                            </button>
+                          </>
+                        ) : (
+                          <div className="decision-idle"><i className="live-dot" /><span>{waitText}</span></div>
+                        )}
+                      </section>
+                    )}
+
+                    <section className="chronicle">
+                      <div className="panel-card__heading">
+                        <span className="eyebrow">03 / {lang === "th" ? "บันทึก" : "CHRONICLE"}</span>
+                        <span className="chronicle-counter">{String(game.log.length).padStart(2, "0")}</span>
+                      </div>
+                      <div className="chronicle-list">
+                        {game.log.slice(-12).reverse().map((line, i) => {
+                          const { kind, tag } = classifyLog(line);
+                          return (
+                            <p key={`${game.log.length - i}-${line}`} className={`chronicle-entry chronicle-entry--${kind}${i === 0 ? " is-latest" : ""}`}>
+                              <span className="chronicle-badge" aria-hidden="true">{tag}</span>
+                              <span className="chronicle-text">{renderLogTokens(line, lang, playerNames)}</span>
+                            </p>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            {showTurnModal && (
+              <TurnModal
+                game={game}
+                viewerId={myId}
+                lang={lang}
+                reduceMotion={reduceMotion}
+                selectedAction={selectedAction}
+                selectedTarget={selectedTarget}
+                onSelectAction={(id) => { setSelectedAction(id); setSelectedTarget(""); playCue("tap", muted); }}
+                onSelectTarget={(id) => { setSelectedTarget(id); playCue("tap", muted); }}
+                onDeclare={(actionId, targetId) => {
+                  setSelectedTarget("");
+                  if (roomId) sendRoom("action", { action: { id: actionId, targetId } });
+                  else runSoloStep((g) => submitAction(g, LOCAL_ID, { id: actionId, targetId }));
+                }}
+                onBlock={(choice, role) => {
+                  if (roomId) sendRoom("block", { choice, role: role ?? null });
+                  else runSoloStep((g) => respondBlock(g, LOCAL_ID, choice, role ?? null));
+                }}
+                onChallenge={(decision) => {
+                  if (roomId) sendRoom("challenge", { decision });
+                  else runSoloStep((g) => respondChallenge(g, LOCAL_ID, decision), decision === "challenge" ? "challenge" : "tap");
+                }}
+                onProve={(decision, slotIndex) => {
+                  if (roomId) sendRoom("prove", { decision, slotIndex: slotIndex ?? null });
+                  else runSoloStep((g) => answerChallenge(g, LOCAL_ID, decision, slotIndex ?? null), "reveal");
+                }}
+                onLoseInfluence={(slotIndex) => {
+                  if (roomId) sendRoom("lose", { slotIndex });
+                  else runSoloStep((g) => chooseInfluence(g, LOCAL_ID, slotIndex), "reveal");
+                }}
+                onExchange={(selection: ExchangeSelection | null) => {
+                  if (roomId) sendRoom("exchange", { selection });
+                  else runSoloStep((g) => completeExchange(g, LOCAL_ID, selection));
+                }}
+                onMinimize={() => setTurnModalHidden(true)}
+                onInspectRole={(role) => setInspectRole(role)}
+                secondsLeft={roomId ? secondsLeft : null}
+                muted={muted}
+              />
+            )}
+
+            {replacementDraw && !dealActive && (
+              <div className="turn-modal-backdrop turn-modal-backdrop--top is-entering">
+                <div className="turn-modal draw-ritual-modal is-entering" role="dialog" aria-modal="true">
+                  <div className="draw-ritual-modal__head">
+                    <span className="eyebrow">
+                      {lang === "th" ? "พิสูจน์บทบาทสำเร็จ · จั่วไพ่ใบใหม่" : "CLAIM PROVED · REPLACEMENT CARD"}
+                    </span>
+                    <h3>
+                      {replacementDraw.step === "draw"
+                        ? (lang === "th" ? "กดสุ่มจั่วไพ่ใบใหม่จากกองกลาง" : "Draw your replacement card")
+                        : replacementDraw.step === "flip"
+                          ? (lang === "th" ? "แตะที่หลังไพ่เพื่อพลิกเปิดดู" : "Tap the card back to flip it open")
+                          : (lang === "th" ? "ไพ่ใบใหม่ของคุณ" : "Your new influence card")}
+                    </h3>
+                  </div>
+
+                  <div className="draw-ritual-modal__stage">
+                    {replacementDraw.step === "draw" && (
+                      <button
+                        type="button"
+                        className="deck-draw-stack holo-card"
+                        onClick={() => {
+                          playCue("shuffle", muted);
+                          setReplacementDraw((cur) => (cur ? { ...cur, step: "flip" } : null));
+                        }}
+                      >
+                        <span className="deck-draw-stack__shadow" aria-hidden="true" />
+                        <span className="deck-draw-stack__mid" aria-hidden="true" />
+                        <span className="deck-draw-stack__top">
+                          <span className="deck-back-card__crest"><Crown size={24} /></span>
+                          <strong>{lang === "th" ? "กดสุ่มจั่วไพ่" : "Draw card"}</strong>
+                          <small>{lang === "th" ? "สับไพ่เดิมกลับกองแล้วจั่วใหม่" : "Shuffled back into deck"}</small>
+                        </span>
+                      </button>
+                    )}
+
+                    {replacementDraw.step === "flip" && (
+                      <button
+                        type="button"
+                        className="deck-back-card deck-back-card--modal holo-card deal-flip-face-sm"
+                        onClick={() => {
+                          playCue("reveal", muted);
+                          setUnopenedSlots((cur) => cur.filter((i) => i !== replacementDraw.slotIndex));
+                          setReplacementDraw((cur) => (cur ? { ...cur, step: "done" } : null));
+                        }}
+                      >
+                        <span className="holo-sheen" aria-hidden="true" />
+                        <span className="deck-back-card__crest"><Crown size={26} /></span>
+                        <span className="deck-back-card__label">{lang === "th" ? "แตะเพื่อพลิกดูไพ่" : "Tap to flip"}</span>
+                      </button>
+                    )}
+
+                    {replacementDraw.step === "done" && (
+                      <div className="deal-flip-face draw-ritual-modal__revealed">
+                        <RoleCard role={replacementDraw.role} lang={lang} compact reduceMotion={reduceMotion} />
+                        <div className="deal-aura" style={{ "--role-color": ROLES[replacementDraw.role].color } as CSSProperties} aria-hidden="true">
+                          <i>✦</i><i>✦</i><i>•</i><i>✦</i><i>•</i><i>✦</i>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {replacementDraw.step === "done" && (
+                    <button
+                      type="button"
+                      className="button button--primary"
+                      onClick={() => setReplacementDraw(null)}
+                    >
+                      {lang === "th" ? "เก็บไพ่เข้ามือ" : "Keep in hand"} <ArrowRight size={16} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {dealActive && (
+              <DealOverlay
+                game={game}
+                viewerId={myId}
+                lang={lang}
+                muted={muted}
+                reduceMotion={reduceMotion}
+                onDone={() => setDealActive(false)}
+              />
+            )}
+
+            <footer className="page-footer">
+              <span>COUP · COURT OF ASHES</span>
+              <span>{t("poweredBy")}</span>
+              <button type="button" className="text-button" onClick={() => setShowRules(true)}>{t("openRules")}</button>
+            </footer>
+          </main>
+        );
+      })()}
+
+      {inspectRole && (
+        <div className="turn-modal-backdrop turn-modal-backdrop--top is-entering" onClick={(e) => { if (e.target === e.currentTarget) setInspectRole(null); }}>
+          <div className="card-dialog-modal" role="dialog" aria-modal="true" style={{ "--role-color": ROLES[inspectRole].color } as CSSProperties}>
+            <button type="button" className="card-viewer__close" onClick={() => setInspectRole(null)} aria-label={t("closeCard")}>
+              <X size={20} />
+            </button>
+            <div className="card-viewer__layout">
+              <div className="card-viewer__portrait">
+                <RoleCard role={inspectRole} lang={lang} reduceMotion={reduceMotion} />
+              </div>
+              <section className="card-viewer__details">
+                <p className="eyebrow">{t("inspectCard")}</p>
+                <h2>{ROLES[inspectRole].name}</h2>
+                <p className="card-viewer__ability">{lang === "th" ? ROLES[inspectRole].abilityTh : ROLES[inspectRole].ability}</p>
+                <p className="tilt-status">
+                  {lang === "th" ? "เลื่อนเมาส์หรือแตะที่ไพ่เพื่อเอียงดูประกายฟอยล์" : "Move or touch the card to tilt its foil sheen."}
+                </p>
+              </section>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showReference && (
+        <div className="turn-modal-backdrop is-entering" onClick={(e) => { if (e.target === e.currentTarget) setShowReference(false); }}>
+          <div className="card-dialog-modal reference-modal" role="dialog" aria-modal="true">
+            <button type="button" className="card-viewer__close" onClick={() => setShowReference(false)} aria-label={t("close")}>
+              <X size={20} />
+            </button>
+            <div className="panel-card__heading">
+              <span className="eyebrow">{t("reference")}</span>
+              <span className="reference-count">05</span>
+            </div>
+            <p className="reference-subtitle">{t("referenceSubtitle")}</p>
+            <div className="reference-list">
+              {ROLE_IDS.map((role) => (
+                <article key={role} className="reference-row">
+                  <span className="reference-emblem" style={{ "--role-color": ROLES[role].color } as CSSProperties}>
+                    <RoleInsignia role={role} />
+                  </span>
+                  <span>
+                    <strong>{ROLES[role].name}</strong>
+                    <small>{lang === "th" ? ROLES[role].abilityTh : ROLES[role].ability}</small>
+                  </span>
+                </article>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showRules && (
+        <div className="turn-modal-backdrop is-entering" onClick={(e) => { if (e.target === e.currentTarget) setShowRules(false); }}>
+          <div className="card-dialog-modal rules-modal" role="dialog" aria-modal="true">
+            <button type="button" className="card-viewer__close" onClick={() => setShowRules(false)} aria-label={t("closeDialog")}>
+              <X size={20} />
+            </button>
+            <section className="rule-sheet">
+              <p className="eyebrow">{lang === "th" ? "ผู้เล่น 2–6 คน · ไพ่อิทธิพล 15 ใบ" : "2–6 PLAYERS · FIFTEEN INFLUENCE CARDS"}</p>
+              <h2>{lang === "th" ? "กติกาแห่งราชสำนัก" : "Rules of the court"}</h2>
+              <p className="rule-lead">
+                {lang === "th"
+                  ? "เป็นผู้เล่นคนสุดท้ายที่ยังมีไพ่คว่ำเหลืออยู่ เหรียญเปิดเผยต่อทุกคน ส่วนไพ่ของคุณเป็นความลับ"
+                  : "Be the last player with face-down influence. Coins are public. Your cards are private."}
+              </p>
+              <div className="rule-grid">
+                <article>
+                  <span>01</span>
+                  <h3>{lang === "th" ? "เลือกการกระทำ" : "Take a turn"}</h3>
+                  <p>{lang === "th" ? "รายได้รับ 1 เหรียญ เงินช่วยเหลือรับ 2 เหรียญ เก็บภาษีอ้าง Duke รับ 3 เหรียญ รัฐประหารจ่าย 7 เหรียญ บังคับคู่แข่งเปิดไพ่คว่ำ 1 ใบ หากเริ่มตาด้วย 10 เหรียญขึ้นไป ต้องทำรัฐประหาร" : "Income gives 1 coin. Foreign Aid gives 2. Tax claims Duke for 3. Coup costs 7 and forces a rival to reveal one influence. At 10+ coins, Coup is mandatory."}</p>
+                </article>
+                <article>
+                  <span>02</span>
+                  <h3>{lang === "th" ? "อ้างหรือบลัฟ" : "Claim or bluff"}</h3>
+                  <p>{lang === "th" ? "เก็บภาษี ลอบสังหาร ขโมย และสลับไพ่ต้องอ้างบทบาท ผู้เล่นที่ยังอยู่ทุกคนท้าทายคำกล่าวอ้างหรือการบล็อกได้ ผู้ถูกท้าทายพิสูจน์ด้วยไพ่ที่ตรง หรือเลือกไม่พิสูจน์ก็ได้" : "Tax, Assassinate, Steal and Exchange require a character claim. Any active rival may challenge a claim or block."}</p>
+                </article>
+                <article>
+                  <span>03</span>
+                  <h3>{lang === "th" ? "พิสูจน์คำกล่าวอ้าง" : "Prove a claim"}</h3>
+                  <p>{lang === "th" ? "เปิดไพ่ที่ตรง นำกลับเข้ากอง สับ แล้วจั่วใบใหม่ จากนั้นผู้ท้าทายต้องเลือกเปิดไพ่คว่ำ 1 ใบ หากไม่พิสูจน์ ผู้ถูกท้าทายเสียไพ่ 1 ใบ และคำกล่าวอ้างล้มเหลว" : "Show the matching card, shuffle it back into the deck, and draw a replacement. The challenger loses an influence. If declined, the claimant loses one and the claim fails."}</p>
+                </article>
+                <article>
+                  <span>04</span>
+                  <h3>{lang === "th" ? "บล็อกการกระทำ" : "Block an action"}</h3>
+                  <p>{lang === "th" ? "ผู้เล่นคนใดก็ได้อ้าง Duke บล็อกเงินช่วยเหลือ เฉพาะเป้าหมายที่อ้าง Contessa บล็อกลอบสังหาร หรือ Captain / Ambassador บล็อกการขโมย" : "Any rival may claim Duke to block Foreign Aid. Only the target may claim Contessa vs Assassinate, or Captain / Ambassador vs Steal."}</p>
+                </article>
+              </div>
+            </section>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

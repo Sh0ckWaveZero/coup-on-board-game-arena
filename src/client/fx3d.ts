@@ -1,0 +1,1383 @@
+import {
+  AmbientLight,
+  AdditiveBlending,
+  BufferAttribute,
+  BufferGeometry,
+  CanvasTexture,
+  Color,
+  CylinderGeometry,
+  DirectionalLight,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  OctahedronGeometry,
+  OrthographicCamera,
+  PlaneGeometry,
+  PointLight,
+  Points,
+  PointsMaterial,
+  Scene,
+  TorusGeometry,
+  WebGLRenderer,
+} from "three";
+
+export interface ScreenPoint {
+  x: number;
+  y: number;
+}
+
+interface ActiveAnim {
+  update: (dt: number, elapsed: number) => boolean;
+  dispose: () => void;
+}
+
+function makeGlowTexture(): CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext("2d")!;
+  const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, "rgba(255,255,255,1)");
+  g.addColorStop(0.22, "rgba(255,255,255,0.88)");
+  g.addColorStop(0.5, "rgba(255,255,255,0.28)");
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeStreakTexture(): CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d")!;
+  ctx.clearRect(0, 0, 256, 64);
+
+  // Soft outer halo
+  const halo = ctx.createLinearGradient(0, 32, 256, 32);
+  halo.addColorStop(0, "rgba(255,255,255,0)");
+  halo.addColorStop(0.32, "rgba(255,255,255,0.45)");
+  halo.addColorStop(0.75, "rgba(255,255,255,0.95)");
+  halo.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.moveTo(0, 32);
+  ctx.quadraticCurveTo(168, 4, 256, 32);
+  ctx.quadraticCurveTo(168, 60, 0, 32);
+  ctx.closePath();
+  ctx.filter = "blur(5px)";
+  ctx.fill();
+
+  // Razor-sharp inner spine
+  ctx.filter = "none";
+  const core = ctx.createLinearGradient(16, 32, 252, 32);
+  core.addColorStop(0, "rgba(255,255,255,0)");
+  core.addColorStop(0.45, "rgba(255,255,255,0.9)");
+  core.addColorStop(0.84, "rgba(255,255,255,1)");
+  core.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = core;
+  ctx.beginPath();
+  ctx.moveTo(18, 32);
+  ctx.quadraticCurveTo(175, 22, 252, 32);
+  ctx.quadraticCurveTo(175, 42, 18, 32);
+  ctx.closePath();
+  ctx.fill();
+
+  const tex = new CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeCrescentTexture(): CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d")!;
+  ctx.clearRect(0, 0, 256, 256);
+
+  const drawArc = (blur: number, alpha: number, innerOffset: number) => {
+    ctx.save();
+    ctx.filter = blur ? `blur(${blur}px)` : "none";
+    const grad = ctx.createLinearGradient(24, 188, 236, 48);
+    grad.addColorStop(0, "rgba(255,255,255,0)");
+    grad.addColorStop(0.28, `rgba(255,255,255,${alpha * 0.7})`);
+    grad.addColorStop(0.65, `rgba(255,255,255,${alpha})`);
+    grad.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(22, 198);
+    ctx.quadraticCurveTo(126, 28, 238, 62);
+    ctx.quadraticCurveTo(136, 62 + innerOffset, 22, 198);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  };
+
+  drawArc(10, 0.78, 36);
+  drawArc(3, 0.95, 20);
+  drawArc(0, 1.0, 9);
+
+  const tex = new CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeSigilTexture(): CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d")!;
+  ctx.clearRect(0, 0, 256, 256);
+  ctx.translate(128, 128);
+
+  // Outer glowing ring
+  ctx.save();
+  ctx.strokeStyle = "rgba(255,255,255,0.85)";
+  ctx.lineWidth = 4;
+  ctx.shadowColor = "rgba(255,255,255,0.9)";
+  ctx.shadowBlur = 12;
+  ctx.beginPath();
+  ctx.arc(0, 0, 96, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Inner geometric diamond / octagram
+  ctx.lineWidth = 2.5;
+  for (let r = 0; r < 2; r += 1) {
+    ctx.save();
+    ctx.rotate((r * Math.PI) / 4);
+    ctx.beginPath();
+    ctx.rect(-58, -58, 116, 116);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 8-point starburst rays
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i * Math.PI) / 4;
+    const len = i % 2 === 0 ? 116 : 82;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * 24, Math.sin(a) * 24);
+    ctx.lineTo(Math.cos(a) * len, Math.sin(a) * len);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  const tex = new CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeBeamTexture(): CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d")!;
+  const g = ctx.createLinearGradient(0, 0, 0, 64);
+  g.addColorStop(0, "rgba(255,255,255,0)");
+  g.addColorStop(0.28, "rgba(255,255,255,0.35)");
+  g.addColorStop(0.5, "rgba(255,255,255,1)");
+  g.addColorStop(0.72, "rgba(255,255,255,0.35)");
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export class ThreeFxEngine {
+  private renderer: WebGLRenderer | null = null;
+  private scene = new Scene();
+  private camera = new OrthographicCamera(-1, 1, 1, -1, -500, 500);
+  private animations: ActiveAnim[] = [];
+  private raf = 0;
+  private lastTime = 0;
+  private w = 1;
+  private h = 1;
+  private ambientEmbers: Points | null = null;
+  private emberVel: Float32Array = new Float32Array(0);
+  private reducedMotion = false;
+  private onResizeBound: () => void;
+
+  private coinGeo = new CylinderGeometry(13, 13, 3.8, 8);
+  private coinInnerGeo = new CylinderGeometry(9.4, 9.4, 4.15, 8);
+  private ringGeo = new TorusGeometry(36, 2.2, 12, 40);
+  private hexRingGeo = new TorusGeometry(42, 2.5, 8, 6);
+  private planeGeo = new PlaneGeometry(1, 1);
+  private shardGeo = new OctahedronGeometry(6.5, 0);
+
+  private glowTex: CanvasTexture;
+  private streakTex: CanvasTexture;
+  private crescentTex: CanvasTexture;
+  private sigilTex: CanvasTexture;
+  private beamTex: CanvasTexture;
+
+  constructor(private container: HTMLElement, reducedMotion = false) {
+    this.reducedMotion = reducedMotion;
+    this.onResizeBound = () => this.resize();
+    this.glowTex = makeGlowTexture();
+    this.streakTex = makeStreakTexture();
+    this.crescentTex = makeCrescentTexture();
+    this.sigilTex = makeSigilTexture();
+    this.beamTex = makeBeamTexture();
+
+    try {
+      this.renderer = new WebGLRenderer({ alpha: true, antialias: true, powerPreference: "high-performance" });
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      this.renderer.domElement.style.position = "fixed";
+      this.renderer.domElement.style.inset = "0";
+      this.renderer.domElement.style.width = "100%";
+      this.renderer.domElement.style.height = "100%";
+      this.renderer.domElement.style.pointerEvents = "none";
+      this.renderer.domElement.style.zIndex = "60";
+      this.container.append(this.renderer.domElement);
+
+      const ambient = new AmbientLight(0xfff1d0, 1.4);
+      const key = new DirectionalLight(0xffe7b2, 2.6);
+      key.position.set(140, 260, 320);
+      const rim = new PointLight(0xd96b52, 1.6, 900);
+      rim.position.set(-220, -140, 200);
+      this.scene.add(ambient, key, rim);
+
+      this.resize();
+      this.initAmbientEmbers();
+      window.addEventListener("resize", this.onResizeBound);
+      this.lastTime = performance.now();
+      this.loop(this.lastTime);
+    } catch {
+      this.renderer = null;
+    }
+  }
+
+  setReducedMotion(value: boolean): void {
+    this.reducedMotion = value;
+    if (this.ambientEmbers) this.ambientEmbers.visible = !value;
+  }
+
+  private resize(): void {
+    this.w = window.innerWidth || 1;
+    this.h = window.innerHeight || 1;
+    this.camera.left = -this.w / 2;
+    this.camera.right = this.w / 2;
+    this.camera.top = this.h / 2;
+    this.camera.bottom = -this.h / 2;
+    this.camera.updateProjectionMatrix();
+    this.renderer?.setSize(this.w, this.h, false);
+  }
+
+  private toWorld(pt: ScreenPoint): { x: number; y: number } {
+    return { x: pt.x - this.w / 2, y: this.h / 2 - pt.y };
+  }
+
+  private toScreen(wx: number, wy: number): ScreenPoint {
+    return { x: wx + this.w / 2, y: this.h / 2 - wy };
+  }
+
+  private initAmbientEmbers(): void {
+    const count = 36;
+    const positions = new Float32Array(count * 3);
+    this.emberVel = new Float32Array(count * 2);
+    for (let i = 0; i < count; i += 1) {
+      positions[i * 3] = (Math.random() - 0.5) * this.w;
+      positions[i * 3 + 1] = (Math.random() - 0.5) * this.h;
+      positions[i * 3 + 2] = -60 + Math.random() * 40;
+      this.emberVel[i * 2] = (Math.random() - 0.5) * 14;
+      this.emberVel[i * 2 + 1] = 14 + Math.random() * 24;
+    }
+    const geo = new BufferGeometry();
+    geo.setAttribute("position", new BufferAttribute(positions, 3));
+    const mat = new PointsMaterial({
+      color: 0xf4c977,
+      map: this.glowTex,
+      size: 6.5,
+      transparent: true,
+      opacity: 0.36,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    this.ambientEmbers = new Points(geo, mat);
+    this.ambientEmbers.visible = !this.reducedMotion;
+    this.scene.add(this.ambientEmbers);
+  }
+
+  /** Soft radial flash at a point */
+  private spawnFlash(point: ScreenPoint, color: number, maxSize = 150, duration = 0.34, z = 96): void {
+    if (!this.renderer || this.reducedMotion) return;
+    const pos = this.toWorld(point);
+    const mat = new MeshBasicMaterial({
+      color,
+      map: this.glowTex,
+      transparent: true,
+      opacity: 0.95,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const mesh = new Mesh(this.planeGeo, mat);
+    mesh.position.set(pos.x, pos.y, z);
+    mesh.scale.set(16, 16, 1);
+    this.scene.add(mesh);
+
+    let time = 0;
+    this.animations.push({
+      update: (dt) => {
+        time += dt;
+        const p = Math.min(1, time / duration);
+        const eased = 1 - (1 - p) ** 3;
+        const s = 18 + eased * maxSize;
+        mesh.scale.set(s, s, 1);
+        mat.opacity = p < 0.16 ? p / 0.16 : Math.max(0, (1 - (p - 0.16) / 0.84) ** 1.6);
+        return p < 1;
+      },
+      dispose: () => {
+        this.scene.remove(mesh);
+        mat.dispose();
+      },
+    });
+  }
+
+  /** Spinning ornate geometric sigil expanding at impact */
+  private spawnSigil(point: ScreenPoint, color: number, maxSize = 165, duration = 0.58, spin = 2.4, delay = 0): void {
+    if (!this.renderer || this.reducedMotion) return;
+    const pos = this.toWorld(point);
+    const mat = new MeshBasicMaterial({
+      color,
+      map: this.sigilTex,
+      transparent: true,
+      opacity: 0,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const mesh = new Mesh(this.planeGeo, mat);
+    mesh.position.set(pos.x, pos.y, 82);
+    mesh.rotation.z = Math.random() * Math.PI;
+    this.scene.add(mesh);
+
+    let time = -delay;
+    this.animations.push({
+      update: (dt) => {
+        time += dt;
+        if (time < 0) {
+          mesh.visible = false;
+          return true;
+        }
+        mesh.visible = true;
+        const p = Math.min(1, time / duration);
+        const eased = 1 - (1 - p) ** 3;
+        const s = 26 + eased * maxSize;
+        mesh.scale.set(s, s, 1);
+        mesh.rotation.z += dt * spin;
+        mat.opacity = p < 0.15 ? (p / 0.15) * 0.92 : Math.max(0, (1 - (p - 0.15) / 0.85) * 0.92);
+        return p < 1;
+      },
+      dispose: () => {
+        this.scene.remove(mesh);
+        mat.dispose();
+      },
+    });
+  }
+
+  /** 3D tumbling crystal/metallic shards bursting from an impact */
+  private spawnShards(point: ScreenPoint, color: number, count = 10, speed = 220): void {
+    if (!this.renderer || this.reducedMotion) return;
+    const origin = this.toWorld(point);
+    for (let i = 0; i < count; i += 1) {
+      const mat = new MeshStandardMaterial({
+        color,
+        metalness: 0.82,
+        roughness: 0.18,
+        emissive: new Color(color).multiplyScalar(0.45),
+        transparent: true,
+        opacity: 1,
+      });
+      const mesh = new Mesh(this.shardGeo, mat);
+      const scale = 0.55 + Math.random() * 0.85;
+      mesh.scale.set(scale, scale * 1.4, scale * 0.65);
+      mesh.position.set(origin.x, origin.y, 90);
+      this.scene.add(mesh);
+
+      const angle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.45;
+      const mag = speed * (0.45 + Math.random() * 0.75);
+      let vx = Math.cos(angle) * mag;
+      let vy = Math.sin(angle) * mag + 45;
+      const rx = (Math.random() - 0.5) * 14;
+      const ry = (Math.random() - 0.5) * 14;
+      let time = 0;
+      const duration = 0.58 + Math.random() * 0.22;
+
+      this.animations.push({
+        update: (dt) => {
+          time += dt;
+          const p = Math.min(1, time / duration);
+          vx *= 0.95;
+          vy = vy * 0.95 - 320 * dt;
+          mesh.position.x += vx * dt;
+          mesh.position.y += vy * dt;
+          mesh.rotation.x += rx * dt;
+          mesh.rotation.y += ry * dt;
+          mesh.scale.setScalar(Math.max(0.05, scale * (1 - p * 0.72)));
+          mat.opacity = p > 0.55 ? Math.max(0, 1 - (p - 0.55) / 0.45) : 1;
+          return p < 1;
+        },
+        dispose: () => {
+          this.scene.remove(mesh);
+          mat.dispose();
+        },
+      });
+    }
+  }
+
+  /** Glowing curved or straight ribbon segment helper */
+  private placeBeamQuad(mesh: Mesh, ax: number, ay: number, bx: number, by: number, thickness: number, z: number): void {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const len = Math.hypot(dx, dy) || 0.001;
+    mesh.position.set((ax + bx) / 2, (ay + by) / 2, z);
+    mesh.rotation.z = Math.atan2(dy, dx);
+    mesh.scale.set(len + thickness * 0.35, thickness, 1);
+  }
+
+  /** 3D spinning beveled octagonal coins arcing with luminous trails */
+  spawnCoins(from: ScreenPoint, to: ScreenPoint, count = 1, tone: "gain" | "steal" | "loss" = "gain"): void {
+    if (!this.renderer || this.reducedMotion) return;
+    const start = this.toWorld(from);
+    const end = this.toWorld(to);
+    const total = Math.max(1, Math.min(count, 5));
+    const rimPalette = tone === "steal" ? 0x62d4ff : tone === "loss" ? 0xdf6b5e : 0xf4cf76;
+    const innerPalette = tone === "steal" ? 0xf5d47a : tone === "loss" ? 0x9b3930 : 0xc79538;
+    const sparkColor = tone === "steal" ? 0x5ccfff : tone === "loss" ? 0xff7b6b : 0xffdf8c;
+
+    for (let i = 0; i < total; i += 1) {
+      const outerMat = new MeshStandardMaterial({
+        color: rimPalette,
+        metalness: 0.86,
+        roughness: 0.2,
+        emissive: new Color(rimPalette).multiplyScalar(0.24),
+        transparent: true,
+        opacity: 1,
+      });
+      const innerMat = new MeshStandardMaterial({
+        color: innerPalette,
+        metalness: 0.78,
+        roughness: 0.28,
+        emissive: new Color(innerPalette).multiplyScalar(0.18),
+        transparent: true,
+        opacity: 1,
+      });
+      const group = new Group();
+      const outer = new Mesh(this.coinGeo, outerMat);
+      const inner = new Mesh(this.coinInnerGeo, innerMat);
+      group.add(outer, inner);
+      group.rotation.x = Math.PI / 2;
+      group.position.set(start.x, start.y, 44);
+      this.scene.add(group);
+
+      const delay = i * 0.07;
+      const duration = 0.56;
+      const jitterX = (i - (total - 1) / 2) * 18;
+      const ctrlX = (start.x + end.x) / 2 + jitterX;
+      const ctrlY = Math.max(start.y, end.y) + 64 + (i % 2) * 18;
+      let time = -delay;
+      let trailAccum = 0;
+
+      this.animations.push({
+        update: (dt) => {
+          time += dt;
+          if (time < 0) {
+            group.visible = false;
+            return true;
+          }
+          group.visible = true;
+          const p = Math.min(1, time / duration);
+          const inv = 1 - p;
+          const x = inv * inv * start.x + 2 * inv * p * ctrlX + p * p * end.x;
+          const y = inv * inv * start.y + 2 * inv * p * ctrlY + p * p * end.y;
+          group.position.set(x, y, 44 + Math.sin(p * Math.PI) * 75);
+          group.rotation.y += dt * 13;
+          group.rotation.z += dt * 6;
+          const scale = p < 0.18 ? 0.55 + p * 3.4 : p > 0.85 ? 1.16 - (p - 0.85) * 4.5 : 1.14;
+          group.scale.setScalar(Math.max(0.2, scale));
+          const op = p > 0.88 ? Math.max(0, 1 - (p - 0.88) / 0.12) : 1;
+          outerMat.opacity = op;
+          innerMat.opacity = op;
+
+          trailAccum += dt;
+          if (trailAccum > 0.055 && p < 0.88) {
+            trailAccum = 0;
+            this.spawnBurst(this.toScreen(x, y), sparkColor, 3, 45, 7, 0.28);
+          }
+
+          if (p >= 1) {
+            this.spawnFlash(to, sparkColor, 78, 0.24, 92);
+            this.spawnBurst(to, sparkColor, 12, 105, 9, 0.44);
+            return false;
+          }
+          return true;
+        },
+        dispose: () => {
+          this.scene.remove(group);
+          outerMat.dispose();
+          innerMat.dispose();
+        },
+      });
+    }
+  }
+
+  /**
+   * COUP (รัฐประหาร) — Blazing Royal Gold-Crimson Lance arcing high -> Crown-Shatter Impact
+   */
+  spawnCoup(from: ScreenPoint, to: ScreenPoint): void {
+    if (!this.renderer || this.reducedMotion) return;
+    const start = this.toWorld(from);
+    const end = this.toWorld(to);
+    const ctrlX = (start.x + end.x) / 2;
+    const ctrlY = Math.max(start.y, end.y) + 95;
+
+    // Origin charge flash
+    this.spawnFlash(from, 0xffc864, 110, 0.28, 86);
+
+    // Dual-layer blazing lance (outer crimson-gold aura + hot white core)
+    const auraMat = new MeshBasicMaterial({
+      color: 0xff5a36,
+      map: this.streakTex,
+      transparent: true,
+      opacity: 0.95,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const coreMat = new MeshBasicMaterial({
+      color: 0xfff3d0,
+      map: this.streakTex,
+      transparent: true,
+      opacity: 1,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const lanceGroup = new Group();
+    const aura = new Mesh(this.planeGeo, auraMat);
+    aura.scale.set(170, 38, 1);
+    const core = new Mesh(this.planeGeo, coreMat);
+    core.scale.set(145, 14, 1);
+    lanceGroup.add(aura, core);
+    lanceGroup.position.set(start.x, start.y, 95);
+    this.scene.add(lanceGroup);
+
+    let time = 0;
+    const duration = 0.36;
+    let trailTimer = 0;
+
+    this.animations.push({
+      update: (dt) => {
+        time += dt;
+        const p = Math.min(1, time / duration);
+        // Ease-in acceleration for weighty impact
+        const t = p * p * (2 - p * 0.4);
+        const clamped = Math.min(1, t);
+        const inv = 1 - clamped;
+        const x = inv * inv * start.x + 2 * inv * clamped * ctrlX + clamped * clamped * end.x;
+        const y = inv * inv * start.y + 2 * inv * clamped * ctrlY + clamped * clamped * end.y;
+
+        // Tangent angle along quadratic bezier
+        const tx = 2 * inv * (ctrlX - start.x) + 2 * clamped * (end.x - ctrlX);
+        const ty = 2 * inv * (ctrlY - start.y) + 2 * clamped * (end.y - ctrlY);
+        lanceGroup.position.set(x, y, 95);
+        lanceGroup.rotation.z = Math.atan2(ty, tx);
+
+        const stretch = 0.7 + Math.sin(p * Math.PI) * 0.65;
+        lanceGroup.scale.set(stretch, 1, 1);
+
+        trailTimer += dt;
+        if (trailTimer > 0.025) {
+          trailTimer = 0;
+          this.spawnBurst(this.toScreen(x, y), 0xffb347, 5, 75, 11, 0.34);
+        }
+
+        if (p >= 1) {
+          // Crown-shatter impact!
+          this.spawnFlash(to, 0xfff6dc, 220, 0.36, 108);
+          this.spawnFlash(to, 0xff5a36, 260, 0.48, 104);
+          this.spawnSigil(to, 0xffc65c, 210, 0.64, 2.2);
+          this.spawnShockwave(to, 0xff5436, 3.1, false, 0.56);
+          this.spawnShockwave(to, 0xffd578, 2.2, false, 0.44, 0.06);
+          this.spawnShards(to, 0xf7c35c, 12, 240);
+          this.spawnBurst(to, 0xff6b42, 42, 240, 12, 0.68);
+          this.spawnBurst(to, 0xffe49e, 24, 175, 9, 0.56);
+          return false;
+        }
+        return true;
+      },
+      dispose: () => {
+        this.scene.remove(lanceGroup);
+        auraMat.dispose();
+        coreMat.dispose();
+      },
+    });
+  }
+
+  /**
+   * ASSASSINATE (ลอบสังหาร) — Phantom Shadow-Crimson Dash -> Twin Crescent X-Slashes at target
+   */
+  spawnAssassinate(from: ScreenPoint, to: ScreenPoint): void {
+    if (!this.renderer || this.reducedMotion) return;
+    const start = this.toWorld(from);
+    const end = this.toWorld(to);
+    const ctrlX = (start.x + end.x) / 2;
+    const ctrlY = (start.y + end.y) / 2 - 48;
+
+    const dashMat = new MeshBasicMaterial({
+      color: 0xff2c3d,
+      map: this.streakTex,
+      transparent: true,
+      opacity: 0.95,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const dashCoreMat = new MeshBasicMaterial({
+      color: 0xdff6ff,
+      map: this.streakTex,
+      transparent: true,
+      opacity: 0.95,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const group = new Group();
+    const outer = new Mesh(this.planeGeo, dashMat);
+    outer.scale.set(165, 24, 1);
+    const core = new Mesh(this.planeGeo, dashCoreMat);
+    core.scale.set(145, 7, 1);
+    group.add(outer, core);
+    group.position.set(start.x, start.y, 96);
+    this.scene.add(group);
+
+    let time = 0;
+    const duration = 0.22;
+    let trailTimer = 0;
+
+    this.animations.push({
+      update: (dt) => {
+        time += dt;
+        const p = Math.min(1, time / duration);
+        const inv = 1 - p;
+        const x = inv * inv * start.x + 2 * inv * p * ctrlX + p * p * end.x;
+        const y = inv * inv * start.y + 2 * inv * p * ctrlY + p * p * end.y;
+        const tx = 2 * inv * (ctrlX - start.x) + 2 * p * (end.x - ctrlX);
+        const ty = 2 * inv * (ctrlY - start.y) + 2 * p * (end.y - ctrlY);
+        group.position.set(x, y, 96);
+        group.rotation.z = Math.atan2(ty, tx);
+
+        trailTimer += dt;
+        if (trailTimer > 0.028) {
+          trailTimer = 0;
+          this.spawnBurst(this.toScreen(x, y), 0xff3b4a, 4, 65, 10, 0.3);
+        }
+
+        if (p >= 1) {
+          this.spawnAssassinateSlash(to);
+          return false;
+        }
+        return true;
+      },
+      dispose: () => {
+        this.scene.remove(group);
+        dashMat.dispose();
+        dashCoreMat.dispose();
+      },
+    });
+  }
+
+  /** Twin razor-sharp Crescent X-Slashes + steel glint centered on target */
+  spawnAssassinateSlash(targetPoint: ScreenPoint | null): void {
+    if (!this.renderer || this.reducedMotion) return;
+    const centerPt = targetPoint ?? { x: this.w / 2, y: this.h / 2 };
+    const pos = this.toWorld(centerPt);
+
+    const slashes = [
+      { delay: 0, startRot: 0.45, sweep: -1.1, color: 0xff2b3c, coreColor: 0xfff0f0, size: 220, flipX: 1 },
+      { delay: 0.095, startRot: -0.35, sweep: 1.15, color: 0x9ce3ff, coreColor: 0xffffff, size: 205, flipX: -1 },
+    ];
+
+    slashes.forEach((cfg) => {
+      const outerMat = new MeshBasicMaterial({
+        color: cfg.color,
+        map: this.crescentTex,
+        transparent: true,
+        opacity: 0,
+        blending: AdditiveBlending,
+        depthWrite: false,
+      });
+      const innerMat = new MeshBasicMaterial({
+        color: cfg.coreColor,
+        map: this.crescentTex,
+        transparent: true,
+        opacity: 0,
+        blending: AdditiveBlending,
+        depthWrite: false,
+      });
+      const grp = new Group();
+      const outer = new Mesh(this.planeGeo, outerMat);
+      outer.scale.set(cfg.size * cfg.flipX, cfg.size, 1);
+      const inner = new Mesh(this.planeGeo, innerMat);
+      inner.scale.set(cfg.size * 0.86 * cfg.flipX, cfg.size * 0.86, 1);
+      grp.add(outer, inner);
+      grp.position.set(pos.x, pos.y, 112);
+      grp.rotation.z = cfg.startRot;
+      this.scene.add(grp);
+
+      // Sharp crossing razor streak
+      const glintMat = new MeshBasicMaterial({
+        color: cfg.coreColor,
+        map: this.streakTex,
+        transparent: true,
+        opacity: 0,
+        blending: AdditiveBlending,
+        depthWrite: false,
+      });
+      const glint = new Mesh(this.planeGeo, glintMat);
+      glint.position.set(pos.x, pos.y, 114);
+      glint.rotation.z = cfg.flipX > 0 ? 0.68 : -0.68;
+      this.scene.add(glint);
+
+      let time = -cfg.delay;
+      const duration = 0.44;
+      let bursted = false;
+
+      this.animations.push({
+        update: (dt) => {
+          time += dt;
+          if (time < 0) {
+            grp.visible = false;
+            glint.visible = false;
+            return true;
+          }
+          grp.visible = true;
+          glint.visible = true;
+          if (!bursted) {
+            bursted = true;
+            this.spawnFlash(centerPt, cfg.color, 175, 0.28, 108);
+            this.spawnBurst(centerPt, cfg.color, 26, 230, 11, 0.56);
+            this.spawnBurst(centerPt, 0xffffff, 10, 180, 7, 0.42);
+          }
+
+          const p = Math.min(1, time / duration);
+          const eased = 1 - (1 - p) ** 3;
+          grp.rotation.z = cfg.startRot + cfg.sweep * eased;
+          const sc = 0.62 + eased * 0.52;
+          grp.scale.setScalar(sc);
+
+          const alpha = p < 0.16 ? p / 0.16 : Math.max(0, (1 - (p - 0.16) / 0.84) ** 1.4);
+          outerMat.opacity = alpha * 0.96;
+          innerMat.opacity = alpha * 0.9;
+
+          const gp = Math.min(1, p * 1.45);
+          glint.scale.set(80 + gp * 260, Math.max(2, (1 - gp) * 18), 1);
+          glintMat.opacity = gp < 0.2 ? gp / 0.2 : Math.max(0, 1 - (gp - 0.2) / 0.8);
+
+          return p < 1;
+        },
+        dispose: () => {
+          this.scene.remove(grp);
+          this.scene.remove(glint);
+          outerMat.dispose();
+          innerMat.dispose();
+          glintMat.dispose();
+        },
+      });
+    });
+
+    this.spawnShockwave(centerPt, 0xff3242, 2.4, false, 0.5);
+  }
+
+  /**
+   * STEAL (ขโมย / Captain) — Twin intertwined Azure Whip Ribbons -> Hex Siphon Lock -> Magnetic Spark Pullback
+   */
+  spawnSteal(from: ScreenPoint, to: ScreenPoint): void {
+    if (!this.renderer || this.reducedMotion) return;
+    const start = this.toWorld(from);
+    const end = this.toWorld(to);
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const nx = -dy / dist;
+    const ny = dx / dist;
+
+    // Two intertwined curved energy whips
+    const segments = 16;
+    const ribbons = [
+      { sign: 1, amp: Math.min(82, dist * 0.24), color: 0x3ec6ff, thickness: 14 },
+      { sign: -1, amp: Math.min(64, dist * 0.19), color: 0x9ceeff, thickness: 8 },
+    ];
+
+    ribbons.forEach((rib) => {
+      const quads: Mesh[] = [];
+      const mat = new MeshBasicMaterial({
+        color: rib.color,
+        map: this.beamTex,
+        transparent: true,
+        opacity: 0.92,
+        blending: AdditiveBlending,
+        depthWrite: false,
+      });
+      for (let i = 0; i < segments; i += 1) {
+        const q = new Mesh(this.planeGeo, mat);
+        q.visible = false;
+        this.scene.add(q);
+        quads.push(q);
+      }
+
+      let time = 0;
+      const duration = 0.68;
+      this.animations.push({
+        update: (dt) => {
+          time += dt;
+          const p = Math.min(1, time / duration);
+          // Whip extends 0..0.38, holds & siphons 0.38..0.75, retracts back to thief 0.75..1
+          const headT = p < 0.36 ? p / 0.36 : 1;
+          const tailT = p > 0.56 ? (p - 0.56) / 0.44 : 0;
+
+          for (let i = 0; i < segments; i += 1) {
+            const u0 = tailT + (headT - tailT) * (i / segments);
+            const u1 = tailT + (headT - tailT) * ((i + 1) / segments);
+            if (u1 <= u0 + 0.001) {
+              quads[i].visible = false;
+              continue;
+            }
+            quads[i].visible = true;
+            const wave0 = Math.sin(u0 * Math.PI) * Math.sin(u0 * Math.PI * 2 + time * 14) * rib.amp * rib.sign * (1 - p * 0.45);
+            const wave1 = Math.sin(u1 * Math.PI) * Math.sin(u1 * Math.PI * 2 + time * 14) * rib.amp * rib.sign * (1 - p * 0.45);
+            const ax = start.x + dx * u0 + nx * wave0;
+            const ay = start.y + dy * u0 + ny * wave0;
+            const bx = start.x + dx * u1 + nx * wave1;
+            const by = start.y + dy * u1 + ny * wave1;
+            const taper = Math.sin(((i + 0.5) / segments) * Math.PI);
+            this.placeBeamQuad(quads[i], ax, ay, bx, by, rib.thickness * (0.45 + taper * 0.85), 88);
+          }
+
+          mat.opacity = p < 0.12 ? p / 0.12 : p > 0.72 ? Math.max(0, 1 - (p - 0.72) / 0.28) : 0.92;
+          return p < 1;
+        },
+        dispose: () => {
+          for (const q of quads) this.scene.remove(q);
+          mat.dispose();
+        },
+      });
+    });
+
+    // Siphon hex lock at victim + magnetic pull sparks returning to thief
+    this.spawnShockwave(to, 0x4cc9ff, 2.0, true, 0.54, 0.16);
+    this.spawnSigil(to, 0x70dcff, 145, 0.58, -3.2, 0.16);
+    this.spawnBurst(to, 0x4cc9ff, 20, 145, 10, 0.5);
+
+    // 10 glowing siphon orbs streaming back from victim -> thief
+    for (let i = 0; i < 10; i += 1) {
+      const orbMat = new MeshBasicMaterial({
+        color: i % 3 === 0 ? 0xffdf82 : 0x6ce0ff,
+        map: this.glowTex,
+        transparent: true,
+        opacity: 0,
+        blending: AdditiveBlending,
+        depthWrite: false,
+      });
+      const orb = new Mesh(this.planeGeo, orbMat);
+      const orbSize = i % 3 === 0 ? 22 : 16;
+      orb.scale.set(orbSize, orbSize, 1);
+      orb.visible = false;
+      this.scene.add(orb);
+
+      const delay = 0.2 + i * 0.032;
+      const duration = 0.42;
+      const arcSign = i % 2 === 0 ? 1 : -1;
+      const arcAmp = (28 + (i % 4) * 14) * arcSign;
+      let time = -delay;
+
+      this.animations.push({
+        update: (dt) => {
+          time += dt;
+          if (time < 0) return true;
+          orb.visible = true;
+          const p = Math.min(1, time / duration);
+          const eased = p * p; // accelerates into thief's hand
+          const bx = end.x + (start.x - end.x) * eased + nx * Math.sin(p * Math.PI) * arcAmp;
+          const by = end.y + (start.y - end.y) * eased + ny * Math.sin(p * Math.PI) * arcAmp;
+          orb.position.set(bx, by, 94);
+          orbMat.opacity = Math.sin(p * Math.PI);
+          if (p >= 1 && i === 9) {
+            this.spawnFlash(from, 0x62d4ff, 115, 0.3, 94);
+            this.spawnBurst(from, 0x62d4ff, 18, 120, 9, 0.44);
+            return false;
+          }
+          return p < 1;
+        },
+        dispose: () => {
+          this.scene.remove(orb);
+          orbMat.dispose();
+        },
+      });
+    }
+  }
+
+  /**
+   * CHALLENGE (ท้าทาย) — Crackling Amber-Gold Judgment Lightning + Crossed Clash Seal
+   */
+  spawnChallenge(from: ScreenPoint, to: ScreenPoint): void {
+    if (!this.renderer || this.reducedMotion) return;
+    const start = this.toWorld(from);
+    const end = this.toWorld(to);
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const nx = -dy / dist;
+    const ny = dx / dist;
+
+    // Origin spark
+    this.spawnFlash(from, 0xffb347, 105, 0.28, 90);
+
+    // Multi-segment crackling lightning bolt (outer amber glow + bright white-gold core)
+    const segs = 10;
+    const outerMat = new MeshBasicMaterial({
+      color: 0xff8528,
+      map: this.beamTex,
+      transparent: true,
+      opacity: 0.95,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const innerMat = new MeshBasicMaterial({
+      color: 0xfff6d8,
+      map: this.beamTex,
+      transparent: true,
+      opacity: 1,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const outerQuads: Mesh[] = [];
+    const innerQuads: Mesh[] = [];
+    for (let i = 0; i < segs; i += 1) {
+      const oq = new Mesh(this.planeGeo, outerMat);
+      const iq = new Mesh(this.planeGeo, innerMat);
+      this.scene.add(oq, iq);
+      outerQuads.push(oq);
+      innerQuads.push(iq);
+    }
+
+    const rebuildBolt = (jitterAmp: number) => {
+      const pts: { x: number; y: number }[] = [{ x: start.x, y: start.y }];
+      for (let i = 1; i < segs; i += 1) {
+        const u = i / segs;
+        const env = Math.sin(u * Math.PI);
+        const offset = (Math.random() - 0.5) * 2 * jitterAmp * env;
+        pts.push({
+          x: start.x + dx * u + nx * offset,
+          y: start.y + dy * u + ny * offset,
+        });
+      }
+      pts.push({ x: end.x, y: end.y });
+      for (let i = 0; i < segs; i += 1) {
+        this.placeBeamQuad(outerQuads[i], pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, 24, 96);
+        this.placeBeamQuad(innerQuads[i], pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, 8, 98);
+      }
+    };
+
+    rebuildBolt(Math.min(48, dist * 0.14));
+
+    let time = 0;
+    let flickerAccum = 0;
+    const duration = 0.52;
+    this.animations.push({
+      update: (dt) => {
+        time += dt;
+        flickerAccum += dt;
+        const p = Math.min(1, time / duration);
+        if (flickerAccum > 0.055) {
+          flickerAccum = 0;
+          rebuildBolt(Math.min(48, dist * 0.14) * (1 - p * 0.35));
+        }
+        const flicker = 0.72 + Math.random() * 0.28;
+        const fade = p < 0.12 ? p / 0.12 : Math.max(0, 1 - (p - 0.12) / 0.88);
+        outerMat.opacity = fade * flicker * 0.92;
+        innerMat.opacity = fade * flicker;
+        return p < 1;
+      },
+      dispose: () => {
+        for (const q of outerQuads) this.scene.remove(q);
+        for (const q of innerQuads) this.scene.remove(q);
+        outerMat.dispose();
+        innerMat.dispose();
+      },
+    });
+
+    // Crossed judgment clash blades at target
+    const targetWorld = this.toWorld(to);
+    [0.78, -0.78].forEach((rot, idx) => {
+      const bMat = new MeshBasicMaterial({
+        color: idx === 0 ? 0xffbf52 : 0xfff2c2,
+        map: this.streakTex,
+        transparent: true,
+        opacity: 0,
+        blending: AdditiveBlending,
+        depthWrite: false,
+      });
+      const blade = new Mesh(this.planeGeo, bMat);
+      blade.position.set(targetWorld.x, targetWorld.y, 105);
+      blade.rotation.z = rot;
+      this.scene.add(blade);
+
+      let bt = -idx * 0.04;
+      const bDur = 0.42;
+      this.animations.push({
+        update: (dt) => {
+          bt += dt;
+          if (bt < 0) {
+            blade.visible = false;
+            return true;
+          }
+          blade.visible = true;
+          const bp = Math.min(1, bt / bDur);
+          const eased = 1 - (1 - bp) ** 3;
+          blade.scale.set(60 + eased * 185, Math.max(4, (1 - bp * 0.65) * 26), 1);
+          bMat.opacity = bp < 0.18 ? bp / 0.18 : Math.max(0, 1 - (bp - 0.18) / 0.82);
+          return bp < 1;
+        },
+        dispose: () => {
+          this.scene.remove(blade);
+          bMat.dispose();
+        },
+      });
+    });
+
+    this.spawnFlash(to, 0xffd275, 195, 0.38, 102);
+    this.spawnSigil(to, 0xffb648, 185, 0.6, 2.8, 0.04);
+    this.spawnShockwave(to, 0xff9d3b, 2.5, true, 0.52, 0.04);
+    this.spawnShards(to, 0xffb84d, 8, 200);
+    this.spawnBurst(to, 0xffa83e, 34, 210, 11, 0.6);
+    this.spawnBurst(to, 0xfff0b8, 18, 155, 8, 0.48);
+  }
+
+  /** Unified dispatcher kept for backwards compatibility */
+  spawnStrike(from: ScreenPoint, to: ScreenPoint, kind: "coup" | "assassinate" | "steal" | "challenge"): void {
+    if (kind === "coup") return this.spawnCoup(from, to);
+    if (kind === "assassinate") return this.spawnAssassinate(from, to);
+    if (kind === "steal") return this.spawnSteal(from, to);
+    return this.spawnChallenge(from, to);
+  }
+
+  spawnShockwave(point: ScreenPoint, color: number, maxScale = 2.2, hex = false, duration = 0.54, delay = 0): void {
+    if (!this.renderer || this.reducedMotion) return;
+    const pos = this.toWorld(point);
+    const mat = new MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const mesh = new Mesh(hex ? this.hexRingGeo : this.ringGeo, mat);
+    mesh.position.set(pos.x, pos.y, 75);
+    this.scene.add(mesh);
+
+    let time = -delay;
+    this.animations.push({
+      update: (dt) => {
+        time += dt;
+        if (time < 0) {
+          mesh.visible = false;
+          return true;
+        }
+        mesh.visible = true;
+        const p = Math.min(1, time / duration);
+        const eased = 1 - (1 - p) ** 3;
+        mesh.scale.setScalar(0.32 + eased * maxScale);
+        if (hex) mesh.rotation.z += dt * 2.6;
+        mat.opacity = (1 - p) ** 1.3 * 0.92;
+        return p < 1;
+      },
+      dispose: () => {
+        this.scene.remove(mesh);
+        mat.dispose();
+      },
+    });
+  }
+
+  spawnBlockShield(point: ScreenPoint): void {
+    this.spawnFlash(point, 0x8be89c, 150, 0.34, 88);
+    this.spawnSigil(point, 0x94e89f, 165, 0.62, -1.9);
+    this.spawnShockwave(point, 0x8ae095, 2.3, true, 0.56);
+    this.spawnBurst(point, 0xa8f2b2, 26, 135, 10, 0.58);
+  }
+
+  /** Subtle role-claim aura for Duke (Tax) & Ambassador (Exchange) */
+  spawnRoleAura(point: ScreenPoint, color: number): void {
+    if (!this.renderer || this.reducedMotion) return;
+    this.spawnFlash(point, color, 135, 0.32, 86);
+    this.spawnSigil(point, color, 150, 0.58, 2.1);
+    this.spawnShockwave(point, color, 2.0, false, 0.48);
+    this.spawnBurst(point, color, 18, 125, 9, 0.48);
+  }
+
+  /**
+   * VICTORY — Royal Golden Sigil + 3D Gold Coin Fountain + Confetti Shards + Staggered Fireworks
+   */
+  spawnVictory(winnerPoint?: ScreenPoint | null): void {
+    if (!this.renderer || this.reducedMotion) return;
+    const focal: ScreenPoint = winnerPoint ?? { x: this.w / 2, y: this.h * 0.42 };
+
+    // 1. Royal Golden Seal & Shockwaves at the winner
+    this.spawnFlash(focal, 0xfff5d4, 280, 0.55, 108);
+    this.spawnFlash(focal, 0xffc857, 360, 0.78, 104);
+    this.spawnSigil(focal, 0xffe08a, 280, 1.15, 1.4, 0);
+    this.spawnSigil(focal, 0xffb84d, 220, 0.95, -1.8, 0.14);
+    this.spawnShockwave(focal, 0xffe08a, 4.2, false, 0.85, 0);
+    this.spawnShockwave(focal, 0xffb648, 3.3, true, 0.78, 0.12);
+    this.spawnShockwave(focal, 0xfff3c8, 2.5, false, 0.7, 0.24);
+
+    // 2. 3D Gold Coin Fountain erupting upward
+    const coinCount = 16;
+    for (let i = 0; i < coinCount; i += 1) {
+      const outerMat = new MeshStandardMaterial({
+        color: i % 3 === 0 ? 0xffe694 : 0xf4c960,
+        metalness: 0.9,
+        roughness: 0.16,
+        emissive: new Color(0xf4c960).multiplyScalar(0.32),
+        transparent: true,
+        opacity: 1,
+      });
+      const innerMat = new MeshStandardMaterial({
+        color: 0xc9942e,
+        metalness: 0.82,
+        roughness: 0.24,
+        emissive: new Color(0xc9942e).multiplyScalar(0.22),
+        transparent: true,
+        opacity: 1,
+      });
+      const group = new Group();
+      group.add(new Mesh(this.coinGeo, outerMat), new Mesh(this.coinInnerGeo, innerMat));
+      group.rotation.x = Math.PI / 2;
+
+      const startX = (Math.random() - 0.5) * Math.min(this.w * 0.48, 440);
+      const startY = -this.h * 0.44;
+      group.position.set(startX, startY, 65 + Math.random() * 40);
+      group.visible = false;
+      this.scene.add(group);
+
+      const delay = i * 0.048;
+      const duration = 1.65 + Math.random() * 0.45;
+      let vx = (Math.random() - 0.5) * Math.min(this.w * 0.65, 520);
+      let vy = 560 + Math.random() * 290;
+      const spinY = (Math.random() > 0.5 ? 1 : -1) * (10 + Math.random() * 8);
+      const spinZ = (Math.random() - 0.5) * 9;
+      const baseScale = 0.95 + Math.random() * 0.5;
+      let time = -delay;
+
+      this.animations.push({
+        update: (dt) => {
+          time += dt;
+          if (time < 0) return true;
+          group.visible = true;
+          const p = Math.min(1, time / duration);
+          vx *= 0.992;
+          vy -= 680 * dt;
+          group.position.x += vx * dt;
+          group.position.y += vy * dt;
+          group.rotation.y += spinY * dt;
+          group.rotation.z += spinZ * dt;
+          group.scale.setScalar(baseScale * (p < 0.1 ? p / 0.1 : 1));
+          const alpha = p > 0.74 ? Math.max(0, 1 - (p - 0.74) / 0.26) : 1;
+          outerMat.opacity = alpha;
+          innerMat.opacity = alpha;
+          return p < 1;
+        },
+        dispose: () => {
+          this.scene.remove(group);
+          outerMat.dispose();
+          innerMat.dispose();
+        },
+      });
+    }
+
+    // 3. Tumbling 3D Royal Gold & Champagne Confetti Shards
+    const shardPalette = [0xffdf7a, 0xfff4d0, 0xf2b54b, 0xff9e68, 0xd8a84a];
+    for (let i = 0; i < 28; i += 1) {
+      const col = shardPalette[i % shardPalette.length];
+      const mat = new MeshStandardMaterial({
+        color: col,
+        metalness: 0.85,
+        roughness: 0.2,
+        emissive: new Color(col).multiplyScalar(0.38),
+        transparent: true,
+        opacity: 1,
+      });
+      const mesh = new Mesh(this.shardGeo, mat);
+      const sx = 0.6 + Math.random() * 0.85;
+      mesh.scale.set(sx, sx * 1.6, sx * 0.45);
+      const originX = (Math.random() - 0.5) * Math.min(this.w * 0.85, 900);
+      const originY = this.h * 0.54 + Math.random() * 60;
+      mesh.position.set(originX, originY, 85);
+      mesh.visible = false;
+      this.scene.add(mesh);
+
+      const delay = Math.random() * 0.65;
+      const duration = 2.0 + Math.random() * 0.9;
+      let vx = (Math.random() - 0.5) * 140;
+      let vy = -(90 + Math.random() * 140);
+      const swayPhase = Math.random() * Math.PI * 2;
+      const rx = (Math.random() - 0.5) * 10;
+      const ry = (Math.random() - 0.5) * 10;
+      let time = -delay;
+
+      this.animations.push({
+        update: (dt) => {
+          time += dt;
+          if (time < 0) return true;
+          mesh.visible = true;
+          const p = Math.min(1, time / duration);
+          vy = Math.max(-280, vy - 120 * dt);
+          mesh.position.x += (vx + Math.sin(time * 4.2 + swayPhase) * 45) * dt;
+          mesh.position.y += vy * dt;
+          mesh.rotation.x += rx * dt;
+          mesh.rotation.y += ry * dt;
+          mat.opacity = p > 0.72 ? Math.max(0, 1 - (p - 0.72) / 0.28) : 1;
+          return p < 1;
+        },
+        dispose: () => {
+          this.scene.remove(mesh);
+          mat.dispose();
+        },
+      });
+    }
+
+    // 4. Staggered Royal Firework Spark Bursts
+    const fireworks: { delay: number; pt: ScreenPoint; col: number }[] = [
+      { delay: 0.04, pt: focal, col: 0xffdf7a },
+      { delay: 0.28, pt: { x: this.w * 0.26, y: this.h * 0.28 }, col: 0xffe8a3 },
+      { delay: 0.54, pt: { x: this.w * 0.74, y: this.h * 0.26 }, col: 0xffb36b },
+      { delay: 0.84, pt: { x: this.w * 0.5, y: this.h * 0.22 }, col: 0xfff4cc },
+    ];
+    for (const fw of fireworks) {
+      let elapsed = 0;
+      let fired = false;
+      this.animations.push({
+        update: (dt) => {
+          elapsed += dt;
+          if (!fired && elapsed >= fw.delay) {
+            fired = true;
+            this.spawnFlash(fw.pt, fw.col, 190, 0.36, 102);
+            this.spawnShockwave(fw.pt, fw.col, 2.3, false, 0.56);
+            this.spawnBurst(fw.pt, fw.col, 38, 230, 12, 0.82);
+            this.spawnBurst(fw.pt, 0xffffff, 14, 150, 8, 0.62);
+            return false;
+          }
+          return !fired;
+        },
+        dispose: () => {},
+      });
+    }
+  }
+
+  spawnBurst(point: ScreenPoint, color: number, count = 24, speed = 150, size = 10, duration = 0.62): void {
+    if (!this.renderer || this.reducedMotion) return;
+    const origin = this.toWorld(point);
+    const positions = new Float32Array(count * 3);
+    const vel = new Float32Array(count * 2);
+    for (let i = 0; i < count; i += 1) {
+      positions[i * 3] = origin.x;
+      positions[i * 3 + 1] = origin.y;
+      positions[i * 3 + 2] = 90;
+      const angle = Math.random() * Math.PI * 2;
+      const mag = speed * (0.3 + Math.random() * 0.9);
+      vel[i * 2] = Math.cos(angle) * mag;
+      vel[i * 2 + 1] = Math.sin(angle) * mag;
+    }
+    const geo = new BufferGeometry();
+    geo.setAttribute("position", new BufferAttribute(positions, 3));
+    const mat = new PointsMaterial({
+      color,
+      map: this.glowTex,
+      size,
+      transparent: true,
+      opacity: 0.95,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const points = new Points(geo, mat);
+    this.scene.add(points);
+
+    let time = 0;
+    this.animations.push({
+      update: (dt) => {
+        time += dt;
+        const p = Math.min(1, time / duration);
+        const attr = geo.getAttribute("position") as BufferAttribute;
+        for (let i = 0; i < count; i += 1) {
+          vel[i * 2] *= 0.94;
+          vel[i * 2 + 1] = vel[i * 2 + 1] * 0.94 - 165 * dt;
+          attr.setXYZ(i, attr.getX(i) + vel[i * 2] * dt, attr.getY(i) + vel[i * 2 + 1] * dt, 90);
+        }
+        attr.needsUpdate = true;
+        mat.opacity = Math.max(0, 1 - p * p);
+        return p < 1;
+      },
+      dispose: () => {
+        this.scene.remove(points);
+        geo.dispose();
+        mat.dispose();
+      },
+    });
+  }
+
+  private loop(now: number): void {
+    this.raf = requestAnimationFrame((t) => this.loop(t));
+    if (!this.renderer) return;
+    const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
+    this.lastTime = now;
+
+    if (this.ambientEmbers && !this.reducedMotion) {
+      const attr = this.ambientEmbers.geometry.getAttribute("position") as BufferAttribute;
+      for (let i = 0; i < attr.count; i += 1) {
+        let x = attr.getX(i) + this.emberVel[i * 2] * dt;
+        let y = attr.getY(i) + this.emberVel[i * 2 + 1] * dt;
+        if (y > this.h / 2 + 20) {
+          y = -this.h / 2 - 20;
+          x = (Math.random() - 0.5) * this.w;
+        }
+        attr.setXY(i, x, y);
+      }
+      attr.needsUpdate = true;
+    }
+
+    for (let i = this.animations.length - 1; i >= 0; i -= 1) {
+      const keep = this.animations[i].update(dt, now);
+      if (!keep) {
+        this.animations[i].dispose();
+        this.animations.splice(i, 1);
+      }
+    }
+
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  dispose(): void {
+    cancelAnimationFrame(this.raf);
+    window.removeEventListener("resize", this.onResizeBound);
+    for (const anim of this.animations) anim.dispose();
+    this.animations = [];
+    this.coinGeo.dispose();
+    this.coinInnerGeo.dispose();
+    this.ringGeo.dispose();
+    this.hexRingGeo.dispose();
+    this.planeGeo.dispose();
+    this.shardGeo.dispose();
+    this.glowTex.dispose();
+    this.streakTex.dispose();
+    this.crescentTex.dispose();
+    this.sigilTex.dispose();
+    this.beamTex.dispose();
+    if (this.ambientEmbers) {
+      this.ambientEmbers.geometry.dispose();
+      (this.ambientEmbers.material as PointsMaterial).dispose();
+    }
+    this.renderer?.dispose();
+    this.renderer?.domElement.remove();
+    this.renderer = null;
+  }
+}

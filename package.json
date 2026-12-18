@@ -1,0 +1,29 @@
+{
+  "name": "court-of-ashes-coup",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun run build && bun src/server/server.ts",
+    "start": "bun src/server/server.ts",
+    "build": "vite build",
+    "check": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "livekit-client": "^2.15.0",
+    "livekit-server-sdk": "^2.14.0",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "three": "^0.176.0"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@types/three": "^0.176.0",
+    "@vitejs/plugin-react": "^4.4.1",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  }
+}

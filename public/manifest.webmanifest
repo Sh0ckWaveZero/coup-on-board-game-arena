@@ -1,0 +1,25 @@
+{
+  "name": "COUP — ราชสำนักแห่งเถ้าถ่าน",
+  "short_name": "COUP",
+  "description": "เกมบลัฟ ท้าทาย และชิงไหวพริบ 2–6 ผู้เล่น — 5 บทบาท 15 ไพ่ ผู้รอดชีวิตหนึ่งเดียว",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#111211",
+  "theme_color": "#111211",
+  "icons": [
+    {
+      "src": "./assets/favicon-180.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
