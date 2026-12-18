@@ -237,6 +237,69 @@ test("online lobby supports adding bots, reactions, host transfer, kick, and rem
     a.send({ type: "reaction", emoji: "🤔" });
     const reactMsg = await b.wait("reaction");
     expect(reactMsg.emoji).toBe("🤔");
+
+    // Chat broadcast works with id, playerId, playerName, text, and ts
+    a.send({ type: "chat", text: "สวัสดีทุกคน" });
+    const chatMsg = await b.wait("chat");
+    const entry = chatMsg.entry as { id: string; playerId: string; playerName: string; text: string; ts: number };
+    expect(entry.playerId).toBe(String(host.playerId));
+    expect(entry.playerName).toBe("Host");
+    expect(entry.text).toBe("สวัสดีทุกคน");
+    expect(typeof entry.ts).toBe("number");
+  } finally {
+    for (const client of clients) {
+      try { client.socket.close(); } catch {}
+    }
+    child.kill();
+    await child.exited;
+  }
+});
+
+test("leaving or disconnecting removes dangling players and promotes the next connected human to host", async () => {
+  const port = 45000 + Math.floor(Math.random() * 12000);
+  const base = `http://127.0.0.1:${port}`;
+  const child = Bun.spawn(["bun", "src/server/server.ts"], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      PORT: String(port),
+      LIVEKIT_URL: "",
+      LIVEKIT_API_KEY: "",
+      LIVEKIT_API_SECRET: "",
+      DISCONNECT_GRACE_MS: "180",
+    },
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  const clients: ReturnType<typeof roomClient>[] = [];
+  try {
+    await waitForServer(base, child);
+    const a = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(a);
+    await a.opened;
+    a.send({ type: "create", name: "Creator" });
+    const host = await a.wait("joined");
+
+    const b = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(b);
+    await b.opened;
+    b.send({ type: "join", roomId: host.roomId, name: "Second" });
+    const second = await b.wait("joined");
+
+    const c = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(c);
+    await c.opened;
+    c.send({ type: "join", roomId: host.roomId, name: "Third" });
+    const third = await c.wait("joined");
+
+    await b.wait("lobby", (m) => Array.isArray(m.players) && m.players.length === 3);
+
+    // Creator explicitly leaves -> removed immediately and Second becomes host
+    a.send({ type: "leave" });
+    const afterHostLeave = await b.wait("lobby", (m) => m.hostId === second.playerId && Array.isArray(m.players) && m.players.length === 2);
+    expect((afterHostLeave.players as { id: string }[]).map((p) => p.id)).toEqual([String(second.playerId), String(third.playerId)]);
+
+    // Second disconnects without "leave" -> after DISCONNECT_GRACE_MS, Second is removed and Third becomes host
+    b.socket.close();
+    const afterGrace = await c.wait("lobby", (m) => m.hostId === third.playerId && Array.isArray(m.players) && m.players.length === 1);
+    expect((afterGrace.players as { id: string }[]).map((p) => p.id)).toEqual([String(third.playerId)]);
   } finally {
     for (const client of clients) {
       try { client.socket.close(); } catch {}

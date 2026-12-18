@@ -194,11 +194,14 @@ export function App() {
   const [roomId, setRoomId] = useState<string | null>(null);
   const [myId, setMyId] = useState<string>(LOCAL_ID);
   const [isHost, setIsHost] = useState(false);
+  const [roomHostId, setRoomHostId] = useState("");
   const [livekitEnabled, setLivekitEnabled] = useState(false);
   const [lobby, setLobby] = useState<LobbyData | null>(null);
   const [lobbyFirstId, setLobbyFirstId] = useState<string>("random");
   const [chatMessages, setChatMessages] = useState<ChatEntry[]>([]);
   const [chatDraft, setChatDraft] = useState("");
+  const [mobileChatOpen, setMobileChatOpen] = useState(false);
+  const [unreadChat, setUnreadChat] = useState(0);
   const [matchHistory, setMatchHistory] = useState<MatchRecord[]>([]);
 
   const [game, setGame] = useState<GameView | null>(null);
@@ -244,12 +247,19 @@ export function App() {
   const prevGameRef = useRef<GameView | null>(null);
   const latestGameRef = useRef<GameView | null>(null);
   const audioMenuRef = useRef<HTMLDetailsElement | null>(null);
+  const chatLogRef = useRef<HTMLDivElement | null>(null);
+  const chatRoomRef = useRef("");
+  const seenChatIdsRef = useRef<Set<string>>(new Set());
+  const mobileChatOpenRef = useRef(mobileChatOpen);
   const lastPromptKeyRef = useRef<string>("");
   const langRef = useRef(lang);
   const mutedRef = useRef(muted);
+  const myIdRef = useRef(myId);
   langRef.current = lang;
   mutedRef.current = muted;
+  myIdRef.current = myId;
   latestGameRef.current = game;
+  mobileChatOpenRef.current = mobileChatOpen;
 
   const t = useCallback((key: string) => TEXT[lang][key] ?? TEXT.en[key] ?? key, [lang]);
 
@@ -312,6 +322,47 @@ export function App() {
     document.addEventListener("click", onDocumentClick);
     return () => document.removeEventListener("click", onDocumentClick);
   }, []);
+
+  // Chat receive sound, unread badge, auto-scroll, and mobile body scroll lock
+  useEffect(() => {
+    if (!roomId) {
+      chatRoomRef.current = "";
+      seenChatIdsRef.current.clear();
+      setMobileChatOpen(false);
+      setUnreadChat(0);
+      return;
+    }
+    if (chatRoomRef.current !== roomId) {
+      chatRoomRef.current = roomId;
+      seenChatIdsRef.current = new Set(chatMessages.map((entry) => entry.id));
+      setUnreadChat(0);
+      return;
+    }
+    const incoming = chatMessages.filter((entry) => !seenChatIdsRef.current.has(entry.id));
+    for (const entry of incoming) seenChatIdsRef.current.add(entry.id);
+    const othersIncoming = incoming.filter((entry) => entry.playerId !== myId);
+    if (othersIncoming.length > 0) {
+      playCue("chatReceive", mutedRef.current);
+      if (!mobileChatOpenRef.current && window.matchMedia("(max-width: 820px)").matches) {
+        setUnreadChat((count) => count + othersIncoming.length);
+      }
+    }
+  }, [roomId, chatMessages, myId]);
+
+  useEffect(() => {
+    if (mobileChatOpen) setUnreadChat(0);
+    document.documentElement.classList.toggle("chat-lock", mobileChatOpen);
+    return () => document.documentElement.classList.remove("chat-lock");
+  }, [mobileChatOpen]);
+
+  useEffect(() => {
+    const toEnd = () => {
+      if (chatLogRef.current) chatLogRef.current.scrollTop = chatLogRef.current.scrollHeight;
+    };
+    toEnd();
+    const frame = requestAnimationFrame(toEnd);
+    return () => cancelAnimationFrame(frame);
+  }, [chatMessages.length, mobileChatOpen]);
 
   // Initialize LiveKit Media Client
   useEffect(() => {
@@ -712,13 +763,14 @@ export function App() {
         history.replaceState(null, "", `${appBasePath()}?room=${encodeURIComponent(rId)}`);
         setToast(null);
       } else if (data.type === "livekit-ticket") {
-        const pId = sessionStorage.getItem("court-player-id") || "";
+        const pId = sessionStorage.getItem("court-player-id") || myIdRef.current || "";
         void liveMediaRef.current?.connect(String(data.url), String(data.token), pId);
       } else if (data.type === "resume-declined") {
         suppressReconnectRef.current = true;
         socket.close();
         socketRef.current = null;
         setRoomId(null);
+        setRoomHostId("");
         setLobby(null);
         setToast(null);
         setSetupTab("join");
@@ -727,6 +779,7 @@ export function App() {
         const lobbyMsg = data as unknown as LobbyData;
         setRoomId(lobbyMsg.roomId);
         setLobby(lobbyMsg);
+        setRoomHostId(lobbyMsg.hostId);
         setIsHost(lobbyMsg.hostId === (sessionStorage.getItem("court-player-id") || ""));
         setLivekitEnabled(Boolean(lobbyMsg.livekitEnabled));
         if (lobbyMsg.scores) setScores(lobbyMsg.scores);
@@ -735,12 +788,19 @@ export function App() {
         if (Array.isArray(lobbyMsg.history)) setMatchHistory(lobbyMsg.history);
         setLobbyFirstId((prev) => (prev === "random" || (prev && lobbyMsg.players.some((p) => p.id === prev)) ? prev : "random"));
         setScreen("lobby");
+      } else if (data.type === "roster") {
+        if (typeof data.hostId === "string") {
+          setRoomHostId(data.hostId);
+          setIsHost(data.hostId === (sessionStorage.getItem("court-player-id") || ""));
+        }
+        if (typeof data.livekitEnabled === "boolean") setLivekitEnabled(data.livekitEnabled);
       } else if (data.type === "kicked") {
         suppressReconnectRef.current = true;
         socket.close();
         socketRef.current = null;
         clearRoomSession();
         setRoomId(null);
+        setRoomHostId("");
         setLobby(null);
         setGame(null);
         latestGameRef.current = null;
@@ -771,7 +831,10 @@ export function App() {
         if (typeof data.roundNumber === "number") setRoundNumber(data.roundNumber);
         if (Array.isArray(data.history)) setMatchHistory(data.history as MatchRecord[]);
         if (Array.isArray(data.chat)) setChatMessages(data.chat as ChatEntry[]);
-        if (typeof data.hostId === "string") setIsHost(data.hostId === (sessionStorage.getItem("court-player-id") || ""));
+        if (typeof data.hostId === "string") {
+          setRoomHostId(data.hostId);
+          setIsHost(data.hostId === (sessionStorage.getItem("court-player-id") || ""));
+        }
         if ((!prevState || prevState.phase === "finished") && nextState.turnNumber === 1 && nextState.phase !== "finished") {
           setUnopenedSlots([]);
           setReplacementDraw(null);
@@ -860,6 +923,9 @@ export function App() {
     void liveMediaRef.current?.disconnect();
     if (socketRef.current) {
       suppressReconnectRef.current = true;
+      if (socketRef.current.readyState === WebSocket.OPEN) {
+        try { socketRef.current.send(JSON.stringify({ type: "leave" })); } catch {}
+      }
       socketRef.current.close();
       socketRef.current = null;
     }
@@ -870,6 +936,7 @@ export function App() {
     prevGameRef.current = null;
     latestGameRef.current = null;
     setRoomId(null);
+    setRoomHostId("");
     setMyId(LOCAL_ID);
     setLobby(null);
     setGame(null);
@@ -881,6 +948,8 @@ export function App() {
     setSeatReactions({});
     setChatMessages([]);
     setChatDraft("");
+    setMobileChatOpen(false);
+    setUnreadChat(0);
     setMatchHistory([]);
     setUnopenedSlots([]);
     setReplacementDraw(null);
@@ -970,7 +1039,9 @@ export function App() {
         audioMenuRef.current.open = false;
         return;
       }
-      if (inspectRole) {
+      if (mobileChatOpen) {
+        setMobileChatOpen(false);
+      } else if (inspectRole) {
         setInspectRole(null);
       } else if (showReference) {
         setShowReference(false);
@@ -992,7 +1063,7 @@ export function App() {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("pointerdown", onPointerDown);
     };
-  }, [inspectRole, showReference, showRules, showTurnModal]);
+  }, [mobileChatOpen, inspectRole, showReference, showRules, showTurnModal]);
 
   const handleToggleCamera = useCallback(async () => {
     const client = liveMediaRef.current;
@@ -1023,25 +1094,64 @@ export function App() {
     event.preventDefault();
     const text = chatDraft.trim().slice(0, 140);
     if (!text || !roomId) return;
+    playCue("chatSend", mutedRef.current);
     sendRoom("chat", { text });
     setChatDraft("");
   };
 
   const renderRoomUtilities = () => (
     <section className="room-utilities" aria-label={lang === "th" ? "แชตและประวัติห้อง" : "Room chat and match history"}>
-      <section className="room-card room-chat">
+      {mobileChatOpen && (
+        <div
+          className="chat-backdrop"
+          aria-hidden="true"
+          onClick={() => setMobileChatOpen(false)}
+        />
+      )}
+      <section className="room-card room-chat mobile-chat-sheet" data-open={mobileChatOpen}>
         <div className="room-card__heading">
           <div><MessageCircle size={16} /><h2>{lang === "th" ? "แชตในห้อง" : "Room chat"}</h2></div>
-          <span>{chatMessages.length}/40</span>
+          <div className="room-chat__head-right">
+            <span>{chatMessages.length}/40</span>
+            <button
+              type="button"
+              className="icon-button mobile-chat-close"
+              aria-label={lang === "th" ? "ปิดแชต" : "Close chat"}
+              onClick={() => setMobileChatOpen(false)}
+            >
+              <X size={16} />
+            </button>
+          </div>
         </div>
-        <div className="room-chat__messages" aria-live="polite" aria-relevant="additions text">
+        <div
+          className="room-chat__messages"
+          ref={chatLogRef}
+          role="log"
+          aria-live="polite"
+          aria-relevant="additions"
+        >
           {chatMessages.length === 0 ? (
-            <p className="room-chat__empty">{lang === "th" ? "เริ่มส่งข้อความสั้นๆ ถึงผู้เล่นในห้อง" : "Send a short message to everyone in the room."}</p>
-          ) : chatMessages.slice(-20).map((entry) => (
-            <p key={entry.id} className={`room-chat__entry${entry.playerId === myId ? " is-mine" : ""}`}>
-              <strong>{entry.playerName}</strong><span>{entry.text}</span>
-            </p>
-          ))}
+            <p className="room-chat__empty">{lang === "th" ? "ยังไม่มีข้อความ…" : "No messages yet…"}</p>
+          ) : chatMessages.map((entry, idx) => {
+            const mine = entry.playerId === myId;
+            const prev = idx > 0 ? chatMessages[idx - 1] : undefined;
+            const grouped = Boolean(prev && prev.playerId === entry.playerId && entry.ts - prev.ts < 90_000);
+            const isSenderHost = Boolean(roomHostId && entry.playerId === roomHostId);
+            return (
+              <div
+                key={entry.id}
+                className={`chat-row ${mine ? "is-mine" : "is-other"}${grouped ? " is-grouped" : ""}`}
+              >
+                {!grouped && (
+                  <div className="chat-meta">
+                    <b className="chat-author">{mine ? t("you") : entry.playerName}</b>
+                    {!mine && isSenderHost && <span className="chat-host-tag">HOST</span>}
+                  </div>
+                )}
+                <div className="chat-bubble">{entry.text}</div>
+              </div>
+            );
+          })}
         </div>
         <form className="room-chat__form" onSubmit={handleChatSubmit}>
           <label className="sr-only" htmlFor="room-chat-input">{lang === "th" ? "ข้อความแชต" : "Chat message"}</label>
@@ -1052,7 +1162,13 @@ export function App() {
             onChange={(event) => setChatDraft(event.target.value)}
             placeholder={lang === "th" ? "พิมพ์ข้อความไม่เกิน 140 ตัวอักษร" : "Message (up to 140 characters)"}
           />
-          <button type="submit" className="button button--primary" disabled={!chatDraft.trim()} aria-label={lang === "th" ? "ส่งข้อความ" : "Send message"}>
+          <button
+            type="submit"
+            className="button button--primary"
+            data-no-tap
+            disabled={!chatDraft.trim()}
+            aria-label={lang === "th" ? "ส่งข้อความ" : "Send message"}
+          >
             <Send size={15} />
           </button>
         </form>
@@ -1399,6 +1515,7 @@ export function App() {
               onToggleCamera={() => void handleToggleCamera()}
               onToggleMic={() => void handleToggleMic()}
             />
+            {toast && <p className={toast.isError ? "inline-error" : "inline-notice"}>{toast.text}</p>}
 
             <div className="lobby-grid">
               {Array.from({ length: 10 }, (_, i) => {
@@ -1536,7 +1653,6 @@ export function App() {
             </div>
             {lobby.players.length < 2 && <p className="field-hint">{t("needPlayers")}</p>}
             {roomId && renderRoomUtilities()}
-            {toast && <p className={toast.isError ? "inline-error" : "inline-notice"}>{toast.text}</p>}
           </section>
 
           <footer className="page-footer">
@@ -2210,6 +2326,18 @@ export function App() {
             </section>
           </div>
         </div>
+      )}
+      {roomId && (screen === "lobby" || screen === "game") && !mobileChatOpen && !dealActive && !replacementDraw && !showTurnModal && !inspectRole && !showRules && !showReference && (
+        <button
+          type="button"
+          className="mobile-chat-toggle"
+          aria-label={lang === "th" ? "เปิดแชต" : "Open chat"}
+          onClick={() => setMobileChatOpen(true)}
+        >
+          <MessageCircle size={19} />
+          <span>{lang === "th" ? "แชต" : "Chat"}</span>
+          {unreadChat > 0 && <span className="unread-badge">{unreadChat > 99 ? "99+" : unreadChat}</span>}
+        </button>
       )}
     </>
   );

@@ -1,15 +1,18 @@
 import { ConnectionState, Room, RoomEvent, Track, type RemoteParticipant } from "livekit-client";
+import { setAudioSession } from "./audio";
 
 type MediaKind = "audio" | "video";
 
-const AUDIO_OPTIONS = {
+const AUDIO_OPTIONS: MediaTrackConstraints = {
   echoCancellation: true,
   noiseSuppression: true,
   autoGainControl: true,
 };
 
-const VIDEO_OPTIONS = {
-  resolution: { width: 320, height: 240, frameRate: 15 },
+const VIDEO_CONSTRAINTS: MediaTrackConstraints = {
+  facingMode: "user",
+  width: { ideal: 320, max: 640 },
+  height: { ideal: 240, max: 480 },
   frameRate: { ideal: 15, max: 20 },
 };
 
@@ -29,6 +32,7 @@ export class LiveKitMedia {
   private roomVersion = 0;
   private connectPromise: Promise<boolean> | null = null;
   private lastTicket: { url: string; token: string; selfId: string } | null = null;
+  private ticketWaiters: Array<(ok: boolean) => void> = [];
   private streams = new Map<string, MediaStream>();
   private speaking = new Set<string>();
   private wants: Record<MediaKind, boolean> = { audio: false, video: false };
@@ -69,8 +73,37 @@ export class LiveKitMedia {
     return this.room === room && this.roomVersion === version;
   }
 
+  private resolveTicketWaiters(ok: boolean): void {
+    if (!this.ticketWaiters.length) return;
+    const waiters = this.ticketWaiters.splice(0);
+    for (const resolve of waiters) resolve(ok);
+  }
+
+  private waitForConnect(timeoutMs = 5000): Promise<boolean> {
+    if (this.room?.state === ConnectionState.Connected) return Promise.resolve(true);
+    if (this.connectPromise) return this.connectPromise;
+    if (this.lastTicket) {
+      return this.connect(this.lastTicket.url, this.lastTicket.token, this.lastTicket.selfId);
+    }
+    return new Promise((resolve) => {
+      const timer = window.setTimeout(() => {
+        const idx = this.ticketWaiters.indexOf(onReady);
+        if (idx >= 0) this.ticketWaiters.splice(idx, 1);
+        resolve(false);
+      }, timeoutMs);
+      const onReady = (ok: boolean) => {
+        window.clearTimeout(timer);
+        resolve(ok);
+      };
+      this.ticketWaiters.push(onReady);
+    });
+  }
+
   async connect(url: string, token: string, selfId: string): Promise<boolean> {
-    if (!url || !token) return false;
+    if (!url || !token) {
+      this.resolveTicketWaiters(false);
+      return false;
+    }
 
     // Keep existing healthy connection for the same participant & server (avoid tearing down cam/mic on WS resume)
     if (
@@ -80,8 +113,9 @@ export class LiveKitMedia {
       (this.connectPromise || this.room.state === ConnectionState.Connected)
     ) {
       this.lastTicket = { url, token, selfId };
-      if (this.connectPromise) return this.connectPromise;
-      return true;
+      const ok = this.connectPromise ? await this.connectPromise : true;
+      this.resolveTicketWaiters(ok);
+      return ok;
     }
 
     this.lastTicket = { url, token, selfId };
@@ -93,6 +127,7 @@ export class LiveKitMedia {
     const room = new Room({
       adaptiveStream: false,
       dynacast: true,
+      stopLocalTrackOnUnpublish: true,
     });
     const version = ++this.roomVersion;
     this.room = room;
@@ -111,8 +146,11 @@ export class LiveKitMedia {
 
     const syncLocalState = () => {
       if (!this.isCurrent(room, version)) return;
-      this.audioOn = room.localParticipant.isMicrophoneEnabled;
-      this.videoOn = room.localParticipant.isCameraEnabled;
+      const micPub = room.localParticipant.getTrackPublication(Track.Source.Microphone);
+      const camPub = room.localParticipant.getTrackPublication(Track.Source.Camera);
+      this.audioOn = Boolean(micPub?.track && !micPub.isMuted && micPub.track.mediaStreamTrack.readyState === "live");
+      this.videoOn = Boolean(camPub?.track && !camPub.isMuted && camPub.track.mediaStreamTrack.readyState === "live");
+      if (!this.audioOn && !this.wants.audio) setAudioSession("playback");
       this.refreshLocalStream();
       this.emit();
     };
@@ -145,6 +183,9 @@ export class LiveKitMedia {
       this.connecting = false;
       this.audioOn = false;
       this.videoOn = false;
+      this.wants.audio = false;
+      this.wants.video = false;
+      setAudioSession("playback");
       this.streams.clear();
       this.speaking.clear();
       this.emit();
@@ -156,6 +197,7 @@ export class LiveKitMedia {
         await room.connect(url, token);
         if (!this.isCurrent(room, version)) {
           await room.disconnect(true).catch(() => {});
+          this.resolveTicketWaiters(false);
           return false;
         }
         this.connecting = false;
@@ -163,9 +205,7 @@ export class LiveKitMedia {
           syncParticipantTracks(participant);
         }
         syncLocalState();
-        // Apply any camera/mic toggle requested while connecting
-        if (this.wants.audio) void this.applyKind("audio");
-        if (this.wants.video) void this.applyKind("video");
+        this.resolveTicketWaiters(true);
         return true;
       } catch (err) {
         if (this.isCurrent(room, version)) {
@@ -174,6 +214,7 @@ export class LiveKitMedia {
           this.onError(`Unable to connect to LiveKit media server.${detail}`);
           await this.disconnect(false);
         }
+        this.resolveTicketWaiters(false);
         return false;
       } finally {
         if (this.connectPromise === promise) this.connectPromise = null;
@@ -188,7 +229,7 @@ export class LiveKitMedia {
     if (!this.room || !this.selfId) return;
     const stream = new MediaStream();
     for (const pub of this.room.localParticipant.trackPublications.values()) {
-      if (pub.track?.mediaStreamTrack && !pub.isMuted) {
+      if (pub.track?.mediaStreamTrack && !pub.isMuted && pub.track.mediaStreamTrack.readyState === "live") {
         stream.addTrack(pub.track.mediaStreamTrack);
       }
     }
@@ -213,7 +254,40 @@ export class LiveKitMedia {
     return err instanceof Error && err.message ? err.message : "Camera or microphone permission was denied.";
   }
 
-  private async applyKind(kind: MediaKind): Promise<void> {
+  /**
+   * Call getUserMedia synchronously inside the tap gesture so mobile browsers (especially iOS Safari)
+   * keep user activation even if LiveKit WebRTC connection is still finishing.
+   */
+  private captureRawTrack(kind: MediaKind): Promise<MediaStreamTrack> {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      return Promise.reject(new Error("Camera and microphone require HTTPS."));
+    }
+    if (kind === "audio") {
+      return navigator.mediaDevices.getUserMedia({ audio: AUDIO_OPTIONS, video: false }).then((stream) => {
+        const track = stream.getAudioTracks()[0];
+        if (!track) throw new Error("No microphone device found.");
+        return track;
+      });
+    }
+    return navigator.mediaDevices
+      .getUserMedia({ video: VIDEO_CONSTRAINTS, audio: false })
+      .catch((err) => {
+        const name = err instanceof Error ? err.name : "";
+        if (name === "OverconstrainedError" || name === "ConstraintNotSatisfiedError") {
+          return navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false }).catch(() =>
+            navigator.mediaDevices.getUserMedia({ video: true, audio: false }),
+          );
+        }
+        throw err;
+      })
+      .then((stream) => {
+        const track = stream.getVideoTracks()[0];
+        if (!track) throw new Error("No camera device found.");
+        return track;
+      });
+  }
+
+  private async applyKind(kind: MediaKind, capturedPromise: Promise<MediaStreamTrack> | null): Promise<void> {
     const queued = this.operations[kind];
     const op = queued
       .catch(() => {})
@@ -222,32 +296,100 @@ export class LiveKitMedia {
         else this.busyVideo = true;
         this.emit();
 
+        let acquiredTrack: MediaStreamTrack | null = null;
         try {
-          if (this.connectPromise) await this.connectPromise;
-          else if ((!this.room || this.room.state !== ConnectionState.Connected) && this.lastTicket) {
-            await this.connect(this.lastTicket.url, this.lastTicket.token, this.lastTicket.selfId);
+          if (capturedPromise) {
+            acquiredTrack = await capturedPromise;
           }
 
+          const connected = await this.waitForConnect();
           const room = this.room;
-          if (!room || room.state !== ConnectionState.Connected) return;
-
-          const enable = this.wants[kind];
-          if (kind === "audio") {
-            await room.localParticipant.setMicrophoneEnabled(enable, AUDIO_OPTIONS);
-            this.audioOn = room.localParticipant.isMicrophoneEnabled;
-          } else {
-            await room.localParticipant.setCameraEnabled(enable, VIDEO_OPTIONS).catch(async () => {
-              // Fallback without resolution constraints on picky mobile/desktop cameras
-              await room.localParticipant.setCameraEnabled(enable);
-            });
-            this.videoOn = room.localParticipant.isCameraEnabled;
+          if (!connected || !room || room.state !== ConnectionState.Connected) {
+            acquiredTrack?.stop();
+            if (this.wants[kind]) {
+              this.wants[kind] = false;
+              if (kind === "audio") {
+                this.audioOn = false;
+                setAudioSession("playback");
+              } else {
+                this.videoOn = false;
+              }
+              this.onError("Unable to connect to LiveKit media server.");
+            }
+            return;
           }
+
+          const source = kind === "audio" ? Track.Source.Microphone : Track.Source.Camera;
+          const enable = this.wants[kind];
+
+          if (!enable) {
+            acquiredTrack?.stop();
+            const existing = room.localParticipant.getTrackPublication(source);
+            if (existing?.track) {
+              await room.localParticipant.unpublishTrack(existing.track, true);
+            }
+            if (kind === "audio") {
+              this.audioOn = false;
+              setAudioSession("playback");
+            } else {
+              this.videoOn = false;
+            }
+            this.refreshLocalStream();
+            this.emit();
+            return;
+          }
+
+          const existing = room.localParticipant.getTrackPublication(source);
+          if (existing?.track && existing.track.mediaStreamTrack.readyState === "live") {
+            acquiredTrack?.stop();
+            if (existing.isMuted) await existing.unmute();
+          } else {
+            if (existing?.track) {
+              await room.localParticipant.unpublishTrack(existing.track, true).catch(() => {});
+            }
+            const rawTrack = acquiredTrack ?? (await this.captureRawTrack(kind));
+            acquiredTrack = rawTrack;
+            if (!this.wants[kind]) {
+              rawTrack.stop();
+              return;
+            }
+            const pub = await room.localParticipant.publishTrack(rawTrack, { source });
+            acquiredTrack = null; // Owned by LiveKit LocalTrackPublication now
+            const publishedTrack = pub.track?.mediaStreamTrack ?? rawTrack;
+            publishedTrack.addEventListener(
+              "ended",
+              () => {
+                if (this.room !== room) return;
+                this.wants[kind] = false;
+                if (kind === "audio") {
+                  this.audioOn = false;
+                  setAudioSession("playback");
+                } else {
+                  this.videoOn = false;
+                }
+                void room.localParticipant.unpublishTrack(publishedTrack, true).catch(() => {});
+                this.refreshLocalStream();
+                this.emit();
+              },
+              { once: true },
+            );
+          }
+
+          const activePub = room.localParticipant.getTrackPublication(source);
+          const isLive = Boolean(activePub?.track && !activePub.isMuted && activePub.track.mediaStreamTrack.readyState === "live");
+          if (kind === "audio") this.audioOn = isLive;
+          else this.videoOn = isLive;
           this.refreshLocalStream();
           this.emit();
         } catch (err) {
+          acquiredTrack?.stop();
           this.wants[kind] = false;
-          if (kind === "audio") this.audioOn = false;
-          else this.videoOn = false;
+          if (kind === "audio") {
+            this.audioOn = false;
+            setAudioSession("playback");
+          } else {
+            this.videoOn = false;
+          }
           this.refreshLocalStream();
           this.onError(this.formatDeviceError(err, kind));
           this.emit();
@@ -263,20 +405,31 @@ export class LiveKitMedia {
   }
 
   async toggleAudio(): Promise<boolean> {
-    this.wants.audio = !this.wants.audio;
+    if (this.busyAudio) return this.audioOn;
+    const enable = !this.audioOn;
+    this.wants.audio = enable;
+    setAudioSession(enable ? "play-and-record" : "playback");
     if (this.room && typeof this.room.startAudio === "function") {
       void this.room.startAudio().catch(() => {});
     }
-    await this.applyKind("audio");
+    const existing = this.room?.localParticipant.getTrackPublication(Track.Source.Microphone);
+    const needCapture = enable && !(existing?.track && existing.track.mediaStreamTrack.readyState === "live");
+    const capturedPromise = needCapture ? this.captureRawTrack("audio") : null;
+    await this.applyKind("audio", capturedPromise);
     return this.audioOn;
   }
 
   async toggleVideo(): Promise<boolean> {
-    this.wants.video = !this.wants.video;
+    if (this.busyVideo) return this.videoOn;
+    const enable = !this.videoOn;
+    this.wants.video = enable;
     if (this.room && typeof this.room.startAudio === "function") {
       void this.room.startAudio().catch(() => {});
     }
-    await this.applyKind("video");
+    const existing = this.room?.localParticipant.getTrackPublication(Track.Source.Camera);
+    const needCapture = enable && !(existing?.track && existing.track.mediaStreamTrack.readyState === "live");
+    const capturedPromise = needCapture ? this.captureRawTrack("video") : null;
+    await this.applyKind("video", capturedPromise);
     return this.videoOn;
   }
 
@@ -293,6 +446,8 @@ export class LiveKitMedia {
     if (resetWants) {
       this.wants.audio = false;
       this.wants.video = false;
+      setAudioSession("playback");
+      this.resolveTicketWaiters(false);
     }
     this.streams.clear();
     this.speaking.clear();

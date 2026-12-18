@@ -43,6 +43,8 @@ interface RoomPlayer {
   afkStrikes: number;
   autoBot: boolean;
   wins: number;
+  left?: boolean;
+  disconnectTimer?: ReturnType<typeof setTimeout> | null;
 }
 
 export interface ChatEntry {
@@ -82,6 +84,7 @@ interface RoomRecord {
 const BOT_POOL = ["Morrow", "Vela", "Rook", "Sable", "Orrin", "Nyx", "Corvin", "Iris", "Vale"];
 const ALLOWED_REACTIONS = new Set(["🤔", "😂", "😱", "🔥", "👏", "💀"]);
 const ROOM_IDLE_MS = 10 * 60_000;
+const DISCONNECT_GRACE_MS = Number(process.env.DISCONNECT_GRACE_MS || 6_000);
 
 const AFK_ACTION_MS = Number(process.env.AFK_ACTION_MS || 45_000);
 const AFK_RESPONSE_MS = Number(process.env.AFK_RESPONSE_MS || 27_000);
@@ -162,6 +165,7 @@ function emitRoomRoster(room: RoomRecord): void {
   const message = {
     type: "roster",
     roomId: room.id,
+    hostId: room.hostId,
     livekitEnabled: isLiveKitEnabled(),
     players: room.players.map((player) => ({
       id: player.id,
@@ -171,6 +175,74 @@ function emitRoomRoster(room: RoomRecord): void {
     })),
   };
   for (const player of room.players) safeSend(player.socket, message);
+}
+
+function clearDisconnectTimer(player: RoomPlayer): void {
+  if (player.disconnectTimer) {
+    clearTimeout(player.disconnectTimer);
+    player.disconnectTimer = null;
+  }
+}
+
+function destroyRoom(room: RoomRecord): void {
+  clearTurnTimer(room);
+  for (const p of room.players) clearDisconnectTimer(p);
+  room.conference.close();
+  rooms.delete(room.id);
+}
+
+function promoteNextHost(room: RoomRecord): void {
+  const current = room.players.find((p) => p.id === room.hostId);
+  if (current && !current.isBot && !current.left && (current.socket || current.disconnectTimer)) {
+    return;
+  }
+  const nextHost =
+    room.players.find((p) => !p.isBot && !p.left && p.socket && p.socket.readyState === 1) ??
+    room.players.find((p) => !p.isBot && !p.left && Boolean(p.socket)) ??
+    room.players.find((p) => !p.isBot && !p.left);
+  if (nextHost) room.hostId = nextHost.id;
+}
+
+function departPlayer(room: RoomRecord, player: RoomPlayer, explicit: boolean): void {
+  clearDisconnectTimer(player);
+  room.conference.drop(player.id);
+  player.media = { audioOn: false, videoOn: false };
+  if (explicit && player.socket) {
+    const sock = player.socket;
+    sock.data.roomId = null;
+    sock.data.playerId = null;
+    player.socket = null;
+  }
+  if (player.socket) return;
+
+  if (!room.game || room.game.phase === "finished") {
+    room.players = room.players.filter(
+      (p) => p.id !== player.id && (p.isBot || Boolean(p.socket) || (Boolean(p.disconnectTimer) && !p.left)),
+    );
+    const hasHumans = room.players.some((p) => !p.isBot && (Boolean(p.socket) || Boolean(p.disconnectTimer)));
+    if (!hasHumans) {
+      destroyRoom(room);
+      return;
+    }
+    promoteNextHost(room);
+    if (!room.game) emitLobby(room);
+    else {
+      emitGame(room);
+      emitRoomRoster(room);
+    }
+    return;
+  }
+
+  player.left = true;
+  player.autoBot = true;
+  const hasActiveHumans = room.players.some((p) => !p.isBot && !p.left && (Boolean(p.socket) || Boolean(p.disconnectTimer)));
+  if (!hasActiveHumans && explicit) {
+    destroyRoom(room);
+    return;
+  }
+  if (player.id === room.hostId) promoteNextHost(room);
+  emitGame(room);
+  emitRoomRoster(room);
 }
 
 function activeDecisionPlayerId(game: GameState): string | null {
@@ -340,9 +412,12 @@ function sendError(socket: ServerWebSocket<SocketData>, message: string): void {
 }
 
 function attachPlayer(socket: ServerWebSocket<SocketData>, room: RoomRecord, player: RoomPlayer): void {
+  clearDisconnectTimer(player);
+  player.left = false;
   socket.data.roomId = room.id;
   socket.data.playerId = player.id;
   player.socket = socket;
+  promoteNextHost(room);
   safeSend(socket, {
     type: "joined",
     roomId: room.id,
@@ -463,6 +538,11 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
   if (!room || !player || player.socket !== socket) return sendError(socket, "Room session not found.");
   try {
     room.lastActivity = Date.now();
+    if (message.type === "leave") {
+      departPlayer(room, player, true);
+      try { socket.close(1000, "Left room"); } catch {}
+      return;
+    }
     if (message.type === "chat") {
       const text = String(message.text || "").trim().slice(0, 140);
       if (!text) return;
@@ -547,6 +627,12 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
       return;
     }
     if (message.type === "start" || message.type === "rematch") {
+      if (message.type === "rematch") {
+        room.players = room.players.filter(
+          (p) => p.isBot || (!p.left && (Boolean(p.socket) || Boolean(p.disconnectTimer))),
+        );
+        promoteNextHost(room);
+      }
       if (player.id !== room.hostId) throw new Error("Only the host can start the game.");
       if (room.players.length < 2 || room.players.length > 10) throw new Error("Coup rooms need 2 to 10 players.");
       if (message.type === "rematch" && room.game && room.game.phase !== "finished") {
@@ -737,8 +823,16 @@ const server = Bun.serve<SocketData>({
       if (player?.socket === socket) {
         player.socket = null;
         player.media = { audioOn: false, videoOn: false };
+        clearDisconnectTimer(player);
+        if (room) {
+          player.disconnectTimer = setTimeout(() => {
+            player.disconnectTimer = null;
+            if (!rooms.has(room.id) || player.socket) return;
+            departPlayer(room, player, false);
+          }, DISCONNECT_GRACE_MS);
+        }
       }
-      if (room) {
+      if (room && rooms.has(room.id)) {
         if (!room.game) emitLobby(room);
         else emitRoomRoster(room);
       }
@@ -752,9 +846,7 @@ setInterval(() => {
   for (const [id, room] of rooms) {
     const anyHumanConnected = room.players.some((p) => !p.isBot && p.socket && p.socket.readyState === 1);
     if (!anyHumanConnected && now - room.lastActivity > ROOM_IDLE_MS) {
-      clearTurnTimer(room);
-      room.conference.close();
-      rooms.delete(id);
+      destroyRoom(room);
     }
   }
 }, 60_000).unref();

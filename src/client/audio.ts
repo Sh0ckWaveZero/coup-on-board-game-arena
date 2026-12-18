@@ -17,7 +17,9 @@ export type CueKind =
   | "win"
   | "shuffle"
   | "deal"
-  | "bell";
+  | "bell"
+  | "chatSend"
+  | "chatReceive";
 
 let sharedCtx: AudioContext | null = null;
 let noiseBuf: AudioBuffer | null = null;
@@ -46,6 +48,16 @@ let bgmLfo: OscillatorNode | null = null;
 let bgmPluckTimer = 0;
 let bgmEnabled = false;
 let bgmVolume = 0.45;
+let audioSessionType: "" | "playback" | "play-and-record" = "";
+
+export function setAudioSession(type: "playback" | "play-and-record"): void {
+  if (type === audioSessionType) return;
+  audioSessionType = type;
+  try {
+    const nav = navigator as Navigator & { audioSession?: { type: string } };
+    if (nav.audioSession) nav.audioSession.type = type;
+  } catch {}
+}
 
 function getAudioContext(): AudioContext | null {
   try {
@@ -256,6 +268,7 @@ export function setBgmEnabled(enabled: boolean): void {
 }
 
 export function unlockAudio(): void {
+  if (!audioSessionType) setAudioSession("playback");
   const ctx = getAudioContext();
   if (ctx) void loadCoinDropBuffer(ctx);
   if (ctx && ctx.state === "suspended") {
@@ -778,9 +791,48 @@ function renderCue(context: AudioContext, kind: CueKind, count: number): void {
       return;
     }
 
+    // Chat cues: soft parchment send flick & warm two-note receive chime
+    if (kind === "chatSend" || kind === "chatReceive") {
+      const playTone = (startAt: number, duration: number, f0: number, f1: number, type: OscillatorType, peak: number) => {
+        const osc = context.createOscillator();
+        const env = context.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(f0, startAt);
+        if (f1 !== f0) osc.frequency.exponentialRampToValueAtTime(f1, startAt + duration * 0.72);
+        env.gain.setValueAtTime(0.0001, startAt);
+        env.gain.linearRampToValueAtTime(peak, startAt + 0.007);
+        env.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
+        osc.connect(env).connect(out);
+        osc.start(startAt);
+        osc.stop(startAt + duration + 0.015);
+      };
+      if (kind === "chatSend") {
+        const tapSrc = context.createBufferSource();
+        tapSrc.buffer = getNoiseBuffer(context);
+        const bp = context.createBiquadFilter();
+        bp.type = "bandpass";
+        bp.frequency.setValueAtTime(1600, now);
+        bp.Q.setValueAtTime(2.2, now);
+        const tapEnv = context.createGain();
+        tapEnv.gain.setValueAtTime(0.0001, now);
+        tapEnv.gain.linearRampToValueAtTime(0.04, now + 0.003);
+        tapEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.024);
+        tapSrc.connect(bp).connect(tapEnv).connect(out);
+        tapSrc.start(now);
+        tapSrc.stop(now + 0.028);
+        playTone(now, 0.125, 587.33, 880, "sine", 0.045);
+        playTone(now + 0.01, 0.11, 587.33, 880, "triangle", 0.022);
+      } else {
+        playTone(now, 0.135, 698.46, 698.46, "sine", 0.055);
+        playTone(now + 0.055, 0.145, 587.33, 587.33, "sine", 0.072);
+        playTone(now + 0.055, 0.145, 880, 880, "sine", 0.018);
+      }
+      return;
+    }
+
     const oscillator = context.createOscillator();
     const gain = context.createGain();
-    const notes: Record<Exclude<CueKind, "tap" | "tapPrimary" | "bell" | "coin" | "coinPay" | "steal" | "stealCast" | "coup" | "assassinate" | "assassinateHit" | "challenge" | "block" | "win" | "shuffle" | "deal" | "turnPrompt" | "alertPrompt">, number> = {
+    const notes: Record<Exclude<CueKind, "tap" | "tapPrimary" | "bell" | "coin" | "coinPay" | "steal" | "stealCast" | "coup" | "assassinate" | "assassinateHit" | "challenge" | "block" | "win" | "shuffle" | "deal" | "turnPrompt" | "alertPrompt" | "chatSend" | "chatReceive">, number> = {
       attack: 165,
       reveal: 560,
     };

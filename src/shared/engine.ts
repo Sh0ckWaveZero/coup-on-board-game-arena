@@ -329,6 +329,12 @@ const TH_ERROR_MAP: Record<string, string> = {
   "This player cannot answer the Embezzle challenge now.": "ยังไม่ถึงเวลาตอบคำท้า Embezzle",
   "A player of the same faction cannot block Foreign Aid while both factions remain.": "ผู้เล่นฝ่ายเดียวกันบล็อกเงินช่วยเหลือไม่ได้ ขณะที่ยังมีทั้งสองฝ่ายอยู่ในเกม",
   "This player cannot choose the starting faction now.": "ยังไม่ถึงเวลาที่ผู้เล่นนี้จะเลือกฝ่ายเริ่มต้น",
+  "Camera and microphone require HTTPS.": "กล้องและไมโครโฟนต้องใช้งานผ่าน HTTPS หรือ localhost",
+  "Camera or microphone permission was denied.": "ไม่ได้รับอนุญาตให้ใช้กล้องหรือไมโครโฟน กรุณาตรวจสอบสิทธิ์ของเบราว์เซอร์",
+  "No camera device found.": "ไม่พบกล้องในอุปกรณ์นี้",
+  "No microphone device found.": "ไม่พบไมโครโฟนในอุปกรณ์นี้",
+  "Camera is already in use by another app.": "กล้องกำลังถูกใช้งานโดยแอปอื่น",
+  "Microphone is already in use by another app.": "ไมโครโฟนกำลังถูกใช้งานโดยแอปอื่น",
 };
 
 export function formatLog(line: string, lang: Lang = "en"): string {
@@ -342,6 +348,9 @@ export function formatLog(line: string, lang: Lang = "en"): string {
 export function localizeError(message: string | undefined, lang: Lang = "en"): string {
   if (!message) return "";
   if (lang !== "th") return message;
+  if (message.startsWith("Unable to connect to LiveKit media server.")) {
+    return "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เสียงและวิดีโอได้";
+  }
   return TH_ERROR_MAP[message] ?? message;
 }
 
