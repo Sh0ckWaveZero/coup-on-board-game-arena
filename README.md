@@ -10,7 +10,7 @@
     - หากถูกท้า Embezzle ผู้มี Duke ต้องเสียไพ่; ผู้ไม่มี Duke เลือกยอมเสียไพ่ หรือเปิดไพ่คว่ำทั้งหมดให้สับและจั่วทดแทน
 - **3D Visuals & Audio**:
   - เหรียญทอง 3D แปดเหลี่ยม (Shared WebGL Renderer), พิธีแจกไพ่ 3D, เอฟเฟกต์โจมตี/ขโมย/ท้าทาย/บล็อก/ชนะด้วย Three.js
-  - เสียงเหรียญจาก Pixabay ผสมเสียงประกอบสังเคราะห์สำหรับเอฟเฟกต์อื่น ๆ + **Ambient BGM** ปรับระดับเสียงแยก BGM / SFX ได้
+  - เสียงเหรียญและเพลงบรรยากาศ (**Ambient BGM**) จาก Pixabay ผสมเสียงประกอบสังเคราะห์สำหรับเอฟเฟกต์อื่น ๆ ปรับระดับเสียงแยก BGM / SFX ได้
   - ผู้เล่นกดสุ่มจั่วไพ่และแตะพลิกเปิดดูเองทั้งตอนเริ่มเกม, หลังพิสูจน์สำเร็จ, และตอนใช้ Ambassador / Inquisitor
 - **ห้องออนไลน์ (Multiplayer)**:
   - รองรับ 2–10 คนตามกติกาจำนวนไพ่ 15 / 20 / 25 ใบ, เติมบอทในห้องออนไลน์, โอนหัวหน้าห้อง, นำผู้เล่นออก, เล่นรอบใหม่ในห้องเดิม (Rematch) พร้อม Scoreboard
@@ -24,6 +24,7 @@
 ## เครดิตเสียง
 
 - “Coin drop metallic clink sound effect” โดย Universfield ผ่าน Pixabay, ใช้ภายใต้ Pixabay Content License: [ต้นฉบับ](https://pixabay.com/sound-effects/film-special-effects-coin-drop-229314/)
+- “Ambient Soundscapes 003 - Space Atmosphere” โดย audiopapkin ผ่าน Pixabay, ใช้ภายใต้ Pixabay Content License: [ต้นฉบับ](https://pixabay.com/sound-effects/film-special-effects-ambient-soundscapes-003-space-atmosphere-303242/)
 
 ## การติดตั้งและรัน
 

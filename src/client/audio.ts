@@ -31,7 +31,15 @@ let coinDropBufferPromise: Promise<AudioBuffer | null> | null = null;
 // Used under the Pixabay Content License: https://pixabay.com/sound-effects/film-special-effects-coin-drop-229314/
 const coinDropUrl = new URL("./assets/coin-drop-229314.mp3", import.meta.url).href;
 
-// Procedural Ambient Court BGM state
+// audiopapkin, "Ambient Soundscapes 003 - Space Atmosphere" (Pixabay item 303242).
+// Used under the Pixabay Content License: https://pixabay.com/sound-effects/film-special-effects-ambient-soundscapes-003-space-atmosphere-303242/
+const ambientUrl = new URL("./assets/ambient-space-atmosphere-303242.mp3", import.meta.url).href;
+
+// Ambient Court BGM state (MP3 primary with procedural Web Audio fallback)
+const AMBIENT_GAIN_SCALE = 0.52;
+let bgmTrack: HTMLAudioElement | null = null;
+let bgmTrackFailed = false;
+let bgmFadeRaf = 0;
 let bgmMaster: GainNode | null = null;
 let bgmOscs: OscillatorNode[] = [];
 let bgmLfo: OscillatorNode | null = null;
@@ -74,8 +82,92 @@ export function setSfxVolume(vol: number): void {
   }
 }
 
+function fadeAmbientTrack(targetVolume: number, durationMs: number, onDone?: () => void): void {
+  cancelAnimationFrame(bgmFadeRaf);
+  const track = bgmTrack;
+  if (!track) return;
+  const clamped = Math.max(0, Math.min(1, targetVolume));
+  const start = track.volume;
+  if (durationMs <= 0 || Math.abs(clamped - start) < 0.004) {
+    track.volume = clamped;
+    onDone?.();
+    return;
+  }
+  const t0 = performance.now();
+  const step = (now: number) => {
+    const p = Math.min(1, (now - t0) / durationMs);
+    track.volume = Math.max(0, Math.min(1, start + (clamped - start) * p));
+    if (p < 1) {
+      bgmFadeRaf = requestAnimationFrame(step);
+    } else {
+      bgmFadeRaf = 0;
+      onDone?.();
+    }
+  };
+  bgmFadeRaf = requestAnimationFrame(step);
+}
+
+function stopProceduralBgm(): void {
+  window.clearInterval(bgmPluckTimer);
+  if (bgmMaster && sharedCtx) {
+    const m = bgmMaster;
+    const oscs = bgmOscs;
+    const lfo = bgmLfo;
+    bgmMaster = null;
+    bgmOscs = [];
+    bgmLfo = null;
+    m.gain.setTargetAtTime(0.0001, sharedCtx.currentTime, 0.14);
+    window.setTimeout(() => {
+      for (const o of oscs) { try { o.stop(); } catch {} }
+      try { lfo?.stop(); } catch {}
+      try { m.disconnect(); } catch {}
+    }, 450);
+  }
+}
+
+function startProceduralFallback(): void {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  if (ctx.state === "suspended") {
+    void ctx.resume().then(() => { if (bgmEnabled && bgmTrackFailed) startBgmNodes(ctx); }).catch(() => {});
+  } else {
+    startBgmNodes(ctx);
+  }
+}
+
+function startAmbientTrack(): void {
+  if (bgmTrackFailed) {
+    startProceduralFallback();
+    return;
+  }
+  if (!bgmTrack) {
+    const audio = new Audio(ambientUrl);
+    audio.loop = true;
+    audio.preload = "auto";
+    audio.volume = 0;
+    audio.addEventListener("error", () => {
+      if (bgmTrack !== audio) return;
+      bgmTrackFailed = true;
+      cancelAnimationFrame(bgmFadeRaf);
+      bgmFadeRaf = 0;
+      if (bgmEnabled) startProceduralFallback();
+    });
+    bgmTrack = audio;
+  }
+  const track = bgmTrack;
+  cancelAnimationFrame(bgmFadeRaf);
+  void track.play().then(() => {
+    if (bgmEnabled && bgmTrack === track && !bgmTrackFailed) {
+      fadeAmbientTrack(bgmVolume * AMBIENT_GAIN_SCALE, 800);
+    }
+  }).catch(() => {});
+}
+
 export function setBgmVolume(vol: number): void {
   bgmVolume = Math.max(0, Math.min(1, vol));
+  if (bgmTrack && bgmEnabled && !bgmTrackFailed) {
+    fadeAmbientTrack(bgmVolume * AMBIENT_GAIN_SCALE, 90);
+  }
   if (bgmMaster && sharedCtx && bgmEnabled) {
     bgmMaster.gain.setTargetAtTime(bgmVolume * 0.22, sharedCtx.currentTime, 0.08);
   }
@@ -150,31 +242,17 @@ function startBgmNodes(ctx: AudioContext): void {
 
 export function setBgmEnabled(enabled: boolean): void {
   bgmEnabled = enabled;
-  const ctx = getAudioContext();
-  if (!ctx) return;
   if (enabled) {
-    if (ctx.state === "suspended") {
-      void ctx.resume().then(() => { if (bgmEnabled) startBgmNodes(ctx); }).catch(() => {});
-    } else {
-      startBgmNodes(ctx);
-    }
-  } else {
-    window.clearInterval(bgmPluckTimer);
-    if (bgmMaster && sharedCtx) {
-      const m = bgmMaster;
-      const oscs = bgmOscs;
-      const lfo = bgmLfo;
-      bgmMaster = null;
-      bgmOscs = [];
-      bgmLfo = null;
-      m.gain.setTargetAtTime(0.0001, sharedCtx.currentTime, 0.14);
-      window.setTimeout(() => {
-        for (const o of oscs) { try { o.stop(); } catch {} }
-        try { lfo?.stop(); } catch {}
-        try { m.disconnect(); } catch {}
-      }, 450);
-    }
+    startAmbientTrack();
+    return;
   }
+  if (bgmTrack && !bgmTrack.paused) {
+    const track = bgmTrack;
+    fadeAmbientTrack(0, 320, () => {
+      if (!bgmEnabled) track.pause();
+    });
+  }
+  stopProceduralBgm();
 }
 
 export function unlockAudio(): void {
@@ -182,10 +260,13 @@ export function unlockAudio(): void {
   if (ctx) void loadCoinDropBuffer(ctx);
   if (ctx && ctx.state === "suspended") {
     void ctx.resume().then(() => {
-      if (bgmEnabled) startBgmNodes(ctx);
+      if (bgmEnabled && bgmTrackFailed) startBgmNodes(ctx);
     }).catch(() => {});
-  } else if (ctx && bgmEnabled && !bgmMaster) {
+  } else if (ctx && bgmEnabled && bgmTrackFailed && !bgmMaster) {
     startBgmNodes(ctx);
+  }
+  if (bgmEnabled && !bgmTrackFailed && bgmTrack?.paused) {
+    startAmbientTrack();
   }
 }
 
