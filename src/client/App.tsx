@@ -56,7 +56,7 @@ import {
   type Lang,
   type RoleId,
 } from "../shared/engine";
-import { playCue, setBgmEnabled, setBgmVolume, setSfxVolume } from "./audio";
+import { playCue, setBgmEnabled, setBgmVolume, setSfxVolume, type CueKind } from "./audio";
 import { ThreeFxEngine, type ScreenPoint } from "./fx3d";
 import { LiveKitMedia, type MediaSnapshot } from "./live-media";
 import { Coin3D } from "./components/Coin3D";
@@ -294,6 +294,24 @@ export function App() {
     localStorage.setItem("court-bgm-volume", String(bgmVolume));
     setBgmVolume(bgmVolume / 100);
   }, [bgmVolume]);
+
+  // Global tactile click sound for interactive UI controls
+  useEffect(() => {
+    const onDocumentClick = (event: MouseEvent) => {
+      if (mutedRef.current) return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const interactive = target.closest(
+        'button, summary, [role="tab"], [role="button"], .seat-card.is-targetable',
+      );
+      if (!interactive || interactive.closest("[data-no-tap]")) return;
+      if (interactive.matches(":disabled") || interactive.getAttribute("aria-disabled") === "true") return;
+      const cue: CueKind = interactive.classList.contains("button--primary") ? "tapPrimary" : "tap";
+      playCue(cue, false);
+    };
+    document.addEventListener("click", onDocumentClick);
+    return () => document.removeEventListener("click", onDocumentClick);
+  }, []);
 
   // Initialize LiveKit Media Client
   useEffect(() => {
@@ -579,12 +597,12 @@ export function App() {
     setGame(view);
   }, [name, playerCount, firstSeat, saveSoloState]);
 
-  const runSoloStep = useCallback((fn: (eng: GameState) => void, cue: Parameters<typeof playCue>[0] = "tap") => {
+  const runSoloStep = useCallback((fn: (eng: GameState) => void, cue: CueKind | null = "tap") => {
     const eng = engineRef.current;
     if (!eng) return;
     try {
       fn(eng);
-      playCue(cue, mutedRef.current);
+      if (cue) playCue(cue, mutedRef.current);
       syncSoloView(eng);
     } catch (err) {
       showToast(localizeError(err instanceof Error ? err.message : undefined, langRef.current) || t("error"));
@@ -1086,7 +1104,22 @@ export function App() {
             <div className="audio-settings__panel">
               <div className="audio-settings__row">
                 <div className="audio-settings__label"><Volume2 size={15} /><span>{lang === "th" ? "เสียงเอฟเฟกต์" : "Sound effects"}</span></div>
-                <button type="button" className="audio-settings__toggle" aria-pressed={!muted} onClick={() => setMuted((value) => !value)}>
+                <button
+                  type="button"
+                  className="audio-settings__toggle"
+                  data-no-tap
+                  aria-pressed={!muted}
+                  onClick={() => {
+                    setMuted((value) => {
+                      const next = !value;
+                      if (!next) {
+                        setSfxVolume(sfxVolume / 100);
+                        playCue("tap", false);
+                      }
+                      return next;
+                    });
+                  }}
+                >
                   {muted ? (lang === "th" ? "ปิด" : "Off") : (lang === "th" ? "เปิด" : "On")}
                 </button>
               </div>
@@ -1224,7 +1257,7 @@ export function App() {
                               key={n}
                               type="button"
                               className={`choice-pill${playerCount === n ? " is-selected" : ""}`}
-                              onClick={() => { setPlayerCount(n); setFirstSeat((s) => (s < 0 ? -1 : Math.min(s, n - 1))); playCue("tap", muted); }}
+                              onClick={() => { setPlayerCount(n); setFirstSeat((s) => (s < 0 ? -1 : Math.min(s, n - 1))); }}
                             >
                               {n}
                             </button>
@@ -1237,7 +1270,7 @@ export function App() {
                           <button
                             type="button"
                             className={`choice-pill${firstSeat === -1 ? " is-selected" : ""}`}
-                            onClick={() => { setFirstSeat(-1); playCue("tap", muted); }}
+                            onClick={() => { setFirstSeat(-1); }}
                           >
                             {lang === "th" ? "สุ่ม" : "Random"}
                           </button>
@@ -1246,7 +1279,7 @@ export function App() {
                               key={idx}
                               type="button"
                               className={`choice-pill${firstSeat === idx ? " is-selected" : ""}`}
-                              onClick={() => { setFirstSeat(idx); playCue("tap", muted); }}
+                              onClick={() => { setFirstSeat(idx); }}
                             >
                               {idx === 0 ? (name || (lang === "th" ? "คุณ" : "You")) : `${lang === "th" ? "บอท" : "Bot"} ${idx}`}
                             </button>
@@ -1381,7 +1414,7 @@ export function App() {
                             type="button"
                             className="lobby-seat__btn"
                             title={lang === "th" ? "โอนหัวหน้าห้อง" : "Make host"}
-                            onClick={() => { playCue("tap", muted); sendRoom("transfer-host", { targetId: p.id }); }}
+                            onClick={() => { sendRoom("transfer-host", { targetId: p.id }); }}
                           >
                             <Crown size={13} />
                           </button>
@@ -1390,7 +1423,7 @@ export function App() {
                           type="button"
                           className="lobby-seat__btn is-danger"
                           title={lang === "th" ? "นำออกจากห้อง" : "Remove"}
-                          onClick={() => { playCue("tap", muted); sendRoom("remove-player", { targetId: p.id }); }}
+                          onClick={() => { sendRoom("remove-player", { targetId: p.id }); }}
                         >
                           <X size={13} />
                         </button>
@@ -1409,7 +1442,7 @@ export function App() {
                 <button
                   type="button"
                   className="button button--quiet"
-                  onClick={() => { playCue("tap", muted); sendRoom("add-bot"); }}
+                  onClick={() => { sendRoom("add-bot"); }}
                 >
                   + {lang === "th" ? "เพิ่มบอทเข้าห้อง" : "Add bot"} ({lobby.players.length}/10)
                 </button>
@@ -1452,7 +1485,6 @@ export function App() {
                       aria-pressed={Boolean(lobby.reformation) === enabled}
                       disabled={!isHost}
                       onClick={() => {
-                        playCue("tap", muted);
                         sendRoom("room-settings", { reformation: enabled });
                       }}
                     >
@@ -1478,7 +1510,6 @@ export function App() {
                         className={`choice-pill${currentSec === sec ? " is-selected" : ""}`}
                         disabled={!isHost}
                         onClick={() => {
-                          playCue("tap", muted);
                           sendRoom("room-settings", { turnTimeoutSec: sec });
                         }}
                       >
@@ -1631,7 +1662,7 @@ export function App() {
                         <button
                           type="button"
                           className="button button--primary"
-                          onClick={() => { playCue("tap", muted); sendRoom("rematch", { firstPlayerId: lobbyFirstId, reformation: Boolean(lobby?.reformation ?? game.reformation) }); }}
+                          onClick={() => { sendRoom("rematch", { firstPlayerId: lobbyFirstId, reformation: Boolean(lobby?.reformation ?? game.reformation) }); }}
                         >
                           {lang === "th" ? "เล่นรอบใหม่ในห้องเดิม" : "Rematch in room"} <ArrowRight size={16} />
                         </button>
@@ -1707,7 +1738,7 @@ export function App() {
                             key={player.id}
                             data-seat-player={player.id}
                             className={`seat-card${active ? " is-active" : ""}${seatIsWinner ? " is-winner" : ""}${isWaiting ? " is-waiting-action" : ""}${isYou ? " is-you" : ""}${player.alive ? "" : " is-out"}${targetable ? " is-targetable" : ""}${targeted ? " is-targeted" : ""}`}
-                            onClick={targetable ? () => { setSelectedTarget(player.id); setTurnModalHidden(false); playCue("tap", muted); } : undefined}
+                            onClick={targetable ? () => { setSelectedTarget(player.id); setTurnModalHidden(false); } : undefined}
                           >
                             {isWaiting && <span className="seat-waiting-scan" aria-hidden="true" />}
                             {seatIsWinner && (
@@ -1794,7 +1825,6 @@ export function App() {
                           type="button"
                           className="reaction-btn"
                           onClick={() => {
-                            playCue("tap", muted);
                             if (roomId) {
                               sendRoom("reaction", { emoji });
                             } else {
@@ -1832,6 +1862,7 @@ export function App() {
                             key={card.index}
                             type="button"
                             className="deck-back-card deck-back-card--hand holo-card"
+                            data-no-tap
                             onPointerMove={(e) => holoPointerMove(e, reduceMotion)}
                             onPointerLeave={holoPointerLeave}
                             onClick={() => {
@@ -1912,28 +1943,28 @@ export function App() {
                 reduceMotion={reduceMotion}
                 selectedAction={selectedAction}
                 selectedTarget={selectedTarget}
-                onSelectAction={(id) => { setSelectedAction(id); setSelectedTarget(""); playCue("tap", muted); }}
-                onSelectTarget={(id) => { setSelectedTarget(id); playCue("tap", muted); }}
+                onSelectAction={(id) => { setSelectedAction(id); setSelectedTarget(""); }}
+                onSelectTarget={(id) => { setSelectedTarget(id); }}
                 onDeclare={(actionId, targetId) => {
                   setSelectedTarget("");
                   if (roomId) sendRoom("action", { action: { id: actionId, targetId } });
-                  else runSoloStep((g) => submitAction(g, LOCAL_ID, { id: actionId, targetId }));
+                  else runSoloStep((g) => submitAction(g, LOCAL_ID, { id: actionId, targetId }), null);
                 }}
                 onBlock={(choice, role) => {
                   if (roomId) sendRoom("block", { choice, role: role ?? null });
-                  else runSoloStep((g) => respondBlock(g, LOCAL_ID, choice, role ?? null));
+                  else runSoloStep((g) => respondBlock(g, LOCAL_ID, choice, role ?? null), null);
                 }}
                 onChallenge={(decision) => {
                   if (roomId) sendRoom("challenge", { decision });
-                  else runSoloStep((g) => respondChallenge(g, LOCAL_ID, decision), decision === "challenge" ? "challenge" : "tap");
+                  else runSoloStep((g) => respondChallenge(g, LOCAL_ID, decision), decision === "challenge" ? "challenge" : null);
                 }}
                 onChooseFaction={(faction) => {
                   if (roomId) sendRoom("choose-faction", { faction });
-                  else runSoloStep((g) => chooseStartingFaction(g, LOCAL_ID, faction), "tap");
+                  else runSoloStep((g) => chooseStartingFaction(g, LOCAL_ID, faction), null);
                 }}
                 onEmbezzleResponse={(decision) => {
                   if (roomId) sendRoom("embezzle-response", { decision });
-                  else runSoloStep((g) => respondEmbezzle(g, LOCAL_ID, decision), decision === "show" ? "reveal" : "tap");
+                  else runSoloStep((g) => respondEmbezzle(g, LOCAL_ID, decision), decision === "show" ? "reveal" : null);
                 }}
                 onProve={(decision, slotIndex) => {
                   if (roomId) sendRoom("prove", { decision, slotIndex: slotIndex ?? null });
@@ -1945,7 +1976,7 @@ export function App() {
                 }}
                 onExchange={(selection: ExchangeSelection | null) => {
                   if (roomId) sendRoom("exchange", { selection });
-                  else runSoloStep((g) => completeExchange(g, LOCAL_ID, selection));
+                  else runSoloStep((g) => completeExchange(g, LOCAL_ID, selection), null);
                 }}
                 onExamineSelect={(slotIndex) => {
                   if (roomId) sendRoom("examine-select", { slotIndex });
@@ -1953,7 +1984,7 @@ export function App() {
                 }}
                 onExamine={(decision) => {
                   if (roomId) sendRoom("examine", { decision });
-                  else runSoloStep((g) => completeExamine(g, LOCAL_ID, decision));
+                  else runSoloStep((g) => completeExamine(g, LOCAL_ID, decision), null);
                 }}
                 onMinimize={() => setTurnModalHidden(true)}
                 onInspectRole={(role) => setInspectRole(role)}
@@ -1983,6 +2014,7 @@ export function App() {
                       <button
                         type="button"
                         className="deck-draw-stack holo-card"
+                        data-no-tap
                         onPointerMove={(e) => holoPointerMove(e, reduceMotion)}
                         onPointerLeave={holoPointerLeave}
                         onClick={() => {
@@ -2006,6 +2038,7 @@ export function App() {
                       <button
                         type="button"
                         className="deck-back-card deck-back-card--modal holo-card deal-flip-face-sm"
+                        data-no-tap
                         onPointerMove={(e) => holoPointerMove(e, reduceMotion)}
                         onPointerLeave={holoPointerLeave}
                         onClick={() => {

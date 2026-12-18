@@ -726,6 +726,7 @@ export function TurnModal({
                         <button
                           type="button"
                           className="deck-draw-stack holo-card"
+                          data-no-tap
                           onPointerMove={(e) => holoPointerMove(e, reduceMotion)}
                           onPointerLeave={holoPointerLeave}
                           onClick={() => {
@@ -754,6 +755,7 @@ export function TurnModal({
                                 key={item.key}
                                 type="button"
                                 className="proof-choice proof-choice--unflipped"
+                                data-no-tap
                                 onClick={() => {
                                   playCue("reveal", muted);
                                   setRevealedDraws((prev) => ({ ...prev, [dIdx]: true }));

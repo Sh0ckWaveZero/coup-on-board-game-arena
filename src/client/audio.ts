@@ -1,5 +1,6 @@
 export type CueKind =
   | "tap"
+  | "tapPrimary"
   | "coin"
   | "coinPay"
   | "steal"
@@ -653,10 +654,52 @@ function renderCue(context: AudioContext, kind: CueKind, count: number): void {
       return;
     }
 
+    // Tactile UI button click: crisp tabletop tick (light for regular controls, warmer brass-wood for primary CTAs)
+    if (kind === "tap" || kind === "tapPrimary") {
+      const primary = kind === "tapPrimary";
+      const clickSrc = context.createBufferSource();
+      clickSrc.buffer = getNoiseBuffer(context);
+      const bp = context.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(primary ? 1650 : 2100, now);
+      bp.Q.setValueAtTime(2.0, now);
+      const clickEnv = context.createGain();
+      clickEnv.gain.setValueAtTime(primary ? 0.055 : 0.036, now);
+      clickEnv.gain.exponentialRampToValueAtTime(0.0001, now + (primary ? 0.022 : 0.016));
+      clickSrc.connect(bp).connect(clickEnv).connect(out);
+      clickSrc.start(now);
+      clickSrc.stop(now + 0.028);
+
+      const body = context.createOscillator();
+      const bodyEnv = context.createGain();
+      body.type = "sine";
+      body.frequency.setValueAtTime(primary ? 440 : 540, now);
+      body.frequency.exponentialRampToValueAtTime(primary ? 175 : 230, now + (primary ? 0.038 : 0.026));
+      bodyEnv.gain.setValueAtTime(0.0001, now);
+      bodyEnv.gain.linearRampToValueAtTime(primary ? 0.065 : 0.042, now + 0.003);
+      bodyEnv.gain.exponentialRampToValueAtTime(0.0001, now + (primary ? 0.042 : 0.028));
+      body.connect(bodyEnv).connect(out);
+      body.start(now);
+      body.stop(now + 0.05);
+
+      if (primary) {
+        const tick = context.createOscillator();
+        const tickEnv = context.createGain();
+        tick.type = "triangle";
+        tick.frequency.setValueAtTime(1180, now);
+        tickEnv.gain.setValueAtTime(0.0001, now);
+        tickEnv.gain.linearRampToValueAtTime(0.024, now + 0.002);
+        tickEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.028);
+        tick.connect(tickEnv).connect(out);
+        tick.start(now);
+        tick.stop(now + 0.035);
+      }
+      return;
+    }
+
     const oscillator = context.createOscillator();
     const gain = context.createGain();
-    const notes: Record<Exclude<CueKind, "bell" | "coin" | "coinPay" | "steal" | "stealCast" | "coup" | "assassinate" | "assassinateHit" | "challenge" | "block" | "win" | "shuffle" | "deal" | "turnPrompt" | "alertPrompt">, number> = {
-      tap: 420,
+    const notes: Record<Exclude<CueKind, "tap" | "tapPrimary" | "bell" | "coin" | "coinPay" | "steal" | "stealCast" | "coup" | "assassinate" | "assassinateHit" | "challenge" | "block" | "win" | "shuffle" | "deal" | "turnPrompt" | "alertPrompt">, number> = {
       attack: 165,
       reveal: 560,
     };

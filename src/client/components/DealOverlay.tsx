@@ -246,6 +246,7 @@ export function DealOverlay({
                       <button
                         type="button"
                         className="deck-back-card holo-card"
+                        data-no-tap
                         onPointerMove={(e) => holoPointerMove(e, reduceMotion)}
                         onPointerLeave={holoPointerLeave}
                         onClick={() => {
