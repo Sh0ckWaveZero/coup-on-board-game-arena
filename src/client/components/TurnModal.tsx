@@ -14,6 +14,7 @@ import {
 import { playCue, startHeartbeat, stopHeartbeat } from "../audio";
 import { Coin3D } from "./Coin3D";
 import { holoPointerLeave, holoPointerMove, RoleCard, RoleInsignia } from "./RoleCard";
+import { TurnTimerBadge } from "./TurnCountdown";
 
 export function TurnModal({
   game,
@@ -36,7 +37,7 @@ export function TurnModal({
   onExamine,
   onMinimize,
   onInspectRole,
-  secondsLeft = null,
+  turnDeadline = null,
   muted = false,
 }: {
   game: GameView;
@@ -59,7 +60,7 @@ export function TurnModal({
   onExamine: (decision: "forceSwap" | "keep") => void;
   onMinimize: () => void;
   onInspectRole: (role: RoleId) => void;
-  secondsLeft?: number | null;
+  turnDeadline?: number | null;
   muted?: boolean;
 }) {
   const [keptPoolIndices, setKeptPoolIndices] = useState<number[]>([]);
@@ -174,11 +175,7 @@ export function TurnModal({
             </div>
           </div>
           <div className="turn-modal__bar-right">
-            {secondsLeft !== null && (
-              <span className={`turn-timer${secondsLeft <= 4 ? " is-urgent" : secondsLeft <= 7 ? " is-warn" : ""}`} aria-live="off">
-                {secondsLeft}s
-              </span>
-            )}
+            <TurnTimerBadge deadline={turnDeadline} />
             <button type="button" className="button button--quiet turn-modal__peek" onClick={onMinimize}>
               <Eye size={15} /> {t("viewTable")}
             </button>

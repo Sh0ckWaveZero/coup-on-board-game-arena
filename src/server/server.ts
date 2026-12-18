@@ -394,8 +394,9 @@ function emitGame(room: RoomRecord): void {
   scheduleTurnTimer(room);
   const afkIds = afkIdList(room);
   const scores = scoresMap(room);
+  const isFinished = room.game.phase === "finished";
   for (const player of room.players) {
-    safeSend(player.socket, {
+    const payload: Record<string, unknown> = {
       type: "state",
       state: viewGameForPlayer(room.game, player.id),
       turnDeadline: room.turnDeadline,
@@ -403,9 +404,9 @@ function emitGame(room: RoomRecord): void {
       scores,
       roundNumber: room.roundNumber,
       hostId: room.hostId,
-      history: room.history,
-      chat: room.chat,
-    });
+    };
+    if (isFinished) payload.history = room.history;
+    safeSend(player.socket, payload);
   }
 }
 
@@ -801,10 +802,15 @@ const server = Bun.serve<SocketData>({
     if (relative === "index.html") return renderIndexHtml(request, url, filePath);
     const file = Bun.file(filePath);
     if (!(await file.exists())) return new Response("Not found", { status: 404 });
+    const cacheControl = /^assets\/.*-[A-Za-z0-9_-]{6,}\.[a-z0-9]+$/i.test(relative)
+      ? "public, max-age=31536000, immutable"
+      : relative.startsWith("assets/") || /\.(?:ico|png|svg|webp|webmanifest)$/i.test(relative)
+        ? "public, max-age=86400"
+        : "no-store";
     return new Response(file, {
       headers: {
         "content-type": contentTypes[extname(filePath)] || "application/octet-stream",
-        "cache-control": "no-store",
+        "cache-control": cacheControl,
       },
     });
   },

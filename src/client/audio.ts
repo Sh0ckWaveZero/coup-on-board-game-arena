@@ -37,8 +37,10 @@ const coinDropUrl = new URL("./assets/coin-drop-229314.mp3", import.meta.url).hr
 // Used under the Pixabay Content License: https://pixabay.com/sound-effects/film-special-effects-ambient-soundscapes-003-space-atmosphere-303242/
 const ambientUrl = new URL("./assets/ambient-space-atmosphere-303242.mp3", import.meta.url).href;
 
-// Ambient Court BGM state (MP3 primary with procedural Web Audio fallback)
+export type BgmTheme = "town" | "space";
+
 const AMBIENT_GAIN_SCALE = 0.52;
+let bgmTheme: BgmTheme = "town";
 let bgmTrack: HTMLAudioElement | null = null;
 let bgmTrackFailed = false;
 let bgmFadeRaf = 0;
@@ -46,6 +48,8 @@ let bgmMaster: GainNode | null = null;
 let bgmOscs: OscillatorNode[] = [];
 let bgmLfo: OscillatorNode | null = null;
 let bgmPluckTimer = 0;
+let townMaster: GainNode | null = null;
+let townTimer = 0;
 let bgmEnabled = false;
 let bgmVolume = 0.45;
 let bgmPausedByVisibility = false;
@@ -63,6 +67,7 @@ function bindAudioVisibility(): void {
         bgmFadeRaf = 0;
         if (bgmTrack && !bgmTrack.paused) bgmTrack.pause();
         stopProceduralBgm();
+        stopTownBgm();
       }
       if (sharedCtx && sharedCtx.state === "running" && audioSessionType !== "play-and-record") {
         void sharedCtx.suspend().catch(() => {});
@@ -71,7 +76,7 @@ function bindAudioVisibility(): void {
     }
     if (bgmPausedByVisibility) {
       bgmPausedByVisibility = false;
-      if (bgmEnabled) startAmbientTrack();
+      if (bgmEnabled) startActiveBgm();
     }
   });
 }
@@ -181,7 +186,7 @@ function startAmbientTrack(): void {
   if (!bgmTrack) {
     const audio = new Audio(ambientUrl);
     audio.loop = true;
-    audio.preload = "auto";
+    audio.preload = "none";
     audio.volume = 0;
     audio.addEventListener("error", () => {
       if (bgmTrack !== audio) return;
@@ -201,13 +206,178 @@ function startAmbientTrack(): void {
   }).catch(() => {});
 }
 
+// Sunlit acoustic nylon-guitar & wooden flute town ballad (inspired by classic RPG town vibes)
+const TOWN_CHORDS: readonly (readonly [number, number, number, number])[] = [
+  [196.0, 246.94, 293.66, 392.0], // G
+  [185.0, 220.0, 293.66, 369.99], // D/F#
+  [164.81, 246.94, 293.66, 392.0], // Em7
+  [246.94, 293.66, 369.99, 493.88], // Bm7
+  [130.81, 196.0, 293.66, 329.63], // Cadd9
+  [246.94, 293.66, 392.0, 493.88], // G/B
+  [220.0, 261.63, 329.63, 392.0], // Am7
+  [146.83, 220.0, 293.66, 369.99], // D
+];
+
+// Gentle lyrical wooden flute melody over 64 eighth-note steps
+const TOWN_MELODY: Readonly<Record<number, readonly [number, number]>> = {
+  0: [587.33, 0.72], 2: [659.25, 0.5], 4: [783.99, 1.05], 7: [659.25, 0.42],
+  8: [739.99, 0.78], 10: [587.33, 0.65], 12: [493.88, 1.0],
+  16: [523.25, 0.65], 18: [587.33, 0.5], 20: [659.25, 1.0], 23: [587.33, 0.4],
+  24: [587.33, 0.72], 26: [493.88, 0.6], 28: [440.0, 1.1],
+  32: [523.25, 0.7], 34: [659.25, 0.52], 36: [783.99, 0.9], 38: [659.25, 0.48],
+  40: [587.33, 0.72], 42: [493.88, 0.55], 44: [392.0, 1.0],
+  48: [440.0, 0.68], 50: [523.25, 0.52], 52: [587.33, 0.9], 54: [659.25, 0.52],
+  56: [587.33, 1.25], 60: [493.88, 0.85],
+};
+
+function playNylonPluck(ctx: AudioContext, dest: AudioNode, freq: number, gainPeak: number, dur: number): void {
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const body = ctx.createOscillator();
+  const filter = ctx.createBiquadFilter();
+  const env = ctx.createGain();
+  osc.type = "triangle";
+  osc.frequency.setValueAtTime(freq, now);
+  body.type = "sine";
+  body.frequency.setValueAtTime(freq * 2, now);
+  const bodyMix = ctx.createGain();
+  bodyMix.gain.value = 0.2;
+
+  filter.type = "lowpass";
+  filter.frequency.setValueAtTime(Math.min(3400, freq * 6.5), now);
+  filter.frequency.exponentialRampToValueAtTime(Math.max(320, freq * 1.6), now + Math.min(0.45, dur * 0.45));
+
+  env.gain.setValueAtTime(0.0001, now);
+  env.gain.linearRampToValueAtTime(gainPeak, now + 0.012);
+  env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+  osc.connect(filter);
+  body.connect(bodyMix).connect(filter);
+  filter.connect(env).connect(dest);
+  osc.start(now);
+  body.start(now);
+  osc.stop(now + dur + 0.04);
+  body.stop(now + dur + 0.04);
+}
+
+function playFluteNote(ctx: AudioContext, dest: AudioNode, freq: number, dur: number): void {
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const over = ctx.createOscillator();
+  const overGain = ctx.createGain();
+  const filter = ctx.createBiquadFilter();
+  const env = ctx.createGain();
+
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(freq * 0.992, now);
+  osc.frequency.linearRampToValueAtTime(freq, now + 0.06);
+  over.type = "triangle";
+  over.frequency.setValueAtTime(freq * 2, now);
+  overGain.gain.value = 0.08;
+
+  filter.type = "lowpass";
+  filter.frequency.setValueAtTime(2100, now);
+
+  env.gain.setValueAtTime(0.0001, now);
+  env.gain.linearRampToValueAtTime(0.11, now + 0.085);
+  env.gain.setValueAtTime(0.095, now + Math.max(0.1, dur * 0.68));
+  env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+  osc.connect(filter);
+  over.connect(overGain).connect(filter);
+  filter.connect(env).connect(dest);
+  osc.start(now);
+  over.start(now);
+  osc.stop(now + dur + 0.05);
+  over.stop(now + dur + 0.05);
+}
+
+function stopTownBgm(): void {
+  window.clearInterval(townTimer);
+  townTimer = 0;
+  if (townMaster && sharedCtx) {
+    const m = townMaster;
+    townMaster = null;
+    m.gain.setTargetAtTime(0.0001, sharedCtx.currentTime, 0.12);
+    window.setTimeout(() => { try { m.disconnect(); } catch {} }, 400);
+  }
+}
+
+function startTownNodes(ctx: AudioContext): void {
+  if (townMaster && townMaster.context === ctx) {
+    townMaster.gain.setTargetAtTime(bgmVolume * 0.34, ctx.currentTime, 0.18);
+    return;
+  }
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(0.0001, ctx.currentTime);
+  master.gain.linearRampToValueAtTime(bgmVolume * 0.34, ctx.currentTime + 0.65);
+  master.connect(ctx.destination);
+  townMaster = master;
+
+  const arpOrder = [0, 1, 2, 3, 2, 1, 2, 3];
+  let step = 0;
+  const runStep = () => {
+    if (!bgmEnabled || bgmTheme !== "town" || !sharedCtx || sharedCtx.state !== "running" || !townMaster) return;
+    if (typeof document !== "undefined" && document.hidden) return;
+    const bar = Math.floor(step / 8) % TOWN_CHORDS.length;
+    const beat = step % 8;
+    const chord = TOWN_CHORDS[bar];
+    const guitarFreq = chord[arpOrder[beat]];
+    const isDownbeat = beat === 0 || beat === 4;
+    playNylonPluck(sharedCtx, townMaster, guitarFreq, isDownbeat ? 0.19 : 0.12, isDownbeat ? 1.5 : 0.95);
+    const mel = TOWN_MELODY[step % 64];
+    if (mel) playFluteNote(sharedCtx, townMaster, mel[0], mel[1]);
+    step = (step + 1) % 64;
+  };
+
+  window.clearInterval(townTimer);
+  runStep();
+  townTimer = window.setInterval(runStep, 390);
+}
+
+function startTownBgm(): void {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  if (ctx.state === "suspended") {
+    void ctx.resume().then(() => {
+      if (bgmEnabled && bgmTheme === "town") startTownNodes(ctx);
+    }).catch(() => {});
+  } else {
+    startTownNodes(ctx);
+  }
+}
+
+function startActiveBgm(): void {
+  if (bgmTheme === "town") {
+    startTownBgm();
+    return;
+  }
+  startAmbientTrack();
+}
+
+export function setBgmTheme(theme: BgmTheme): void {
+  bgmTheme = theme;
+  if (!bgmEnabled) return;
+  if (theme === "town") {
+    if (bgmTrack && !bgmTrack.paused) bgmTrack.pause();
+    stopProceduralBgm();
+    startTownBgm();
+  } else {
+    stopTownBgm();
+    startAmbientTrack();
+  }
+}
+
 export function setBgmVolume(vol: number): void {
   bgmVolume = Math.max(0, Math.min(1, vol));
-  if (bgmTrack && bgmEnabled && !bgmTrackFailed) {
+  if (bgmTrack && bgmEnabled && bgmTheme === "space" && !bgmTrackFailed) {
     fadeAmbientTrack(bgmVolume * AMBIENT_GAIN_SCALE, 90);
   }
   if (bgmMaster && sharedCtx && bgmEnabled) {
     bgmMaster.gain.setTargetAtTime(bgmVolume * 0.22, sharedCtx.currentTime, 0.08);
+  }
+  if (townMaster && sharedCtx && bgmEnabled) {
+    townMaster.gain.setTargetAtTime(bgmVolume * 0.34, sharedCtx.currentTime, 0.08);
   }
 }
 
@@ -287,7 +457,7 @@ export function setBgmEnabled(enabled: boolean): void {
       bgmPausedByVisibility = true;
       return;
     }
-    startAmbientTrack();
+    startActiveBgm();
     return;
   }
   if (bgmTrack && !bgmTrack.paused) {
@@ -297,6 +467,7 @@ export function setBgmEnabled(enabled: boolean): void {
     });
   }
   stopProceduralBgm();
+  stopTownBgm();
 }
 
 export function unlockAudio(): void {
@@ -305,12 +476,15 @@ export function unlockAudio(): void {
   if (ctx) void loadCoinDropBuffer(ctx);
   if (ctx && ctx.state === "suspended") {
     void ctx.resume().then(() => {
-      if (bgmEnabled && bgmTrackFailed) startBgmNodes(ctx);
+      if (!bgmEnabled) return;
+      if (bgmTheme === "town") startTownNodes(ctx);
+      else if (bgmTrackFailed) startBgmNodes(ctx);
     }).catch(() => {});
-  } else if (ctx && bgmEnabled && bgmTrackFailed && !bgmMaster) {
-    startBgmNodes(ctx);
+  } else if (ctx && bgmEnabled) {
+    if (bgmTheme === "town" && !townMaster) startTownNodes(ctx);
+    else if (bgmTheme === "space" && bgmTrackFailed && !bgmMaster) startBgmNodes(ctx);
   }
-  if (bgmEnabled && !bgmTrackFailed && bgmTrack?.paused) {
+  if (bgmEnabled && bgmTheme === "space" && !bgmTrackFailed && bgmTrack?.paused) {
     startAmbientTrack();
   }
 }
@@ -729,48 +903,60 @@ function renderCue(context: AudioContext, kind: CueKind, count: number): void {
       return;
     }
 
-    // Turn prompt (ถึงตาคุณเลือกท่า / สลับไพ่): warm 2-note royal chime
+    // Turn prompt (ถึงตาคุณ): nostalgic crystal RPG quest chime (C5 -> E5 -> G5 -> C6)
     if (kind === "turnPrompt") {
-      for (const [freq, offset, dur] of [[783.99, 0, 0.24], [987.77, 0.09, 0.34]] as const) {
-        const t = now + offset;
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((freq, i) => {
+        const t = now + i * 0.055;
+        const dur = i === notes.length - 1 ? 0.36 : 0.19;
         const osc = context.createOscillator();
         const over = context.createOscillator();
         const env = context.createGain();
         const overEnv = context.createGain();
-        osc.type = "triangle";
-        over.type = "sine";
+        osc.type = "sine";
         osc.frequency.setValueAtTime(freq, t);
+        over.type = "triangle";
         over.frequency.setValueAtTime(freq * 2, t);
         env.gain.setValueAtTime(0.0001, t);
-        env.gain.linearRampToValueAtTime(0.11, t + 0.012);
+        env.gain.linearRampToValueAtTime(0.095, t + 0.01);
         env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
         overEnv.gain.setValueAtTime(0.0001, t);
-        overEnv.gain.linearRampToValueAtTime(0.04, t + 0.012);
-        overEnv.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.75);
+        overEnv.gain.linearRampToValueAtTime(0.025, t + 0.008);
+        overEnv.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.65);
         osc.connect(env).connect(out);
         over.connect(overEnv).connect(out);
         osc.start(t);
         over.start(t);
         osc.stop(t + dur + 0.03);
         over.stop(t + dur + 0.03);
-      }
+      });
       return;
     }
 
-    // Alert prompt (ถึงคิวคุณตอบกลับ: ท้าทาย / บล็อก / พิสูจน์ / เสียไพ่): crisp urgent double-chime
+    // Alert prompt: crisp MMORPG double crystal alert bell
     if (kind === "alertPrompt") {
-      for (const [freq, offset, dur] of [[659.25, 0, 0.16], [880.0, 0.1, 0.32]] as const) {
+      for (const [freq, offset, dur] of [[659.25, 0, 0.15], [987.77, 0.085, 0.3]] as const) {
         const t = now + offset;
         const osc = context.createOscillator();
+        const shimmer = context.createOscillator();
         const env = context.createGain();
-        osc.type = "triangle";
+        const shimEnv = context.createGain();
+        osc.type = "sine";
         osc.frequency.setValueAtTime(freq, t);
+        shimmer.type = "sine";
+        shimmer.frequency.setValueAtTime(freq * 2, t);
         env.gain.setValueAtTime(0.0001, t);
-        env.gain.linearRampToValueAtTime(0.125, t + 0.01);
+        env.gain.linearRampToValueAtTime(0.115, t + 0.008);
         env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        shimEnv.gain.setValueAtTime(0.0001, t);
+        shimEnv.gain.linearRampToValueAtTime(0.028, t + 0.005);
+        shimEnv.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.6);
         osc.connect(env).connect(out);
+        shimmer.connect(shimEnv).connect(out);
         osc.start(t);
+        shimmer.start(t);
         osc.stop(t + dur + 0.03);
+        shimmer.stop(t + dur + 0.03);
       }
       return;
     }
@@ -782,84 +968,73 @@ function renderCue(context: AudioContext, kind: CueKind, count: number): void {
       return;
     }
 
-    // Tactile UI button click: crisp tabletop tick (light for regular controls, warmer brass-wood for primary CTAs)
+    // Tactile UI button click: bright classic RPG crystalline menu tap (RO-inspired crisp click & chime)
     if (kind === "tap" || kind === "tapPrimary") {
       const primary = kind === "tapPrimary";
       const clickSrc = context.createBufferSource();
       clickSrc.buffer = getNoiseBuffer(context);
-      const bp = context.createBiquadFilter();
-      bp.type = "bandpass";
-      bp.frequency.setValueAtTime(primary ? 1650 : 2100, now);
-      bp.Q.setValueAtTime(2.0, now);
+      const hp = context.createBiquadFilter();
+      hp.type = "bandpass";
+      hp.frequency.setValueAtTime(primary ? 2600 : 3100, now);
+      hp.Q.setValueAtTime(1.8, now);
       const clickEnv = context.createGain();
-      clickEnv.gain.setValueAtTime(primary ? 0.055 : 0.036, now);
-      clickEnv.gain.exponentialRampToValueAtTime(0.0001, now + (primary ? 0.022 : 0.016));
-      clickSrc.connect(bp).connect(clickEnv).connect(out);
+      clickEnv.gain.setValueAtTime(primary ? 0.045 : 0.034, now);
+      clickEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.015);
+      clickSrc.connect(hp).connect(clickEnv).connect(out);
       clickSrc.start(now);
-      clickSrc.stop(now + 0.028);
+      clickSrc.stop(now + 0.022);
 
-      const body = context.createOscillator();
-      const bodyEnv = context.createGain();
-      body.type = "sine";
-      body.frequency.setValueAtTime(primary ? 440 : 540, now);
-      body.frequency.exponentialRampToValueAtTime(primary ? 175 : 230, now + (primary ? 0.038 : 0.026));
-      bodyEnv.gain.setValueAtTime(0.0001, now);
-      bodyEnv.gain.linearRampToValueAtTime(primary ? 0.065 : 0.042, now + 0.003);
-      bodyEnv.gain.exponentialRampToValueAtTime(0.0001, now + (primary ? 0.042 : 0.028));
-      body.connect(bodyEnv).connect(out);
-      body.start(now);
-      body.stop(now + 0.05);
+      // Crisp woody/crystal menu blip
+      const blip = context.createOscillator();
+      const blipEnv = context.createGain();
+      blip.type = "sine";
+      blip.frequency.setValueAtTime(primary ? 880 : 1244.51, now);
+      blip.frequency.exponentialRampToValueAtTime(primary ? 1318.51 : 987.77, now + (primary ? 0.042 : 0.024));
+      blipEnv.gain.setValueAtTime(0.0001, now);
+      blipEnv.gain.linearRampToValueAtTime(primary ? 0.068 : 0.048, now + 0.002);
+      blipEnv.gain.exponentialRampToValueAtTime(0.0001, now + (primary ? 0.085 : 0.038));
+      blip.connect(blipEnv).connect(out);
+      blip.start(now);
+      blip.stop(now + 0.095);
 
       if (primary) {
-        const tick = context.createOscillator();
-        const tickEnv = context.createGain();
-        tick.type = "triangle";
-        tick.frequency.setValueAtTime(1180, now);
-        tickEnv.gain.setValueAtTime(0.0001, now);
-        tickEnv.gain.linearRampToValueAtTime(0.024, now + 0.002);
-        tickEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.028);
-        tick.connect(tickEnv).connect(out);
-        tick.start(now);
-        tick.stop(now + 0.035);
+        // Second crisp crystalline ping (E6 bell overtone)
+        const ping = context.createOscillator();
+        const pingEnv = context.createGain();
+        ping.type = "sine";
+        ping.frequency.setValueAtTime(1318.51, now + 0.028);
+        pingEnv.gain.setValueAtTime(0.0001, now + 0.028);
+        pingEnv.gain.linearRampToValueAtTime(0.058, now + 0.033);
+        pingEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.145);
+        ping.connect(pingEnv).connect(out);
+        ping.start(now + 0.028);
+        ping.stop(now + 0.155);
       }
       return;
     }
 
-    // Chat cues: soft parchment send flick & warm two-note receive chime
+    // Chat cues: classic MMORPG whisper send flick & crisp double bell ping on receive
     if (kind === "chatSend" || kind === "chatReceive") {
       const playTone = (startAt: number, duration: number, f0: number, f1: number, type: OscillatorType, peak: number) => {
         const osc = context.createOscillator();
         const env = context.createGain();
         osc.type = type;
         osc.frequency.setValueAtTime(f0, startAt);
-        if (f1 !== f0) osc.frequency.exponentialRampToValueAtTime(f1, startAt + duration * 0.72);
+        if (f1 !== f0) osc.frequency.exponentialRampToValueAtTime(f1, startAt + duration * 0.65);
         env.gain.setValueAtTime(0.0001, startAt);
-        env.gain.linearRampToValueAtTime(peak, startAt + 0.007);
+        env.gain.linearRampToValueAtTime(peak, startAt + 0.005);
         env.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
         osc.connect(env).connect(out);
         osc.start(startAt);
         osc.stop(startAt + duration + 0.015);
       };
       if (kind === "chatSend") {
-        const tapSrc = context.createBufferSource();
-        tapSrc.buffer = getNoiseBuffer(context);
-        const bp = context.createBiquadFilter();
-        bp.type = "bandpass";
-        bp.frequency.setValueAtTime(1600, now);
-        bp.Q.setValueAtTime(2.2, now);
-        const tapEnv = context.createGain();
-        tapEnv.gain.setValueAtTime(0.0001, now);
-        tapEnv.gain.linearRampToValueAtTime(0.04, now + 0.003);
-        tapEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.024);
-        tapSrc.connect(bp).connect(tapEnv).connect(out);
-        tapSrc.start(now);
-        tapSrc.stop(now + 0.028);
-        playTone(now, 0.125, 587.33, 880, "sine", 0.045);
-        playTone(now + 0.01, 0.11, 587.33, 880, "triangle", 0.022);
+        playTone(now, 0.095, 783.99, 1046.5, "sine", 0.052);
+        playTone(now + 0.015, 0.08, 1567.98, 1567.98, "sine", 0.016);
       } else {
-        playTone(now, 0.135, 698.46, 698.46, "sine", 0.055);
-        playTone(now + 0.055, 0.145, 587.33, 587.33, "sine", 0.072);
-        playTone(now + 0.055, 0.145, 880, 880, "sine", 0.018);
+        playTone(now, 0.11, 783.99, 783.99, "sine", 0.058);
+        playTone(now + 0.05, 0.15, 1174.66, 1174.66, "sine", 0.072);
+        playTone(now + 0.05, 0.12, 2349.32, 2349.32, "sine", 0.016);
       }
       return;
     }

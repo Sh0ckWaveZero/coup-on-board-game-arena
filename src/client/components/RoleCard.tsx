@@ -1,4 +1,4 @@
-import type { CSSProperties, PointerEvent } from "react";
+import { memo, type CSSProperties, type PointerEvent } from "react";
 import { ROLES, type FactionId, type Lang, type RoleId } from "../../shared/engine";
 
 export function RoleInsignia({ role }: { role: RoleId }) {
@@ -157,11 +157,12 @@ export function holoPointerLeave(event: PointerEvent<HTMLElement>) {
   el.style.removeProperty("--bg-y");
 }
 
-export function RoleCard({
+export const RoleCard = memo(function RoleCard({
   role,
   lang,
   compact = false,
   micro = false,
+  artworkOnly = false,
   revealed = false,
   showAbility = true,
   reduceMotion = false,
@@ -171,6 +172,7 @@ export function RoleCard({
   lang: Lang;
   compact?: boolean;
   micro?: boolean;
+  artworkOnly?: boolean;
   revealed?: boolean;
   showAbility?: boolean;
   reduceMotion?: boolean;
@@ -208,7 +210,7 @@ export function RoleCard({
         <span className="holo-sheen" aria-hidden="true" />
         <span className="holo-glare" aria-hidden="true" />
       </div>
-      {!micro && (
+      {!micro && !artworkOnly && (
         <div className="role-card__copy">
           <p className="role-card__title">{info.name}</p>
           {showAbility && <p className="role-card__ability">{ability}</p>}
@@ -216,4 +218,4 @@ export function RoleCard({
       )}
     </article>
   );
-}
+});

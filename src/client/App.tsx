@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import {
   ArrowRight,
   BookOpen,
@@ -56,15 +56,18 @@ import {
   type Lang,
   type RoleId,
 } from "../shared/engine";
-import { playCue, setBgmEnabled, setBgmVolume, setSfxVolume, type CueKind } from "./audio";
-import { ThreeFxEngine, type ScreenPoint } from "./fx3d";
-import { LiveKitMedia, type MediaSnapshot } from "./live-media";
+import { playCue, setBgmEnabled, setBgmTheme, setBgmVolume, setSfxVolume, type BgmTheme, type CueKind } from "./audio";
+import type { ThreeFxEngine, ScreenPoint } from "./fx3d";
+import type { LiveKitMedia, MediaSnapshot } from "./live-media";
+import { CardInspectModal } from "./components/CardInspectModal";
 import { Coin3D } from "./components/Coin3D";
 import { DealOverlay } from "./components/DealOverlay";
-import { MatchSummary } from "./components/MatchSummary";
 import { MediaStrip, type MediaPlayerInfo } from "./components/MediaStrip";
 import { CardBack, FactionCard, holoPointerLeave, holoPointerMove, RoleCard, RoleInsignia, TreasuryReserveCard } from "./components/RoleCard";
+import { SeatWaitBadge, TurnTimerBadge } from "./components/TurnCountdown";
 import { TurnModal } from "./components/TurnModal";
+
+const LazyMatchSummary = lazy(() => import("./components/MatchSummary").then((m) => ({ default: m.MatchSummary })));
 
 const BOT_NAMES = ["Morrow", "Vela", "Rook", "Sable", "Orrin", "Nyx", "Corvin", "Iris", "Vale"];
 const LOCAL_ID = "you";
@@ -182,6 +185,9 @@ export function App() {
   const [sfxVolume, setSfxVolumeState] = useState(() => storedVolume("court-sfx-volume", 85));
   const [bgmVolume, setBgmVolumeState] = useState(() => storedVolume("court-bgm-volume", 45));
   const [bgmEnabled, setBgmOn] = useState(false);
+  const [bgmTheme, setBgmThemeState] = useState<BgmTheme>(() =>
+    localStorage.getItem("court-bgm-theme") === "space" ? "space" : "town",
+  );
 
   const [screen, setScreen] = useState<ScreenMode>("setup");
   const [setupTab, setSetupTab] = useState<SetupTab>(() => (new URL(location.href).searchParams.has("room") ? "join" : "solo"));
@@ -207,7 +213,6 @@ export function App() {
   const [game, setGame] = useState<GameView | null>(null);
   const [turnDeadline, setTurnDeadline] = useState<number | null>(null);
   const [afkIds, setAfkIds] = useState<string[]>([]);
-  const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [scores, setScores] = useState<Record<string, number>>({});
   const [roundNumber, setRoundNumber] = useState(1);
   const [seatReactions, setSeatReactions] = useState<Record<string, { id: number; emoji: string }>>({});
@@ -244,6 +249,7 @@ export function App() {
   const toastTimerRef = useRef<number>(0);
   const fxRef = useRef<ThreeFxEngine | null>(null);
   const liveMediaRef = useRef<LiveKitMedia | null>(null);
+  const liveMediaPromiseRef = useRef<Promise<LiveKitMedia> | null>(null);
   const prevGameRef = useRef<GameView | null>(null);
   const latestGameRef = useRef<GameView | null>(null);
   const audioMenuRef = useRef<HTMLDetailsElement | null>(null);
@@ -255,9 +261,11 @@ export function App() {
   const lastPromptKeyRef = useRef<string>("");
   const langRef = useRef(lang);
   const mutedRef = useRef(muted);
+  const reduceMotionRef = useRef(reduceMotion);
   const myIdRef = useRef(myId);
   langRef.current = lang;
   mutedRef.current = muted;
+  reduceMotionRef.current = reduceMotion;
   myIdRef.current = myId;
   latestGameRef.current = game;
   chatOpenRef.current = chatOpen;
@@ -270,12 +278,25 @@ export function App() {
     toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
   }, []);
 
-  // Initialize Three.js WebGL FX Overlay
+  // Lazy-load Three.js WebGL FX Overlay once a game screen is entered
   useEffect(() => {
-    const fx = new ThreeFxEngine(document.body, reduceMotion);
-    fxRef.current = fx;
+    if (screen !== "game" || fxRef.current) return;
+    let cancelled = false;
+    void import("./fx3d")
+      .then(({ ThreeFxEngine }) => {
+        if (cancelled || fxRef.current) return;
+        const fx = new ThreeFxEngine(document.body, reduceMotionRef.current);
+        fxRef.current = fx;
+      })
+      .catch(() => {});
     return () => {
-      fx.dispose();
+      cancelled = true;
+    };
+  }, [screen]);
+
+  useEffect(() => {
+    return () => {
+      fxRef.current?.dispose();
       fxRef.current = null;
     };
   }, []);
@@ -305,6 +326,11 @@ export function App() {
     localStorage.setItem("court-bgm-volume", String(bgmVolume));
     setBgmVolume(bgmVolume / 100);
   }, [bgmVolume]);
+
+  useEffect(() => {
+    localStorage.setItem("court-bgm-theme", bgmTheme);
+    setBgmTheme(bgmTheme);
+  }, [bgmTheme]);
 
   // Global tactile click sound for interactive UI controls
   useEffect(() => {
@@ -402,44 +428,51 @@ export function App() {
     return () => cancelAnimationFrame(frame);
   }, [chatMessages.length, chatOpen]);
 
-  // Initialize LiveKit Media Client
-  useEffect(() => {
-    const client = new LiveKitMedia(
-      (snapshot) => setMedia(snapshot),
-      (err) => showToast(localizeError(err, langRef.current)),
-    );
-    liveMediaRef.current = client;
-    return () => {
-      void client.disconnect();
-      liveMediaRef.current = null;
-    };
+  const ensureLiveMedia = useCallback(async () => {
+    if (liveMediaRef.current) return liveMediaRef.current;
+    if (!liveMediaPromiseRef.current) {
+      liveMediaPromiseRef.current = import("./live-media")
+        .then(({ LiveKitMedia }) => {
+          const client = new LiveKitMedia(
+            (snapshot) => setMedia(snapshot),
+            (err) => showToast(localizeError(err, langRef.current)),
+          );
+          liveMediaRef.current = client;
+          return client;
+        })
+        .catch((err) => {
+          liveMediaPromiseRef.current = null;
+          throw err;
+        });
+    }
+    return liveMediaPromiseRef.current;
   }, [showToast]);
 
+  // Preload LiveKit media client only in online rooms with LiveKit enabled
   useEffect(() => {
-    if (!turnDeadline || !roomId || game?.phase === "finished") {
-      setSecondsLeft(null);
-      return;
+    if (roomId && livekitEnabled) {
+      void ensureLiveMedia();
     }
-    let timerId = 0;
-    const tick = () => {
-      const msLeft = Math.max(0, turnDeadline - Date.now());
-      const rem = Math.ceil(msLeft / 1000);
-      setSecondsLeft(rem);
-      if (msLeft <= 0 || document.hidden) return;
-      const nextTickDelay = (msLeft % 1000) || 1000;
-      timerId = window.setTimeout(tick, Math.max(50, nextTickDelay));
-    };
-    const onVisibility = () => {
-      window.clearTimeout(timerId);
-      if (!document.hidden) tick();
-    };
-    tick();
-    document.addEventListener("visibilitychange", onVisibility);
+  }, [roomId, livekitEnabled, ensureLiveMedia]);
+
+  useEffect(() => {
     return () => {
-      window.clearTimeout(timerId);
-      document.removeEventListener("visibilitychange", onVisibility);
+      void liveMediaRef.current?.disconnect();
+      liveMediaRef.current = null;
+      liveMediaPromiseRef.current = null;
     };
-  }, [turnDeadline, roomId, game?.phase]);
+  }, []);
+
+  const chronicleItems = useMemo(() => {
+    if (!game) return [];
+    const names = game.players.map((p) => p.name);
+    return game.log.slice(-12).reverse().map((line, i) => ({
+      key: `${game.log.length - i}-${line}`,
+      isLatest: i === 0,
+      ...classifyLog(line),
+      nodes: renderLogTokens(line, lang, names),
+    }));
+  }, [game, lang]);
 
   // Trigger Audio cues (always, even with reduceMotion) & Three.js 3D FX on every game state diff
   useEffect(() => {
@@ -765,7 +798,13 @@ export function App() {
   const connectRoom = useCallback((mode: "create" | "join" | "resume", args: { name?: string; roomCode?: string; roomId?: string; playerId?: string; soft?: boolean }) => {
     sessionStorage.removeItem("court-solo-state");
     suppressReconnectRef.current = false;
-    setScreen("lobby");
+    if (mode === "resume") {
+      setScreen("lobby");
+    } else {
+      setLobby(null);
+      setGame(null);
+      latestGameRef.current = null;
+    }
     showToast(TEXT[langRef.current].connect, false);
 
     const prevSock = socketRef.current;
@@ -814,7 +853,7 @@ export function App() {
         setToast(null);
       } else if (data.type === "livekit-ticket") {
         const pId = sessionStorage.getItem("court-player-id") || myIdRef.current || "";
-        void liveMediaRef.current?.connect(String(data.url), String(data.token), pId);
+        void ensureLiveMedia().then((client) => client.connect(String(data.url), String(data.token), pId));
       } else if (data.type === "resume-declined") {
         suppressReconnectRef.current = true;
         socket.close();
@@ -992,7 +1031,6 @@ export function App() {
     setGame(null);
     setTurnDeadline(null);
     setAfkIds([]);
-    setSecondsLeft(null);
     setScores({});
     setRoundNumber(1);
     setSeatReactions({});
@@ -1116,26 +1154,24 @@ export function App() {
   }, [chatOpen, inspectRole, showReference, showRules, showTurnModal]);
 
   const handleToggleCamera = useCallback(async () => {
-    const client = liveMediaRef.current;
-    if (!client) return;
+    const client = liveMediaRef.current ?? (await ensureLiveMedia());
     if (!client.getSnapshot().connected && !client.getSnapshot().connecting) {
       client.invalidateTicket();
       sendRoom("request-livekit-ticket");
     }
     const videoOn = await client.toggleVideo();
     sendRoom("media-status", { audioOn: client.getSnapshot().audioOn, videoOn });
-  }, [sendRoom]);
+  }, [sendRoom, ensureLiveMedia]);
 
   const handleToggleMic = useCallback(async () => {
-    const client = liveMediaRef.current;
-    if (!client) return;
+    const client = liveMediaRef.current ?? (await ensureLiveMedia());
     if (!client.getSnapshot().connected && !client.getSnapshot().connecting) {
       client.invalidateTicket();
       sendRoom("request-livekit-ticket");
     }
     const audioOn = await client.toggleAudio();
     sendRoom("media-status", { audioOn, videoOn: client.getSnapshot().videoOn });
-  }, [sendRoom]);
+  }, [sendRoom, ensureLiveMedia]);
 
   const copyInviteLink = () => {
     const value = roomId ? `${location.origin}${appBasePath()}?room=${encodeURIComponent(roomId)}` : location.href;
@@ -1269,6 +1305,24 @@ export function App() {
                 aria-label={lang === "th" ? "ระดับเพลงบรรยากาศ" : "Ambient music volume"}
                 onChange={(event) => setBgmVolumeState(Number(event.target.value))}
               />
+              <div className="audio-settings__themes" role="group" aria-label={lang === "th" ? "แนวเพลงบรรยากาศ" : "Ambient theme"}>
+                <button
+                  type="button"
+                  className="audio-settings__toggle"
+                  aria-pressed={bgmTheme === "town"}
+                  onClick={() => setBgmThemeState("town")}
+                >
+                  {lang === "th" ? "เมือง RO" : "Fantasy Town"}
+                </button>
+                <button
+                  type="button"
+                  className="audio-settings__toggle"
+                  aria-pressed={bgmTheme === "space"}
+                  onClick={() => setBgmThemeState("space")}
+                >
+                  {lang === "th" ? "อวกาศ" : "Space"}
+                </button>
+              </div>
             </div>
           </details>
           <button
@@ -1796,7 +1850,9 @@ export function App() {
                     )}
                   </div>
                 </section>
-                <MatchSummary game={game} viewerId={myId} lang={lang} />
+                <Suspense fallback={null}>
+                  <LazyMatchSummary game={game} viewerId={myId} lang={lang} />
+                </Suspense>
               </>
             )}
 
@@ -1832,9 +1888,7 @@ export function App() {
                       <span>{t("court")} · {game.players.filter((p) => p.alive).length} / {game.players.length}</span>
                       <span className="table-board__turn">
                         <Crown size={14} /> {tableTurnText}
-                        {roomId && secondsLeft !== null && !isWinner && (
-                          <span className={`turn-timer${secondsLeft <= 4 ? " is-urgent" : secondsLeft <= 7 ? " is-warn" : ""}`}>{secondsLeft}s</span>
-                        )}
+                        <TurnTimerBadge deadline={roomId && !isWinner ? turnDeadline : null} />
                       </span>
                       <span data-treasury className="table-board__treasury"><Coin3D size={18} reduceMotion={reduceMotion} />{t("treasury")} <b>∞</b></span>
                       {game.reformation && <TreasuryReserveCard coins={game.treasuryReserve} lang={lang} />}
@@ -1890,11 +1944,10 @@ export function App() {
                                     <span>{lang === "th" ? "ผู้ชนะแห่งราชสำนัก" : "Court Victor"}</span>
                                   </span>
                                 ) : isWaiting ? (
-                                  <span className={`seat-waiting-pill${roomId && secondsLeft !== null && secondsLeft <= 4 ? " is-urgent" : ""}`}>
-                                    <Clock size={12} />
-                                    <span>{waitingPhaseLabel}</span>
-                                    {roomId && secondsLeft !== null && <b>{secondsLeft}s</b>}
-                                  </span>
+                                  <SeatWaitBadge
+                                    deadline={roomId && !isWinner ? turnDeadline : null}
+                                    label={waitingPhaseLabel}
+                                  />
                                 ) : (
                                   <small>{!player.alive ? t("eliminated") : active ? (isYou ? t("yourTurn") : t("activeTurn")) : `${t("seat")} ${String(seatIdx + 1).padStart(2, "0")}`}</small>
                                 )}
@@ -2033,15 +2086,12 @@ export function App() {
                       <span className="chronicle-counter">{String(game.log.length).padStart(2, "0")}</span>
                     </div>
                     <div className="chronicle-list">
-                      {game.log.slice(-12).reverse().map((line, i) => {
-                        const { kind, tag } = classifyLog(line);
-                        return (
-                          <p key={`${game.log.length - i}-${line}`} className={`chronicle-entry chronicle-entry--${kind}${i === 0 ? " is-latest" : ""}`}>
-                            <span className="chronicle-badge" aria-hidden="true">{tag}</span>
-                            <span className="chronicle-text">{renderLogTokens(line, lang, playerNames)}</span>
-                          </p>
-                        );
-                      })}
+                      {chronicleItems.map((entry) => (
+                        <p key={entry.key} className={`chronicle-entry chronicle-entry--${entry.kind}${entry.isLatest ? " is-latest" : ""}`}>
+                          <span className="chronicle-badge" aria-hidden="true">{entry.tag}</span>
+                          <span className="chronicle-text">{entry.nodes}</span>
+                        </p>
+                      ))}
                     </div>
                   </section>
                 </div>
@@ -2103,7 +2153,7 @@ export function App() {
                 }}
                 onMinimize={() => setTurnModalHidden(true)}
                 onInspectRole={(role) => setInspectRole(role)}
-                secondsLeft={roomId ? secondsLeft : null}
+                turnDeadline={roomId && !isWinner ? turnDeadline : null}
                 muted={muted}
               />
             )}
@@ -2213,26 +2263,15 @@ export function App() {
       })()}
 
       {inspectRole && (
-        <div className="turn-modal-backdrop turn-modal-backdrop--top is-entering" onClick={(e) => { if (e.target === e.currentTarget) setInspectRole(null); }}>
-          <div className="card-dialog-modal" role="dialog" aria-modal="true" style={{ "--role-color": ROLES[inspectRole].color } as CSSProperties}>
-            <button type="button" className="card-viewer__close" onClick={() => setInspectRole(null)} aria-label={t("closeCard")}>
-              <X size={20} />
-            </button>
-            <div className="card-viewer__layout">
-              <div className="card-viewer__portrait">
-                <RoleCard role={inspectRole} lang={lang} reduceMotion={reduceMotion} />
-              </div>
-              <section className="card-viewer__details">
-                <p className="eyebrow">{t("inspectCard")}</p>
-                <h2>{ROLES[inspectRole].name}</h2>
-                <p className="card-viewer__ability">{lang === "th" ? ROLES[inspectRole].abilityTh : ROLES[inspectRole].ability}</p>
-                <p className="tilt-status">
-                  {lang === "th" ? "เลื่อนเมาส์หรือแตะที่ไพ่เพื่อเอียงดูประกายฟอยล์" : "Move or touch the card to tilt its foil sheen."}
-                </p>
-              </section>
-            </div>
-          </div>
-        </div>
+        <CardInspectModal
+          role={inspectRole}
+          lang={lang}
+          reformation={Boolean(game?.reformation || lobby?.reformation || soloReformation)}
+          reduceMotion={reduceMotion}
+          inspectLabel={t("inspectCard")}
+          closeLabel={t("closeCard")}
+          onClose={() => setInspectRole(null)}
+        />
       )}
 
       {showReference && (

@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowRight, ChevronsRight, Crown } from "lucide-react";
 import { ROLES, TEXT, type GameView, type Lang } from "../../shared/engine";
 import { playCue } from "../audio";
-import { startThreeDeckShuffle } from "../deck3d";
 import { holoPointerLeave, holoPointerMove, RoleCard } from "./RoleCard";
 
 function drawCitadel(canvas: HTMLCanvasElement, started: number, duration: number, still: boolean) {
@@ -151,6 +150,7 @@ export function DealOverlay({
 
   useEffect(() => {
     if (stage !== "prologue") return;
+    void import("../deck3d").catch(() => {});
     const duration = 4500;
     const started = performance.now();
     playCue("bell", muted);
@@ -170,21 +170,35 @@ export function DealOverlay({
 
   useEffect(() => {
     if (stage !== "shuffle" || !deckStageRef.current) return;
+    const host = deckStageRef.current;
     const players = playersRef.current;
     const myIndex = Math.max(0, players.findIndex((p) => p.id === viewerId));
     playCue("deal", muted);
-    return startThreeDeckShuffle(
-      deckStageRef.current,
-      players.map((p) => ({ id: p.id, name: p.name })),
-      myIndex,
-      (phase) => setDealPhase(phase),
-      (kind) => playCue(kind, muted),
-      () => {
-        playCue("coin", muted);
-        setStage("reveal");
-      },
-      reduceMotion,
-    );
+    let cancelled = false;
+    let cleanup: (() => void) | undefined;
+    void import("../deck3d")
+      .then(({ startThreeDeckShuffle }) => {
+        if (cancelled) return;
+        cleanup = startThreeDeckShuffle(
+          host,
+          players.map((p) => ({ id: p.id, name: p.name })),
+          myIndex,
+          (phase) => setDealPhase(phase),
+          (kind) => playCue(kind, muted),
+          () => {
+            playCue("coin", muted);
+            setStage("reveal");
+          },
+          reduceMotion,
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setStage("reveal");
+      });
+    return () => {
+      cancelled = true;
+      cleanup?.();
+    };
   }, [stage, game.players.length, viewerId, muted, reduceMotion]);
 
   const phaseTitles = lang === "th"
