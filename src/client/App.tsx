@@ -8,31 +8,45 @@ import {
   Eye,
   HelpCircle,
   Layers,
-  Settings,
+  MessageCircle,
+  Music2,
+  Send,
+  Sparkles,
   Volume2,
   VolumeX,
   X,
   Zap,
+  ZapOff,
 } from "lucide-react";
 import {
   ACTIONS,
+  ALL_ROLE_IDS,
+  REFORMATION_ROLE_IDS,
   ROLE_IDS,
   ROLES,
   TEXT,
   answerChallenge,
   botChooseAction,
   botChooseBlock,
+  botChooseEmbezzleResponse,
   botChooseExchange,
+  botChooseExamine,
+  botChooseExamineCard,
+  botChooseStartingFaction,
   botChooseLoss,
   botChooseProof,
   botShouldChallenge,
   chooseInfluence,
+  chooseExamineCard,
+  chooseStartingFaction,
+  completeExamine,
   completeExchange,
   createGame,
   formatLog,
   localizeError,
   respondBlock,
   respondChallenge,
+  respondEmbezzle,
   submitAction,
   viewGameForPlayer,
   type ActionId,
@@ -42,16 +56,17 @@ import {
   type Lang,
   type RoleId,
 } from "../shared/engine";
-import { playCue } from "./audio";
+import { playCue, setBgmEnabled, setBgmVolume, setSfxVolume } from "./audio";
 import { ThreeFxEngine, type ScreenPoint } from "./fx3d";
 import { LiveKitMedia, type MediaSnapshot } from "./live-media";
 import { Coin3D } from "./components/Coin3D";
 import { DealOverlay } from "./components/DealOverlay";
+import { MatchSummary } from "./components/MatchSummary";
 import { MediaStrip, type MediaPlayerInfo } from "./components/MediaStrip";
-import { CardBack, RoleCard, RoleInsignia } from "./components/RoleCard";
+import { CardBack, FactionCard, holoPointerLeave, holoPointerMove, RoleCard, RoleInsignia, TreasuryReserveCard } from "./components/RoleCard";
 import { TurnModal } from "./components/TurnModal";
 
-const BOT_NAMES = ["Morrow", "Vela", "Rook", "Sable", "Orrin"];
+const BOT_NAMES = ["Morrow", "Vela", "Rook", "Sable", "Orrin", "Nyx", "Corvin", "Iris", "Vale"];
 const LOCAL_ID = "you";
 
 type ScreenMode = "setup" | "lobby" | "game";
@@ -62,33 +77,53 @@ interface LobbyData {
   hostId: string;
   livekitEnabled: boolean;
   turnTimeoutSec?: number;
+  reformation?: boolean;
   roundNumber?: number;
   scores?: Record<string, number>;
+  history?: MatchRecord[];
+  chat?: ChatEntry[];
   players: (MediaPlayerInfo & { isHost: boolean; isBot?: boolean; wins?: number })[];
+}
+
+interface ChatEntry {
+  id: string;
+  playerId: string;
+  playerName: string;
+  text: string;
+  ts: number;
+}
+
+interface MatchRecord {
+  round: number;
+  mode: "classic" | "reformation";
+  winnerName: string;
+  turns: number;
+  players: number;
+  ts: number;
 }
 
 const REACTION_EMOJIS = ["🤔", "😂", "😱", "🔥", "👏", "💀"] as const;
 
 function classifyLog(rawLine: string): { kind: string; tag: string } {
   if (/wins the court/i.test(rawLine)) return { kind: "win", tag: "★" };
-  if (/reveals the|must choose an influence|declines proof/i.test(rawLine)) return { kind: "reveal", tag: "✕" };
+  if (/reveals the|must choose an influence|declines proof|shows .* and has no Duke/i.test(rawLine)) return { kind: "reveal", tag: "✕" };
   if (/pays 7 coins to Coup|target is no longer/i.test(rawLine)) return { kind: "attack", tag: "⚡" };
   if (/challenges /i.test(rawLine)) return { kind: "challenge", tag: "!" };
   if (/block/i.test(rawLine)) return { kind: "block", tag: "◈" };
   if (/steals /i.test(rawLine)) return { kind: "steal", tag: "⇄" };
   if (/takes \d+ coin|receives \d+ coin/i.test(rawLine)) return { kind: "coin", tag: "+" };
-  if (/declares |proves the |draws two cards|exchanges one|keeps their/i.test(rawLine)) return { kind: "claim", tag: "✦" };
+  if (/declares |proves the |draws (?:one|two) cards?|exchanges? |keeps their|converts |embezzles |shows one card|forces .*swap|asks .*show|concedes the Embezzle challenge|may concede the Embezzle challenge/i.test(rawLine)) return { kind: "claim", tag: "✦" };
   if (/passes\.|allows the action\./i.test(rawLine)) return { kind: "quiet", tag: "·" };
   return { kind: "info", tag: "•" };
 }
 
 function renderLogTokens(rawLine: string, lang: Lang, playerNames: string[]) {
   const text = formatLog(rawLine, lang);
-  const roleMap = new Map(ROLE_IDS.map((id) => [ROLES[id].name, ROLES[id].color]));
+  const roleMap = new Map(ALL_ROLE_IDS.map((id) => [ROLES[id].name, ROLES[id].color]));
   const sortedNames = [...new Set(playerNames.filter(Boolean))].sort((a, b) => b.length - a.length);
   const parts: React.ReactNode[] = [];
   const escapedNames = sortedNames.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const rolePattern = ROLE_IDS.map((id) => ROLES[id].name).join("|");
+  const rolePattern = ALL_ROLE_IDS.map((id) => ROLES[id].name).join("|");
   const tokenRegex = new RegExp(
     `(\\d+\\s*(?:เหรียญ|coins?)|\\b(?:${rolePattern})\\b${escapedNames.length ? `|${escapedNames.join("|")}` : ""})`,
     "gi",
@@ -131,16 +166,27 @@ function initials(name: string): string {
   return name.split(/\s+/).filter(Boolean).map((p) => p[0]).slice(0, 2).join("").toUpperCase() || "?";
 }
 
+function storedVolume(key: string, fallback: number): number {
+  const stored = localStorage.getItem(key);
+  if (stored === null) return fallback;
+  const value = Number(stored);
+  return Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : fallback;
+}
+
 export function App() {
   const [lang, setLang] = useState<Lang>(() => (localStorage.getItem("court-lang") === "th" ? "th" : "en"));
   const [muted, setMuted] = useState<boolean>(() => localStorage.getItem("court-muted") !== "false");
   const [reduceMotion, setReduceMotion] = useState<boolean>(
-    () => localStorage.getItem("court-motion") === "true" || matchMedia("(prefers-reduced-motion: reduce)").matches,
+    () => localStorage.getItem("court-reduce-motion") === "true",
   );
+  const [sfxVolume, setSfxVolumeState] = useState(() => storedVolume("court-sfx-volume", 85));
+  const [bgmVolume, setBgmVolumeState] = useState(() => storedVolume("court-bgm-volume", 45));
+  const [bgmEnabled, setBgmOn] = useState(false);
 
   const [screen, setScreen] = useState<ScreenMode>("setup");
   const [setupTab, setSetupTab] = useState<SetupTab>(() => (new URL(location.href).searchParams.has("room") ? "join" : "solo"));
   const [playerCount, setPlayerCount] = useState(4);
+  const [soloReformation, setSoloReformation] = useState(false);
   const [firstSeat, setFirstSeat] = useState(-1);
   const [name, setName] = useState("");
   const [roomCodeInput, setRoomCodeInput] = useState(() => (new URL(location.href).searchParams.get("room") || "").toUpperCase());
@@ -151,6 +197,9 @@ export function App() {
   const [livekitEnabled, setLivekitEnabled] = useState(false);
   const [lobby, setLobby] = useState<LobbyData | null>(null);
   const [lobbyFirstId, setLobbyFirstId] = useState<string>("random");
+  const [chatMessages, setChatMessages] = useState<ChatEntry[]>([]);
+  const [chatDraft, setChatDraft] = useState("");
+  const [matchHistory, setMatchHistory] = useState<MatchRecord[]>([]);
 
   const [game, setGame] = useState<GameView | null>(null);
   const [turnDeadline, setTurnDeadline] = useState<number | null>(null);
@@ -165,11 +214,13 @@ export function App() {
   const [dealActive, setDealActive] = useState(false);
   const [unopenedSlots, setUnopenedSlots] = useState<number[]>([]);
   const [replacementDraw, setReplacementDraw] = useState<{ slotIndex: number; role: RoleId; step: "draw" | "flip" | "done" } | null>(null);
+  const [replacementQueue, setReplacementQueue] = useState<{ slotIndex: number; role: RoleId }[]>([]);
 
   const [toast, setToast] = useState<{ text: string; isError: boolean } | null>(null);
   const [inspectRole, setInspectRole] = useState<RoleId | null>(null);
   const [showRules, setShowRules] = useState(false);
   const [showReference, setShowReference] = useState(false);
+  const [assassinationImpactId, setAssassinationImpactId] = useState(0);
 
   const [media, setMedia] = useState<MediaSnapshot>({
     connected: false,
@@ -191,11 +242,14 @@ export function App() {
   const fxRef = useRef<ThreeFxEngine | null>(null);
   const liveMediaRef = useRef<LiveKitMedia | null>(null);
   const prevGameRef = useRef<GameView | null>(null);
+  const latestGameRef = useRef<GameView | null>(null);
+  const audioMenuRef = useRef<HTMLDetailsElement | null>(null);
   const lastPromptKeyRef = useRef<string>("");
   const langRef = useRef(lang);
   const mutedRef = useRef(muted);
   langRef.current = lang;
   mutedRef.current = muted;
+  latestGameRef.current = game;
 
   const t = useCallback((key: string) => TEXT[lang][key] ?? TEXT.en[key] ?? key, [lang]);
 
@@ -218,7 +272,7 @@ export function App() {
   useEffect(() => {
     fxRef.current?.setReducedMotion(reduceMotion);
     document.body.classList.toggle("reduce-motion", reduceMotion);
-    localStorage.setItem("court-motion", String(reduceMotion));
+    localStorage.setItem("court-reduce-motion", String(reduceMotion));
   }, [reduceMotion]);
 
   useEffect(() => {
@@ -230,6 +284,16 @@ export function App() {
     document.body.classList.toggle("sound-muted", muted);
     localStorage.setItem("court-muted", String(muted));
   }, [muted]);
+
+  useEffect(() => {
+    localStorage.setItem("court-sfx-volume", String(sfxVolume));
+    setSfxVolume(muted ? 0 : sfxVolume / 100);
+  }, [sfxVolume, muted]);
+
+  useEffect(() => {
+    localStorage.setItem("court-bgm-volume", String(bgmVolume));
+    setBgmVolume(bgmVolume / 100);
+  }, [bgmVolume]);
 
   // Initialize LiveKit Media Client
   useEffect(() => {
@@ -265,6 +329,7 @@ export function App() {
     if (!prev || !game || dealActive) return;
 
     const prevById = new Map(prev.players.map((p) => [p.id, p]));
+    const reserveDelta = game.treasuryReserve - prev.treasuryReserve;
     const gainers: { id: string; diff: number }[] = [];
     const losers: { id: string; diff: number }[] = [];
     const revealedIds: string[] = [];
@@ -286,17 +351,18 @@ export function App() {
     const nextKey = game.pending ? `${game.pending.actorId}:${game.pending.action.id}:${game.pending.action.targetId ?? ""}` : "";
     const newTargetedAct = game.pending?.action.targetId && nextKey !== prevKey ? game.pending : null;
     const newNonTargetClaim =
-      game.pending && !game.pending.action.targetId && nextKey !== prevKey && (game.pending.action.id === "taxes" || game.pending.action.id === "exchange")
+      game.pending && !game.pending.action.targetId && nextKey !== prevKey && (game.pending.action.id === "taxes" || game.pending.action.id === "exchange" || game.pending.action.id === "embezzle")
         ? game.pending
         : null;
     const enteredExchange = game.phase === "exchange" && prev.phase !== "exchange";
     const assassinateLanded = game.phase === "loseInfluence" && prev.phase !== "loseInfluence" && game.loss?.reason === "assassinate";
-    const newChallenge = game.phase === "prove" && prev.phase !== "prove" && game.currentChallenge ? game.currentChallenge : null;
+    const newChallenge = (game.phase === "prove" || game.phase === "embezzleResponse") && prev.phase !== game.phase && game.currentChallenge ? game.currentChallenge : null;
     const newBlockerId = game.pending?.blockerId && game.pending.blockerId !== prev.pending?.blockerId ? game.pending.blockerId : null;
     const justFinished = game.phase === "finished" && prev.phase !== "finished" && Boolean(game.winnerId);
 
     // 1. Play sounds synchronously (never cancelled by rAF or blocked by reduceMotion)
-    if (revealedIds.length > 0 && !justFinished) playCue("reveal", mutedRef.current);
+    const audibleReveals = revealedIds.filter((id) => !(assassinateLanded && game.loss?.playerId === id));
+    if (audibleReveals.length > 0 && !justFinished) playCue("reveal", mutedRef.current);
     if (isStealTransfer) {
       playCue("steal", mutedRef.current, gainers[0].diff);
     } else {
@@ -309,28 +375,39 @@ export function App() {
       else if (newTargetedAct.action.id === "steal") playCue("stealCast", mutedRef.current);
     }
     if (enteredExchange) playCue("shuffle", mutedRef.current);
-    if (assassinateLanded) playCue("assassinate", mutedRef.current);
+    if (assassinateLanded) {
+      setAssassinationImpactId((id) => id + 1);
+      playCue("assassinateHit", mutedRef.current);
+    }
     if (newChallenge) playCue("challenge", mutedRef.current);
     if (newBlockerId) playCue("block", mutedRef.current);
     if (justFinished) playCue("win", mutedRef.current);
 
     // Detect newly replaced hidden card (e.g. after proving a claim) so the player can flip it open
-    const prevSelf = prev.players.find((p) => p.id === myId);
-    const nextSelf = game.players.find((p) => p.id === myId);
-    if (prevSelf && nextSelf && prev.phase !== "exchange") {
-      const newlyReplaced: number[] = [];
-      for (const card of nextSelf.influence) {
-        const oldCard = prevSelf.influence.find((c) => c.index === card.index);
-        if (oldCard && !card.faceUp && card.role && oldCard.role && card.role !== oldCard.role) {
-          newlyReplaced.push(card.index);
+    if (game.phase === "finished") {
+      setUnopenedSlots([]);
+      setReplacementDraw(null);
+      setReplacementQueue([]);
+    } else {
+      const prevSelf = prev.players.find((p) => p.id === myId);
+      const nextSelf = game.players.find((p) => p.id === myId);
+      if (prevSelf && nextSelf && prev.phase !== "exchange") {
+        const newlyReplaced: number[] = [];
+        for (const card of nextSelf.influence) {
+          const oldCard = prevSelf.influence.find((c) => c.index === card.index);
+          if (oldCard && !card.faceUp && card.role && oldCard.role && card.role !== oldCard.role) {
+            newlyReplaced.push(card.index);
+          }
         }
-      }
-      if (newlyReplaced.length > 0) {
-        setUnopenedSlots((cur) => Array.from(new Set([...cur, ...newlyReplaced])));
-        const firstIdx = newlyReplaced[0];
-        const firstRole = nextSelf.influence.find((c) => c.index === firstIdx)?.role;
-        if (firstRole) {
-          setReplacementDraw({ slotIndex: firstIdx, role: firstRole, step: "draw" });
+        if (newlyReplaced.length > 0) {
+          setUnopenedSlots((cur) => Array.from(new Set([...cur, ...newlyReplaced])));
+          setReplacementQueue((cur) => [
+            ...cur,
+            ...newlyReplaced.flatMap((slotIndex) => {
+              const role = nextSelf.influence.find((card) => card.index === slotIndex)?.role;
+              return role ? [{ slotIndex, role }] : [];
+            }),
+          ]);
         }
       }
     }
@@ -341,6 +418,7 @@ export function App() {
 
     const raf = requestAnimationFrame(() => {
       const treasury = centerOf(document.querySelector("[data-treasury]")) || centerOf(document.querySelector(".table-board"));
+      const reserve = centerOf(document.querySelector("[data-treasury-reserve]"));
       const handCoinPt = centerOf(document.querySelector(".hand-coins"));
       const seatPt = (id: string, sub?: string) => {
         const seat = document.querySelector(`[data-seat-player="${CSS.escape(id)}"]`);
@@ -349,22 +427,35 @@ export function App() {
       const pulseSeat = (id: string, cls: string) => {
         const seat = document.querySelector(`[data-seat-player="${CSS.escape(id)}"]`);
         if (!seat) return;
-        seat.classList.remove("fx-hit", "fx-gain", "fx-shield", "fx-steal-hit", "fx-challenge-hit");
+        seat.classList.remove("fx-hit", "fx-threat", "fx-assassination-hit", "fx-gain", "fx-shield", "fx-steal-hit", "fx-challenge-hit");
         void (seat as HTMLElement).offsetWidth;
         seat.classList.add(cls);
-        setTimeout(() => seat.classList.remove(cls), 640);
+        const duration = cls === "fx-threat" ? 1050 : cls === "fx-assassination-hit" ? 760 : 640;
+        setTimeout(() => seat.classList.remove(cls), duration);
       };
-      const shakeBoard = (heavy = false) => {
+      const shakeBoard = (heavy = false, smoothAssassination = false) => {
         const board = document.querySelector(".table-board");
         if (!board) return;
-        board.classList.remove("fx-board-shake", "fx-board-shake-heavy");
+        board.classList.remove("fx-board-shake", "fx-board-shake-heavy", "fx-board-assassination");
         void (board as HTMLElement).offsetWidth;
-        const cls = heavy ? "fx-board-shake-heavy" : "fx-board-shake";
+        const cls = smoothAssassination ? "fx-board-assassination" : heavy ? "fx-board-shake-heavy" : "fx-board-shake";
         board.classList.add(cls);
-        setTimeout(() => board.classList.remove(cls), 420);
+        setTimeout(() => board.classList.remove(cls), smoothAssassination ? 620 : 420);
       };
 
+      const reservePayer = reserveDelta > 0 ? losers.find((p) => p.diff === reserveDelta) : undefined;
+      const reserveTaker = reserveDelta < 0 ? gainers.find((p) => p.diff === -reserveDelta) : undefined;
+      if (reserve && reservePayer) {
+        const from = seatPt(reservePayer.id, ".seat-coin");
+        if (from) fx.spawnCoins(from, reserve, reserveDelta, "loss");
+      }
+      if (reserve && reserveTaker) {
+        const to = seatPt(reserveTaker.id, ".seat-coin");
+        if (to) fx.spawnCoins(reserve, to, -reserveDelta, "gain");
+      }
+
       for (const revId of revealedIds) {
+        if (assassinateLanded && game.loss?.playerId === revId) continue;
         const pt = seatPt(revId);
         pulseSeat(revId, "fx-hit");
         if (pt) {
@@ -382,12 +473,14 @@ export function App() {
         pulseSeat(losers[0].id, "fx-hit");
       } else {
         for (const g of gainers) {
+          if (reserveTaker?.id === g.id) continue;
           const to = seatPt(g.id, ".seat-coin");
           if (treasury && to) fx.spawnCoins(treasury, to, g.diff, "gain");
           if (g.id === myId && treasury && handCoinPt) fx.spawnCoins(treasury, handCoinPt, g.diff, "gain");
           pulseSeat(g.id, "fx-gain");
         }
         for (const l of losers) {
+          if (reservePayer?.id === l.id) continue;
           const from = seatPt(l.id, ".seat-coin");
           if (from && treasury) fx.spawnCoins(from, treasury, l.diff, "loss");
         }
@@ -407,21 +500,22 @@ export function App() {
           }, 320);
         } else if (actId === "assassinate") {
           if (from && to) fx.spawnAssassinate(from, to);
-          setTimeout(() => {
-            pulseSeat(targetId, "fx-hit");
-            shakeBoard(true);
-          }, 200);
+          setTimeout(() => pulseSeat(targetId, "fx-threat"), 440);
         } else if (actId === "steal") {
           if (from && to) fx.spawnSteal(from, to);
           setTimeout(() => pulseSeat(targetId, "fx-steal-hit"), 180);
           setTimeout(() => pulseSeat(actorId, "fx-gain"), 540);
+        } else if (actId === "examine") {
+          if (to) fx.spawnRoleAura(to, 0xe69c4c);
+          pulseSeat(targetId, "fx-challenge-hit");
         }
       }
 
       if (newNonTargetClaim) {
         const pt = seatPt(newNonTargetClaim.actorId);
         if (pt) {
-          fx.spawnRoleAura(pt, newNonTargetClaim.action.id === "taxes" ? 0xa967d7 : 0x76b874);
+          const aura = newNonTargetClaim.action.id === "taxes" ? 0xa967d7 : newNonTargetClaim.action.id === "embezzle" ? 0xe69c4c : 0x76b874;
+          fx.spawnRoleAura(pt, aura);
         }
       }
 
@@ -433,8 +527,8 @@ export function App() {
       if (assassinateLanded && game.loss) {
         const to = seatPt(game.loss.playerId);
         if (to) fx.spawnAssassinateSlash(to);
-        pulseSeat(game.loss.playerId, "fx-hit");
-        shakeBoard(true);
+        pulseSeat(game.loss.playerId, "fx-assassination-hit");
+        shakeBoard(false, true);
       }
 
       if (newChallenge) {
@@ -460,6 +554,13 @@ export function App() {
 
     return () => cancelAnimationFrame(raf);
   }, [game, myId, reduceMotion, dealActive]);
+
+  useEffect(() => {
+    if (dealActive || game?.phase === "finished" || replacementDraw || replacementQueue.length === 0) return;
+    const [next, ...remaining] = replacementQueue;
+    setReplacementQueue(remaining);
+    setReplacementDraw({ ...next, step: "draw" });
+  }, [dealActive, game?.phase, replacementDraw, replacementQueue]);
 
   const saveSoloState = useCallback((eng: GameState, playerName: string, pCount: number, fSeat: number) => {
     try {
@@ -502,7 +603,8 @@ export function App() {
     } else if (eng.currentResponderId) {
       const responder = eng.players.find((p) => p.id === eng.currentResponderId);
       if (responder?.isBot) {
-        if (eng.phase === "challenge") task = (g) => respondChallenge(g, responder.id, botShouldChallenge(g, responder.id) ? "challenge" : "pass");
+        if (eng.phase === "chooseFaction") task = (g) => chooseStartingFaction(g, responder.id, botChooseStartingFaction(g, responder.id));
+        else if (eng.phase === "challenge") task = (g) => respondChallenge(g, responder.id, botShouldChallenge(g, responder.id) ? "challenge" : "pass");
         else if (eng.phase === "block") {
           const dec = botChooseBlock(eng, responder.id);
           task = (g) => respondBlock(g, responder.id, dec.choice, dec.role ?? null);
@@ -511,6 +613,9 @@ export function App() {
           task = (g) => answerChallenge(g, responder.id, dec.decision, dec.slotIndex ?? null);
         } else if (eng.phase === "loseInfluence") task = (g) => chooseInfluence(g, responder.id, botChooseLoss(g, responder.id));
         else if (eng.phase === "exchange") task = (g) => completeExchange(g, responder.id, botChooseExchange(g, responder.id));
+        else if (eng.phase === "examineSelect") task = (g) => chooseExamineCard(g, responder.id, botChooseExamineCard(g, responder.id));
+        else if (eng.phase === "examine") task = (g) => completeExamine(g, responder.id, botChooseExamine(g, responder.id));
+        else if (eng.phase === "embezzleResponse") task = (g) => respondEmbezzle(g, responder.id, botChooseEmbezzleResponse(g, responder.id));
       }
     }
     if (task) {
@@ -608,6 +713,8 @@ export function App() {
         setLivekitEnabled(Boolean(lobbyMsg.livekitEnabled));
         if (lobbyMsg.scores) setScores(lobbyMsg.scores);
         if (typeof lobbyMsg.roundNumber === "number") setRoundNumber(lobbyMsg.roundNumber);
+        if (Array.isArray(lobbyMsg.chat)) setChatMessages(lobbyMsg.chat);
+        if (Array.isArray(lobbyMsg.history)) setMatchHistory(lobbyMsg.history);
         setLobbyFirstId((prev) => (prev === "random" || (prev && lobbyMsg.players.some((p) => p.id === prev)) ? prev : "random"));
         setScreen("lobby");
       } else if (data.type === "kicked") {
@@ -618,6 +725,7 @@ export function App() {
         setRoomId(null);
         setLobby(null);
         setGame(null);
+        latestGameRef.current = null;
         setScreen("setup");
         showToast(langRef.current === "th" ? "หัวหน้าห้องนำคุณออกจากห้องแล้ว" : "You were removed from the room by the host.");
       } else if (data.type === "reaction") {
@@ -630,21 +738,31 @@ export function App() {
             setSeatReactions((prev) => (prev[pId]?.id === rid ? Object.fromEntries(Object.entries(prev).filter(([k]) => k !== pId)) : prev));
           }, 2200);
         }
+      } else if (data.type === "chat") {
+        const entry = data.entry as ChatEntry | undefined;
+        if (entry && typeof entry.text === "string") {
+          setChatMessages((prev) => [...prev.filter((item) => item.id !== entry.id), entry].slice(-40));
+        }
       } else if (data.type === "state") {
         const nextState = data.state as GameView;
+        const prevState = latestGameRef.current;
+        latestGameRef.current = nextState;
         setTurnDeadline(typeof data.turnDeadline === "number" ? data.turnDeadline : null);
         setAfkIds(Array.isArray(data.afkIds) ? data.afkIds.map(String) : []);
         if (data.scores && typeof data.scores === "object") setScores(data.scores as Record<string, number>);
         if (typeof data.roundNumber === "number") setRoundNumber(data.roundNumber);
+        if (Array.isArray(data.history)) setMatchHistory(data.history as MatchRecord[]);
+        if (Array.isArray(data.chat)) setChatMessages(data.chat as ChatEntry[]);
         if (typeof data.hostId === "string") setIsHost(data.hostId === (sessionStorage.getItem("court-player-id") || ""));
-        setGame((prev) => {
-          if ((!prev || prev.phase === "finished") && nextState.turnNumber === 1 && nextState.phase !== "finished") {
-            setUnopenedSlots([]);
-            setReplacementDraw(null);
-            setDealActive(true);
-          }
-          return nextState;
-        });
+        if ((!prevState || prevState.phase === "finished") && nextState.turnNumber === 1 && nextState.phase !== "finished") {
+          setUnopenedSlots([]);
+          setReplacementDraw(null);
+          setReplacementQueue([]);
+          setSelectedAction("income");
+          setSelectedTarget("");
+          setDealActive(true);
+        }
+        setGame(nextState);
         setScreen("game");
       } else if (data.type === "error") {
         const msg = String(data.message || "");
@@ -706,6 +824,7 @@ export function App() {
           setName(parsed.name || "");
           setPlayerCount(Number(parsed.playerCount || parsed.engine.players.length));
           setFirstSeat(typeof parsed.firstSeat === "number" ? parsed.firstSeat : -1);
+          setSoloReformation(Boolean(parsed.engine.reformation));
           setMyId(LOCAL_ID);
           setRoomId(null);
           setGame(viewGameForPlayer(parsed.engine, LOCAL_ID));
@@ -731,6 +850,7 @@ export function App() {
     history.replaceState(null, "", location.pathname);
     engineRef.current = null;
     prevGameRef.current = null;
+    latestGameRef.current = null;
     setRoomId(null);
     setMyId(LOCAL_ID);
     setLobby(null);
@@ -741,8 +861,12 @@ export function App() {
     setScores({});
     setRoundNumber(1);
     setSeatReactions({});
+    setChatMessages([]);
+    setChatDraft("");
+    setMatchHistory([]);
     setUnopenedSlots([]);
     setReplacementDraw(null);
+    setReplacementQueue([]);
     setDealActive(false);
     setSelectedAction("income");
     setSelectedTarget("");
@@ -759,7 +883,7 @@ export function App() {
       BOT_NAMES.slice(0, playerCount - 1).forEach((botName, i) => defs.push({ id: `bot-${i + 1}`, name: botName, isBot: true }));
       const starterIdx = firstSeat < 0 ? Math.floor(Math.random() * defs.length) : Math.min(firstSeat, defs.length - 1);
       const starter = defs[starterIdx] ?? defs[0];
-      const eng = createGame(defs, starter.id);
+      const eng = createGame(defs, starter.id, Math.random, { reformation: soloReformation });
       engineRef.current = eng;
       prevGameRef.current = null;
       setRoomId(null);
@@ -797,8 +921,9 @@ export function App() {
     if (promptKey && promptKey !== lastPromptKeyRef.current) {
       lastPromptKeyRef.current = promptKey;
       setTurnModalHidden(false);
-      const isUrgentPrompt = game && (game.phase === "block" || game.phase === "challenge" || game.phase === "prove" || game.phase === "loseInfluence");
-      playCue(isUrgentPrompt ? "alertPrompt" : "turnPrompt", mutedRef.current);
+      const isUrgentPrompt = game && (game.phase === "block" || game.phase === "challenge" || game.phase === "prove" || game.phase === "loseInfluence" || game.phase === "examineSelect" || game.phase === "examine" || game.phase === "embezzleResponse");
+      const isAssassinationLoss = game?.phase === "loseInfluence" && game.loss?.reason === "assassinate";
+      if (!isAssassinationLoss) playCue(isUrgentPrompt ? "alertPrompt" : "turnPrompt", mutedRef.current);
     } else if (!promptKey) {
       lastPromptKeyRef.current = "";
       setTurnModalHidden(false);
@@ -806,6 +931,50 @@ export function App() {
   }, [promptKey, dealActive, game]);
 
   const showTurnModal = needsMyInput && !turnModalHidden && !dealActive;
+
+  const confirmLeaveAndRestart = useCallback(() => {
+    const activeMatch = screen === "game" && game?.phase !== "finished";
+    const inLobby = screen === "lobby";
+    if (activeMatch || inLobby) {
+      const msg = lang === "th"
+        ? (roomId ? "ออกจากห้องและกลับหน้าหลักใช่ไหม?" : "จบเกมปัจจุบันและกลับหน้าหลักใช่ไหม?")
+        : (roomId ? "Leave this room and return to the setup screen?" : "Leave the current match and return to setup?");
+      if (!window.confirm(msg)) return;
+    }
+    restartGame();
+  }, [screen, game?.phase, lang, roomId, restartGame]);
+
+  // Close open modals with Escape and close audio dropdown on outside click / Escape
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (audioMenuRef.current?.open) {
+        audioMenuRef.current.open = false;
+        return;
+      }
+      if (inspectRole) {
+        setInspectRole(null);
+      } else if (showReference) {
+        setShowReference(false);
+      } else if (showRules) {
+        setShowRules(false);
+      } else if (showTurnModal) {
+        setTurnModalHidden(true);
+      }
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      const details = audioMenuRef.current;
+      if (details?.open && event.target instanceof Node && !details.contains(event.target)) {
+        details.open = false;
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [inspectRole, showReference, showRules, showTurnModal]);
 
   const handleToggleCamera = useCallback(async () => {
     const client = liveMediaRef.current;
@@ -832,26 +1001,152 @@ export function App() {
     navigator.clipboard?.writeText(value).then(() => showToast(t("copied"), false)).catch(() => showToast(value, false));
   };
 
+  const handleChatSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const text = chatDraft.trim().slice(0, 140);
+    if (!text || !roomId) return;
+    sendRoom("chat", { text });
+    setChatDraft("");
+  };
+
+  const renderRoomUtilities = () => (
+    <section className="room-utilities" aria-label={lang === "th" ? "แชตและประวัติห้อง" : "Room chat and match history"}>
+      <section className="room-card room-chat">
+        <div className="room-card__heading">
+          <div><MessageCircle size={16} /><h2>{lang === "th" ? "แชตในห้อง" : "Room chat"}</h2></div>
+          <span>{chatMessages.length}/40</span>
+        </div>
+        <div className="room-chat__messages" aria-live="polite" aria-relevant="additions text">
+          {chatMessages.length === 0 ? (
+            <p className="room-chat__empty">{lang === "th" ? "เริ่มส่งข้อความสั้นๆ ถึงผู้เล่นในห้อง" : "Send a short message to everyone in the room."}</p>
+          ) : chatMessages.slice(-20).map((entry) => (
+            <p key={entry.id} className={`room-chat__entry${entry.playerId === myId ? " is-mine" : ""}`}>
+              <strong>{entry.playerName}</strong><span>{entry.text}</span>
+            </p>
+          ))}
+        </div>
+        <form className="room-chat__form" onSubmit={handleChatSubmit}>
+          <label className="sr-only" htmlFor="room-chat-input">{lang === "th" ? "ข้อความแชต" : "Chat message"}</label>
+          <input
+            id="room-chat-input"
+            value={chatDraft}
+            maxLength={140}
+            onChange={(event) => setChatDraft(event.target.value)}
+            placeholder={lang === "th" ? "พิมพ์ข้อความไม่เกิน 140 ตัวอักษร" : "Message (up to 140 characters)"}
+          />
+          <button type="submit" className="button button--primary" disabled={!chatDraft.trim()} aria-label={lang === "th" ? "ส่งข้อความ" : "Send message"}>
+            <Send size={15} />
+          </button>
+        </form>
+      </section>
+
+      <section className="room-card room-history">
+        <div className="room-card__heading">
+          <div><Clock size={16} /><h2>{lang === "th" ? "ประวัติแมตช์" : "Match history"}</h2></div>
+          <span>{matchHistory.length}</span>
+        </div>
+        {matchHistory.length === 0 ? (
+          <p className="room-history__empty">{lang === "th" ? "ผลการแข่งขันจะปรากฏที่นี่หลังจบรอบ" : "Completed rounds will appear here."}</p>
+        ) : (
+          <ol className="room-history__list">
+            {matchHistory.slice(0, 8).map((match) => (
+              <li key={`${match.round}-${match.ts}`}>
+                <span className="room-history__round">{lang === "th" ? `รอบ ${match.round}` : `Round ${match.round}`}</span>
+                <strong>{match.winnerName}</strong>
+                <small>
+                  {match.mode === "reformation" ? "Reformation" : "Classic"} · {match.players} {lang === "th" ? "คน" : "players"} · {match.turns} {lang === "th" ? "ตา" : "turns"} · {new Date(match.ts).toLocaleDateString(lang === "th" ? "th-TH" : "en-US")}
+                </small>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+    </section>
+  );
+
+  const showReformationRules = Boolean(game?.reformation || lobby?.reformation || soloReformation);
+
   const renderHeader = () => {
     const online = Boolean(roomId) || setupTab === "create" || setupTab === "join" || screen === "lobby";
     return (
       <header className="topbar">
-        <a className="brand" href="#" onClick={(e) => { e.preventDefault(); restartGame(); }}>
+        <a className="brand" href="#" onClick={(e) => { e.preventDefault(); confirmLeaveAndRestart(); }}>
           <span className="brand__sigil"><Crown size={20} /></span>
           <span className="brand__word">COUP<span>COURT OF ASHES</span></span>
         </a>
         <div className="topbar__right">
           <span className="table-chip"><i className="live-dot" />{online ? t("online") : t("local")}</span>
-          <button type="button" className="icon-button" onClick={() => setLang((l) => (l === "en" ? "th" : "en"))} aria-label="Toggle language">
+          <button type="button" className="icon-button" onClick={() => setLang((l) => (l === "en" ? "th" : "en"))} aria-label="Toggle language" title={lang === "en" ? "เปลี่ยนเป็นภาษาไทย" : "Switch to English"}>
             {lang === "en" ? "TH" : "EN"}
           </button>
-          <button type="button" className="icon-button" aria-pressed={!muted} onClick={() => { setMuted((m) => !m); if (muted) playCue("tap", false); }} aria-label={t("sound")}>
-            {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+          <details ref={audioMenuRef} className="audio-settings">
+            <summary className="icon-button" aria-label={lang === "th" ? "ตั้งค่าเสียง" : "Audio settings"} title={lang === "th" ? "ตั้งค่าเสียง" : "Audio settings"}>
+              {muted && !bgmEnabled ? <VolumeX size={18} /> : <Volume2 size={18} />}
+            </summary>
+            <div className="audio-settings__panel">
+              <div className="audio-settings__row">
+                <div className="audio-settings__label"><Volume2 size={15} /><span>{lang === "th" ? "เสียงเอฟเฟกต์" : "Sound effects"}</span></div>
+                <button type="button" className="audio-settings__toggle" aria-pressed={!muted} onClick={() => setMuted((value) => !value)}>
+                  {muted ? (lang === "th" ? "ปิด" : "Off") : (lang === "th" ? "เปิด" : "On")}
+                </button>
+              </div>
+              <input
+                type="range"
+                min="0"
+                max="100"
+                value={sfxVolume}
+                aria-label={lang === "th" ? "ระดับเสียงเอฟเฟกต์" : "Sound effects volume"}
+                onChange={(event) => setSfxVolumeState(Number(event.target.value))}
+              />
+              <div className="audio-settings__row">
+                <div className="audio-settings__label"><Music2 size={15} /><span>{lang === "th" ? "เพลงบรรยากาศ" : "Ambient music"}</span></div>
+                <button
+                  type="button"
+                  className="audio-settings__toggle"
+                  aria-pressed={bgmEnabled}
+                  onClick={() => {
+                    const enabled = !bgmEnabled;
+                    setBgmOn(enabled);
+                    setBgmEnabled(enabled);
+                  }}
+                >
+                  {bgmEnabled ? (lang === "th" ? "เปิด" : "On") : (lang === "th" ? "ปิด" : "Off")}
+                </button>
+              </div>
+              <input
+                type="range"
+                min="0"
+                max="100"
+                value={bgmVolume}
+                aria-label={lang === "th" ? "ระดับเพลงบรรยากาศ" : "Ambient music volume"}
+                onChange={(event) => setBgmVolumeState(Number(event.target.value))}
+              />
+            </div>
+          </details>
+          <button
+            type="button"
+            className="icon-button"
+            aria-pressed={!reduceMotion}
+            onClick={() => {
+              setReduceMotion((r) => {
+                const next = !r;
+                showToast(
+                  next
+                    ? (lang === "th" ? "ปิดเอฟเฟกต์และบทนำ (โหมดลดแอนิเมชัน)" : "FX & intro off (reduced motion)")
+                    : (lang === "th" ? "เปิดเอฟเฟกต์และบทนำแล้ว" : "FX & intro enabled"),
+                  false,
+                );
+                return next;
+              });
+            }}
+            aria-label={t("motion")}
+            title={reduceMotion
+              ? (lang === "th" ? "เอฟเฟกต์/บทนำ: ปิดอยู่ (คลิกเพื่อเปิด)" : "FX & intro: Off (click to enable)")
+              : (lang === "th" ? "เอฟเฟกต์/บทนำ: เปิดอยู่ (คลิกเพื่อลดแอนิเมชัน)" : "FX & intro: On (click to reduce motion)")}
+          >
+            {reduceMotion ? <ZapOff size={18} /> : <Sparkles size={18} />}
           </button>
-          <button type="button" className="icon-button" aria-pressed={reduceMotion} onClick={() => setReduceMotion((r) => !r)} aria-label={t("motion")}>
-            <Settings size={18} />
-          </button>
-          <button type="button" className="icon-button" onClick={() => setShowRules(true)} aria-label={t("rules")}>
+          <button type="button" className="icon-button" onClick={() => setShowRules(true)} aria-label={t("rules")} title={t("rules")}>
             <HelpCircle size={18} />
           </button>
         </div>
@@ -861,6 +1156,14 @@ export function App() {
 
   return (
     <>
+      {assassinationImpactId > 0 && !reduceMotion && (
+        <div
+          key={assassinationImpactId}
+          className="assassination-impact"
+          aria-hidden="true"
+          onAnimationEnd={() => setAssassinationImpactId((id) => (id === assassinationImpactId ? 0 : id))}
+        />
+      )}
       {renderHeader()}
 
       {screen === "setup" && (
@@ -881,7 +1184,7 @@ export function App() {
             <div className="panel-kicker">
               <span>01 / {lang === "th" ? "จัดโต๊ะ" : "GATHER THE COURT"}</span>
               <span className="panel-line" />
-              <span className="panel-index">15 · 05</span>
+              <span className="panel-index">{playerCount <= 6 ? 15 : playerCount <= 8 ? 20 : 25} · 05</span>
             </div>
             <div className="mode-switch" role="tablist" aria-label={t("gameMode")}>
               {(["solo", "create", "join"] as SetupTab[]).map((tab) => (
@@ -911,12 +1214,12 @@ export function App() {
                 />
 
                 <div className="mode-fields">
-                  <div className="mode-fields__set" aria-hidden={setupTab !== "solo"}>
+                  <div className="mode-fields__set" aria-hidden={setupTab !== "solo"} inert={setupTab !== "solo"}>
                     <div className="solo-pickers">
                       <div className="field-group">
                         <span className="field-label">{t("players")}</span>
                         <div className="choice-pills" role="group">
-                          {[2, 3, 4, 5, 6].map((n) => (
+                          {Array.from({ length: 9 }, (_, i) => i + 2).map((n) => (
                             <button
                               key={n}
                               type="button"
@@ -951,13 +1254,36 @@ export function App() {
                         </div>
                       </div>
                     </div>
+                    <div className="field-group expansion-picker">
+                      <span className="field-label">{lang === "th" ? "โหมดภาคเสริม" : "Expansion mode"}</span>
+                      <div className="choice-pills" role="group" aria-label={lang === "th" ? "เลือกโหมดเกม" : "Choose game mode"}>
+                        <button type="button" className={`choice-pill${!soloReformation ? " is-selected" : ""}`} aria-pressed={!soloReformation} onClick={() => setSoloReformation(false)}>
+                          Classic
+                        </button>
+                        <button type="button" className={`choice-pill${soloReformation ? " is-selected" : ""}`} aria-pressed={soloReformation} onClick={() => setSoloReformation(true)}>
+                          Reformation
+                        </button>
+                      </div>
+                      {playerCount > 6 && (
+                        <p className="field-hint">
+                          {playerCount <= 8
+                            ? (lang === "th" ? "ผู้เล่น 7–8 คน ใช้ไพ่บทบาทละ 4 ใบ (รวม 20 ใบ)" : "7–8 players use 4 copies of each role (20 cards).")
+                            : (lang === "th" ? "ผู้เล่น 9–10 คน ใช้ไพ่บทบาทละ 5 ใบ (รวม 25 ใบ)" : "9–10 players use 5 copies of each role (25 cards).")}
+                        </p>
+                      )}
+                      <p className="field-hint">
+                        {soloReformation
+                          ? (lang === "th" ? "แบ่งฝ่าย Loyalist / Reformist · เพิ่ม Inquisitor และคลังกลาง" : "Choose factions · add the Inquisitor and Treasury Reserve")
+                          : (lang === "th" ? "กติกา Coup พื้นฐาน" : "Play with the base Coup rules")}
+                      </p>
+                    </div>
                   </div>
 
-                  <div className="mode-fields__set mode-fields__set--note" aria-hidden={setupTab !== "create"}>
+                  <div className="mode-fields__set mode-fields__set--note" aria-hidden={setupTab !== "create"} inert={setupTab !== "create"}>
                     <p><Eye size={18} /><span>{t("hostNote")}</span></p>
                   </div>
 
-                  <div className="mode-fields__set" aria-hidden={setupTab !== "join"}>
+                  <div className="mode-fields__set" aria-hidden={setupTab !== "join"} inert={setupTab !== "join"}>
                     <div className="field-group">
                       <label className="field-label" htmlFor="roomCode">{t("roomCode")}</label>
                       <input
@@ -992,10 +1318,10 @@ export function App() {
                 <p className="eyebrow">{lang === "th" ? "ผู้มีอิทธิพลทั้งห้า" : "FIVE FACES OF POWER"}</p>
                 <h2>{lang === "th" ? "ไม่มีไพ่ใบไหนไร้ความหมาย" : "Every face hides a move."}</h2>
               </div>
-              <span className="gallery-count">05 / 15</span>
+              <span className="gallery-count">05 / {playerCount <= 6 ? 15 : playerCount <= 8 ? 20 : 25}</span>
             </div>
             <div className="role-gallery">
-              {ROLE_IDS.map((role) => (
+              {(soloReformation ? REFORMATION_ROLE_IDS : ROLE_IDS).map((role) => (
                 <RoleCard key={role} role={role} lang={lang} compact reduceMotion={reduceMotion} onInspect={setInspectRole} />
               ))}
             </div>
@@ -1042,7 +1368,7 @@ export function App() {
             />
 
             <div className="lobby-grid">
-              {Array.from({ length: 6 }, (_, i) => {
+              {Array.from({ length: 10 }, (_, i) => {
                 const p = lobby.players[i];
                 const canManage = isHost && Boolean(p) && !p!.isHost;
                 return (
@@ -1078,14 +1404,14 @@ export function App() {
               })}
             </div>
 
-            {isHost && lobby.players.length < 6 && (
+            {isHost && lobby.players.length < 10 && (
               <div className="lobby-bot-bar">
                 <button
                   type="button"
                   className="button button--quiet"
                   onClick={() => { playCue("tap", muted); sendRoom("add-bot"); }}
                 >
-                  + {lang === "th" ? "เพิ่มบอทเข้าห้อง" : "Add bot"} ({lobby.players.length}/6)
+                  + {lang === "th" ? "เพิ่มบอทเข้าห้อง" : "Add bot"} ({lobby.players.length}/10)
                 </button>
               </div>
             )}
@@ -1116,6 +1442,31 @@ export function App() {
                 </div>
               </div>
               <div className="field-group">
+                <span className="field-label">{lang === "th" ? "โหมดภาคเสริม" : "Expansion mode"}</span>
+                <div className="choice-pills" role="group" aria-label={lang === "th" ? "เลือกโหมดเกม" : "Choose game mode"}>
+                  {[false, true].map((enabled) => (
+                    <button
+                      key={String(enabled)}
+                      type="button"
+                      className={`choice-pill${Boolean(lobby.reformation) === enabled ? " is-selected" : ""}`}
+                      aria-pressed={Boolean(lobby.reformation) === enabled}
+                      disabled={!isHost}
+                      onClick={() => {
+                        playCue("tap", muted);
+                        sendRoom("room-settings", { reformation: enabled });
+                      }}
+                    >
+                      {enabled ? "Reformation" : "Classic"}
+                    </button>
+                  ))}
+                </div>
+                <p className="field-hint">
+                  {lobby.reformation
+                    ? (lang === "th" ? "เปิดใช้การแบ่งฝ่าย Inquisitor และคลังกลาง" : "Factions, the Inquisitor, and the Treasury Reserve are enabled")
+                    : (lang === "th" ? "ใช้กติกา Coup พื้นฐาน" : "Use the base Coup rules")}
+                </p>
+              </div>
+              <div className="field-group">
                 <span className="field-label">{lang === "th" ? "เวลาต่อตา (AFK)" : "Turn timer (AFK)"}</span>
                 <div className="choice-pills" role="group">
                   {[15, 25, 45, 60, 0].map((sec) => {
@@ -1144,7 +1495,7 @@ export function App() {
                   type="button"
                   className="button button--primary"
                   disabled={lobby.players.length < 2}
-                  onClick={() => sendRoom("start", { firstPlayerId: lobbyFirstId, turnTimeoutSec: lobby.turnTimeoutSec ?? 45 })}
+                  onClick={() => sendRoom("start", { firstPlayerId: lobbyFirstId, turnTimeoutSec: lobby.turnTimeoutSec ?? 45, reformation: Boolean(lobby.reformation) })}
                 >
                   {t("hostStart")} <ArrowRight size={16} />
                 </button>
@@ -1153,6 +1504,7 @@ export function App() {
               )}
             </div>
             {lobby.players.length < 2 && <p className="field-hint">{t("needPlayers")}</p>}
+            {roomId && renderRoomUtilities()}
             {toast && <p className={toast.isError ? "inline-error" : "inline-notice"}>{toast.text}</p>}
           </section>
 
@@ -1175,7 +1527,9 @@ export function App() {
           : null;
         const waitingPlayer = waitingPlayerId ? game.players.find((p) => p.id === waitingPlayerId) : null;
         const waitingPhaseLabel =
-          game.phase === "action"
+          game.phase === "chooseFaction"
+            ? (lang === "th" ? "กำลังเลือกฝ่าย" : "Choosing allegiance")
+            : game.phase === "action"
             ? (lang === "th" ? "รอเลือกท่า" : "Choosing action")
             : game.phase === "challenge"
               ? (lang === "th" ? "รอตัดสินใจ" : "Responding")
@@ -1185,7 +1539,13 @@ export function App() {
                   ? (lang === "th" ? "รอพิสูจน์ไพ่" : "Proving claim")
                   : game.phase === "loseInfluence"
                     ? (lang === "th" ? "รอเลือกทิ้งไพ่" : "Choosing loss")
-                    : (lang === "th" ? "รอสลับไพ่" : "Exchanging");
+                    : game.phase === "examineSelect"
+                      ? (lang === "th" ? "รอเลือกไพ่ให้ดู" : "Choosing a card to show")
+                      : game.phase === "examine"
+                        ? (lang === "th" ? "รอตัดสินใจตรวจไพ่" : "Deciding the examination")
+                        : game.phase === "embezzleResponse"
+                          ? (lang === "th" ? "รอตอบคำท้า Embezzle" : "Answering Embezzle challenge")
+                        : (lang === "th" ? "รอสลับไพ่" : "Exchanging");
         const tableTurnText = isWinner
           ? `${winnerPlayer?.name ?? ""} ${t("winner")}`.trim()
           : waitingPlayer && game.phase !== "action"
@@ -1195,6 +1555,7 @@ export function App() {
           ? (lang === "th" ? `รอ ${waitingPlayer.name} (${waitingPhaseLabel})…` : `Waiting for ${waitingPlayer.name} (${waitingPhaseLabel})…`)
           : t("waiting");
         const activeActionObj = handCoins >= 10 ? ACTIONS.find((a) => a.id === "coup")! : ACTIONS.find((a) => a.id === selectedAction) ?? ACTIONS[0];
+        const activeFactionCount = new Set(game.players.filter((p) => p.alive && p.faction).map((p) => p.faction)).size;
         const playerNames = game.players.map((p) => p.name);
         const liveMoveText = (() => {
           if (isWinner) return `${winnerPlayer?.name ?? ""} ${t("winner")}`.trim();
@@ -1225,6 +1586,7 @@ export function App() {
                 {roomId && roundNumber > 1 && (
                   <span className="turn-stamp">{lang === "th" ? `รอบ ${roundNumber}` : `R${roundNumber}`}</span>
                 )}
+                {game.reformation && <span className="turn-stamp">Reformation</span>}
                 <span className="turn-stamp">{t("turn")} {String(game.turnNumber).padStart(2, "0")}</span>
               </div>
               <div className="game-topline__right">
@@ -1245,45 +1607,51 @@ export function App() {
                     </button>
                   </>
                 )}
-                <button type="button" className="button button--quiet" onClick={restartGame}>{t("restart")}</button>
+                {!isWinner && <button type="button" className="button button--quiet" onClick={confirmLeaveAndRestart}>{t("restart")}</button>}
               </div>
             </section>
 
             {toast && <p className={toast.isError ? "inline-error" : "inline-notice"}>{toast.text}</p>}
 
             {isWinner && (
-              <section className={`winner-banner${iWon ? " is-victory" : ""}`}>
-                <span className="winner-sigil"><Crown size={28} /></span>
-                <div>
-                  <p className="eyebrow">{endHeading}</p>
-                  <h2>{winnerPlayer?.name ?? ""}</h2>
-                  <p>{t("winner")}</p>
+              <>
+                <div key={`victory-${game.winnerId ?? "unknown"}`} className="victory-celebration" aria-hidden="true">
+                  {Array.from({ length: 8 }, (_, index) => <i key={index} className="victory-celebration__star">✦</i>)}
                 </div>
-                <div className="winner-banner__actions">
-                  {roomId ? (
-                    isHost ? (
-                      <button
-                        type="button"
-                        className="button button--primary"
-                        onClick={() => { playCue("tap", muted); sendRoom("rematch", { firstPlayerId: "random" }); }}
-                      >
-                        {lang === "th" ? "เล่นรอบใหม่ในห้องเดิม" : "Rematch in room"} <ArrowRight size={16} />
-                      </button>
+                <section className={`winner-banner${iWon ? " is-victory" : ""}`} aria-live="polite">
+                  <span className="winner-sigil" aria-hidden="true"><Crown size={28} /></span>
+                  <div className="winner-banner__copy">
+                    <p className="eyebrow">{endHeading}</p>
+                    <h2>{winnerPlayer?.name ?? ""}</h2>
+                    <p>{t("winner")}</p>
+                  </div>
+                  <div className="winner-banner__actions">
+                    {roomId ? (
+                      isHost ? (
+                        <button
+                          type="button"
+                          className="button button--primary"
+                          onClick={() => { playCue("tap", muted); sendRoom("rematch", { firstPlayerId: lobbyFirstId, reformation: Boolean(lobby?.reformation ?? game.reformation) }); }}
+                        >
+                          {lang === "th" ? "เล่นรอบใหม่ในห้องเดิม" : "Rematch in room"} <ArrowRight size={16} />
+                        </button>
+                      ) : (
+                        <p className="waiting-note"><i className="live-dot" />{lang === "th" ? "รอหัวหน้าห้องเริ่มรอบใหม่…" : "Waiting for host to rematch…"}</p>
+                      )
                     ) : (
-                      <p className="waiting-note"><i className="live-dot" />{lang === "th" ? "รอหัวหน้าห้องเริ่มรอบใหม่…" : "Waiting for host to rematch…"}</p>
-                    )
-                  ) : (
-                    <button type="button" className="button button--primary" onClick={restartGame}>
-                      {t("anotherRound")} <ArrowRight size={16} />
-                    </button>
-                  )}
-                  {roomId && (
-                    <button type="button" className="button button--quiet" onClick={restartGame}>
-                      {lang === "th" ? "ออกจากห้อง" : "Leave room"}
-                    </button>
-                  )}
-                </div>
-              </section>
+                      <button type="button" className="button button--primary" onClick={restartGame}>
+                        {t("anotherRound")} <ArrowRight size={16} />
+                      </button>
+                    )}
+                    {roomId && (
+                      <button type="button" className="button button--quiet" onClick={restartGame}>
+                        {lang === "th" ? "ออกจากห้อง" : "Leave room"}
+                      </button>
+                    )}
+                  </div>
+                </section>
+                <MatchSummary game={game} viewerId={myId} lang={lang} />
+              </>
             )}
 
             {roomId && !isWinner && afkIds.includes(myId) && (
@@ -1323,39 +1691,59 @@ export function App() {
                         )}
                       </span>
                       <span data-treasury className="table-board__treasury"><Coin3D size={18} reduceMotion={reduceMotion} />{t("treasury")} <b>∞</b></span>
+                      {game.reformation && <TreasuryReserveCard coins={game.treasuryReserve} lang={lang} />}
                     </div>
                     <div className="seat-grid" data-seats={game.players.length}>
                       {game.players.map((player, seatIdx) => {
-                        const active = game.currentPlayerId === player.id;
+                        const seatIsWinner = Boolean(isWinner && game.winnerId === player.id);
+                        const active = !isWinner && game.currentPlayerId === player.id;
                         const isWaiting = waitingPlayerId === player.id;
                         const isYou = player.id === myId;
-                        const targetable = isMyAction && !isYou && player.alive && activeActionObj.kind.includes("target");
+                        const factionRestricted = game.reformation && activeFactionCount > 1 && activeActionObj.id !== "convertOther";
+                        const targetable = isMyAction && !isYou && player.alive && activeActionObj.kind.includes("target") && (!factionRestricted || player.faction !== hand?.faction);
                         const targeted = targetable && selectedTarget === player.id;
                         return (
                           <article
                             key={player.id}
                             data-seat-player={player.id}
-                            className={`seat-card${active ? " is-active" : ""}${isWaiting ? " is-waiting-action" : ""}${isYou ? " is-you" : ""}${player.alive ? "" : " is-out"}${targetable ? " is-targetable" : ""}${targeted ? " is-targeted" : ""}`}
+                            className={`seat-card${active ? " is-active" : ""}${seatIsWinner ? " is-winner" : ""}${isWaiting ? " is-waiting-action" : ""}${isYou ? " is-you" : ""}${player.alive ? "" : " is-out"}${targetable ? " is-targetable" : ""}${targeted ? " is-targeted" : ""}`}
                             onClick={targetable ? () => { setSelectedTarget(player.id); setTurnModalHidden(false); playCue("tap", muted); } : undefined}
                           >
                             {isWaiting && <span className="seat-waiting-scan" aria-hidden="true" />}
+                            {seatIsWinner && (
+                              <span className="seat-winner-aura" aria-hidden="true">
+                                <i>✦</i><i>✦</i><i>•</i><i>✦</i><i>✦</i>
+                              </span>
+                            )}
                             {seatReactions[player.id] && (
                               <span key={seatReactions[player.id].id} className="seat-reaction-bubble" aria-hidden="true">
                                 {seatReactions[player.id].emoji}
                               </span>
                             )}
                             <div className="seat-card__head">
-                              <span className="seat-monogram">{initials(player.name)}</span>
+                              <span className="seat-monogram">
+                                {seatIsWinner ? <Crown size={18} /> : initials(player.name)}
+                              </span>
                               <div className="seat-name">
                                 <strong>
                                   {player.name}
                                   {isYou && <> <em>{t("you")}</em></>}
+                                  {player.faction && (
+                                    <span className={`faction-badge faction-badge--${player.faction}`}>
+                                      {player.faction === "loyalist" ? (lang === "th" ? "ฝ่ายผู้ภักดี" : "Loyalist") : (lang === "th" ? "ฝ่ายปฏิรูป" : "Reformist")}
+                                    </span>
+                                  )}
                                   {roomId && (scores[player.id] ?? 0) > 0 && (
                                     <span className="seat-wins" title={lang === "th" ? "จำนวนครั้งที่ชนะ" : "Wins"}>★ {scores[player.id]}</span>
                                   )}
                                   {afkIds.includes(player.id) && <span className="seat-afk">AFK · BOT</span>}
                                 </strong>
-                                {isWaiting ? (
+                                {seatIsWinner ? (
+                                  <span className="seat-winner-pill">
+                                    <Crown size={12} />
+                                    <span>{lang === "th" ? "ผู้ชนะแห่งราชสำนัก" : "Court Victor"}</span>
+                                  </span>
+                                ) : isWaiting ? (
                                   <span className={`seat-waiting-pill${roomId && secondsLeft !== null && secondsLeft <= 4 ? " is-urgent" : ""}`}>
                                     <Clock size={12} />
                                     <span>{waitingPhaseLabel}</span>
@@ -1368,10 +1756,23 @@ export function App() {
                               <span className="seat-coin"><Coin3D size={20} reduceMotion={reduceMotion} /><b>{player.coins}</b></span>
                             </div>
                             <div className="influence-row">
+                              {game.reformation && player.faction && <FactionCard faction={player.faction} lang={lang} />}
                               {player.influence.map((card) =>
                                 card.role ? (
-                                  <div key={card.index} className="influence-face" title={ROLES[card.role].name}>
-                                    <RoleCard role={card.role} lang={lang} compact micro revealed={card.faceUp} reduceMotion={reduceMotion} />
+                                  <div
+                                    key={card.index}
+                                    className="influence-face"
+                                    title={card.faceUp ? `${ROLES[card.role].name} (${lang === "th" ? "เปิดทิ้งแล้ว" : "Eliminated"})` : ROLES[card.role].name}
+                                  >
+                                    <RoleCard
+                                      role={card.role}
+                                      lang={lang}
+                                      compact
+                                      micro
+                                      revealed={card.faceUp}
+                                      reduceMotion={reduceMotion}
+                                      onInspect={!targetable ? setInspectRole : undefined}
+                                    />
                                   </div>
                                 ) : (
                                   <CardBack key={card.index} tiny label={t("hidden")} />
@@ -1426,17 +1827,20 @@ export function App() {
                     </div>
                     <div className="hand-cards">
                       {(hand?.influence ?? []).map((card) =>
-                        card.role && !card.faceUp && unopenedSlots.includes(card.index) ? (
+                        card.role && !card.faceUp && !isWinner && unopenedSlots.includes(card.index) ? (
                           <button
                             key={card.index}
                             type="button"
                             className="deck-back-card deck-back-card--hand holo-card"
+                            onPointerMove={(e) => holoPointerMove(e, reduceMotion)}
+                            onPointerLeave={holoPointerLeave}
                             onClick={() => {
                               playCue("reveal", muted);
                               setUnopenedSlots((cur) => cur.filter((i) => i !== card.index));
                             }}
                           >
                             <span className="holo-sheen" aria-hidden="true" />
+                            <span className="holo-glare" aria-hidden="true" />
                             <span className="deck-back-card__crest"><Crown size={22} /></span>
                             <span className="deck-back-card__label">{lang === "th" ? "ไพ่ใบใหม่ · แตะเปิดดู" : "New card · Tap to flip"}</span>
                           </button>
@@ -1498,6 +1902,8 @@ export function App() {
               </section>
             </div>
 
+            {roomId && renderRoomUtilities()}
+
             {showTurnModal && (
               <TurnModal
                 game={game}
@@ -1521,6 +1927,14 @@ export function App() {
                   if (roomId) sendRoom("challenge", { decision });
                   else runSoloStep((g) => respondChallenge(g, LOCAL_ID, decision), decision === "challenge" ? "challenge" : "tap");
                 }}
+                onChooseFaction={(faction) => {
+                  if (roomId) sendRoom("choose-faction", { faction });
+                  else runSoloStep((g) => chooseStartingFaction(g, LOCAL_ID, faction), "tap");
+                }}
+                onEmbezzleResponse={(decision) => {
+                  if (roomId) sendRoom("embezzle-response", { decision });
+                  else runSoloStep((g) => respondEmbezzle(g, LOCAL_ID, decision), decision === "show" ? "reveal" : "tap");
+                }}
                 onProve={(decision, slotIndex) => {
                   if (roomId) sendRoom("prove", { decision, slotIndex: slotIndex ?? null });
                   else runSoloStep((g) => answerChallenge(g, LOCAL_ID, decision, slotIndex ?? null), "reveal");
@@ -1533,6 +1947,14 @@ export function App() {
                   if (roomId) sendRoom("exchange", { selection });
                   else runSoloStep((g) => completeExchange(g, LOCAL_ID, selection));
                 }}
+                onExamineSelect={(slotIndex) => {
+                  if (roomId) sendRoom("examine-select", { slotIndex });
+                  else runSoloStep((g) => chooseExamineCard(g, LOCAL_ID, slotIndex), "reveal");
+                }}
+                onExamine={(decision) => {
+                  if (roomId) sendRoom("examine", { decision });
+                  else runSoloStep((g) => completeExamine(g, LOCAL_ID, decision));
+                }}
                 onMinimize={() => setTurnModalHidden(true)}
                 onInspectRole={(role) => setInspectRole(role)}
                 secondsLeft={roomId ? secondsLeft : null}
@@ -1540,12 +1962,12 @@ export function App() {
               />
             )}
 
-            {replacementDraw && !dealActive && (
+            {replacementDraw && !dealActive && !isWinner && (
               <div className="turn-modal-backdrop turn-modal-backdrop--top is-entering">
                 <div className="turn-modal draw-ritual-modal is-entering" role="dialog" aria-modal="true">
                   <div className="draw-ritual-modal__head">
                     <span className="eyebrow">
-                      {lang === "th" ? "พิสูจน์บทบาทสำเร็จ · จั่วไพ่ใบใหม่" : "CLAIM PROVED · REPLACEMENT CARD"}
+                      {lang === "th" ? "ไพ่ทดแทน · จั่วใบใหม่" : "REPLACEMENT CARD · DRAW NEW CARD"}
                     </span>
                     <h3>
                       {replacementDraw.step === "draw"
@@ -1561,6 +1983,8 @@ export function App() {
                       <button
                         type="button"
                         className="deck-draw-stack holo-card"
+                        onPointerMove={(e) => holoPointerMove(e, reduceMotion)}
+                        onPointerLeave={holoPointerLeave}
                         onClick={() => {
                           playCue("shuffle", muted);
                           setReplacementDraw((cur) => (cur ? { ...cur, step: "flip" } : null));
@@ -1569,6 +1993,8 @@ export function App() {
                         <span className="deck-draw-stack__shadow" aria-hidden="true" />
                         <span className="deck-draw-stack__mid" aria-hidden="true" />
                         <span className="deck-draw-stack__top">
+                          <span className="holo-sheen" aria-hidden="true" />
+                          <span className="holo-glare" aria-hidden="true" />
                           <span className="deck-back-card__crest"><Crown size={24} /></span>
                           <strong>{lang === "th" ? "กดสุ่มจั่วไพ่" : "Draw card"}</strong>
                           <small>{lang === "th" ? "สับไพ่เดิมกลับกองแล้วจั่วใหม่" : "Shuffled back into deck"}</small>
@@ -1580,6 +2006,8 @@ export function App() {
                       <button
                         type="button"
                         className="deck-back-card deck-back-card--modal holo-card deal-flip-face-sm"
+                        onPointerMove={(e) => holoPointerMove(e, reduceMotion)}
+                        onPointerLeave={holoPointerLeave}
                         onClick={() => {
                           playCue("reveal", muted);
                           setUnopenedSlots((cur) => cur.filter((i) => i !== replacementDraw.slotIndex));
@@ -1587,6 +2015,7 @@ export function App() {
                         }}
                       >
                         <span className="holo-sheen" aria-hidden="true" />
+                        <span className="holo-glare" aria-hidden="true" />
                         <span className="deck-back-card__crest"><Crown size={26} /></span>
                         <span className="deck-back-card__label">{lang === "th" ? "แตะเพื่อพลิกดูไพ่" : "Tap to flip"}</span>
                       </button>
@@ -1670,7 +2099,7 @@ export function App() {
             </div>
             <p className="reference-subtitle">{t("referenceSubtitle")}</p>
             <div className="reference-list">
-              {ROLE_IDS.map((role) => (
+              {(game?.reformation || lobby?.reformation || soloReformation ? REFORMATION_ROLE_IDS : ROLE_IDS).map((role) => (
                 <article key={role} className="reference-row">
                   <span className="reference-emblem" style={{ "--role-color": ROLES[role].color } as CSSProperties}>
                     <RoleInsignia role={role} />
@@ -1693,7 +2122,11 @@ export function App() {
               <X size={20} />
             </button>
             <section className="rule-sheet">
-              <p className="eyebrow">{lang === "th" ? "ผู้เล่น 2–6 คน · ไพ่อิทธิพล 15 ใบ" : "2–6 PLAYERS · FIFTEEN INFLUENCE CARDS"}</p>
+                <p className="eyebrow">
+                  {lang === "th"
+                    ? "ผู้เล่น 2–10 คน · ไพ่ในกอง 15 / 20 / 25 ใบ"
+                    : "2–10 PLAYERS · 15 / 20 / 25 COURT CARDS"}
+                </p>
               <h2>{lang === "th" ? "กติกาแห่งราชสำนัก" : "Rules of the court"}</h2>
               <p className="rule-lead">
                 {lang === "th"
@@ -1719,8 +2152,27 @@ export function App() {
                 <article>
                   <span>04</span>
                   <h3>{lang === "th" ? "บล็อกการกระทำ" : "Block an action"}</h3>
-                  <p>{lang === "th" ? "ผู้เล่นคนใดก็ได้อ้าง Duke บล็อกเงินช่วยเหลือ เฉพาะเป้าหมายที่อ้าง Contessa บล็อกลอบสังหาร หรือ Captain / Ambassador บล็อกการขโมย" : "Any rival may claim Duke to block Foreign Aid. Only the target may claim Contessa vs Assassinate, or Captain / Ambassador vs Steal."}</p>
+                  <p>{lang === "th" ? `ผู้เล่นคนใดก็ได้อ้าง Duke บล็อกเงินช่วยเหลือ เฉพาะเป้าหมายที่อ้าง Contessa บล็อกลอบสังหาร หรือ Captain / ${showReformationRules ? "Inquisitor" : "Ambassador"} บล็อกการขโมย` : `Any rival may claim Duke to block Foreign Aid. Only the target may claim Contessa vs Assassinate, or Captain / ${showReformationRules ? "Inquisitor" : "Ambassador"} vs Steal.`}</p>
                 </article>
+                {showReformationRules && (
+                  <>
+                    <article>
+                      <span>05</span>
+                      <h3>{lang === "th" ? "ฝ่าย Loyalist และ Reformist" : "Loyalists and Reformists"}</h3>
+                      <p>{lang === "th" ? "ผู้เล่นเริ่มก่อนเลือกฝ่าย แล้วแจกฝ่ายสลับกันตามลำดับ คุณทำรัฐประหาร ลอบสังหาร ขโมย หรือตรวจไพ่ฝ่ายเดียวกันไม่ได้ และฝ่ายเดียวกันบล็อกเงินช่วยเหลือของคุณไม่ได้ ตราบใดที่ยังมีผู้เล่นทั้งสองฝ่ายอยู่ ทุกคนยังท้าทายกันได้" : "The first player chooses a faction; players alternate factions in turn order. You cannot Coup, Assassinate, Steal from, or Examine your own faction, and they cannot block your Foreign Aid while both factions remain. Anyone may still challenge you."}</p>
+                    </article>
+                    <article>
+                      <span>06</span>
+                      <h3>{lang === "th" ? "เปลี่ยนฝ่ายและคลังกลาง" : "Convert and Embezzle"}</h3>
+                      <p>{lang === "th" ? "จ่าย 1 เหรียญเพื่อเปลี่ยนฝ่ายตัวเอง หรือ 2 เหรียญเพื่อเปลี่ยนฝ่ายผู้เล่นอื่น เงินเข้าคลังกลาง Embezzle อ้างว่าไม่มี Duke เพื่อรับเหรียญทั้งหมด หากถูกท้าทายและมี Duke จะเสียไพ่ 1 ใบ; หากไม่มี Duke เลือกยอมเสียไพ่ หรือเปิดไพ่คว่ำทั้งหมดเพื่อสับกลับและจั่วทดแทน โดยผู้ท้าทายเสียไพ่ 1 ใบ" : "Pay 1 coin to convert yourself or 2 to convert another player; coins go to the Reserve. Embezzle claims you have no Duke. If challenged with the Duke, you lose an influence. Without the Duke, concede and lose one, or show and replace all hidden cards so the challenger loses one."}</p>
+                    </article>
+                    <article>
+                      <span>07</span>
+                      <h3>{lang === "th" ? "Inquisitor" : "Inquisitor"}</h3>
+                      <p>{lang === "th" ? "เลือกสลับไพ่คว่ำได้ 1 ใบ หรือให้คู่แข่งฝ่ายตรงข้ามเลือกไพ่คว่ำหนึ่งใบให้ดู แล้วคุณจะสั่งให้จั่วใบใหม่แทนได้" : "Exchange one hidden card, or ask an opposing player to choose one hidden card for you to inspect. You may force them to draw a replacement."}</p>
+                    </article>
+                  </>
+                )}
               </div>
             </section>
           </div>

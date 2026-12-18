@@ -1,5 +1,5 @@
 import type { CSSProperties, PointerEvent } from "react";
-import { ROLES, type Lang, type RoleId } from "../../shared/engine";
+import { ROLES, type FactionId, type Lang, type RoleId } from "../../shared/engine";
 
 export function RoleInsignia({ role }: { role: RoleId }) {
   const paths: Record<RoleId, React.ReactNode> = {
@@ -28,6 +28,13 @@ export function RoleInsignia({ role }: { role: RoleId }) {
         <circle cx="18" cy="18" r="5" />
       </>
     ),
+    inquisitor: (
+      <>
+        <path d="M18 5v26M8 13h20M12 29h12" />
+        <path d="M11 19q7-6 14 0-7 6-14 0Z" />
+        <circle cx="18" cy="19" r="2.2" />
+      </>
+    ),
     contessa: (
       <>
         <path d="M7 8h22v18H7z" />
@@ -44,27 +51,110 @@ export function RoleInsignia({ role }: { role: RoleId }) {
   );
 }
 
+export function FactionCard({ faction, lang }: { faction: FactionId; lang: Lang }) {
+  const reformist = faction === "reformist";
+  const label = reformist ? "Reformist" : "Loyalist";
+  const accessibleLabel = lang === "th"
+    ? (reformist ? "การ์ดฝ่ายปฏิรูป" : "การ์ดฝ่ายผู้ภักดี")
+    : `${label} faction card`;
+
+  return (
+    <div
+      className={`faction-card faction-card--${faction}`}
+      role="img"
+      aria-label={accessibleLabel}
+      title={accessibleLabel}
+    >
+      <div className="faction-card__inner" aria-hidden="true">
+        {(["loyalist", "reformist"] as FactionId[]).map((side) => (
+          <div key={side} className={`faction-card__face faction-card__face--${side}`}>
+            <img
+              className="faction-card__art"
+              src={`assets/cards/${side}-faction.webp`}
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              decoding="async"
+            />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function TreasuryReserveCard({ coins, lang }: { coins: number; lang: Lang }) {
+  const label = lang === "th" ? "คลังกลาง" : "Treasury Reserve";
+  const amount = lang === "th" ? `${coins} เหรียญ` : `${coins} coins`;
+  return (
+    <div
+      data-treasury-reserve
+      className="table-board__reserve treasury-reserve-card"
+      role="img"
+      aria-label={`${label}: ${amount}`}
+      title={`${label}: ${amount}`}
+    >
+      <svg className="treasury-reserve-card__art" viewBox="0 0 48 48" aria-hidden="true">
+        <ellipse cx="24" cy="34" rx="15" ry="6" />
+        <path d="M9 27v7c0 3.4 6.7 6 15 6s15-2.6 15-6v-7" />
+        <ellipse cx="24" cy="27" rx="15" ry="6" />
+        <path d="M13 18v6c0 2.8 4.9 5 11 5s11-2.2 11-5v-6" />
+        <ellipse cx="24" cy="18" rx="11" ry="5" />
+        <path d="M24 15v6m-3-4c0-1 1.2-1.5 3-1.5s3 .5 3 1.5-1 1.5-3 1.5-3 .5-3 1.5 1.2 1.5 3 1.5 3-.5 3-1.5" />
+      </svg>
+      <span className="treasury-reserve-card__copy">
+        <small>{label}</small>
+        <strong>{coins}</strong>
+      </span>
+    </div>
+  );
+}
+
 export function CardBack({ tiny = false, label = "Hidden" }: { tiny?: boolean; label?: string }) {
   return (
     <div className={`card-back${tiny ? " card-back--tiny" : ""}`} role="img" aria-label={label}>
-      <svg viewBox="0 0 120 170" aria-hidden="true">
-        <defs>
-          <linearGradient id="back-silver" x1="0" y1="0" x2="1" y2="1">
-            <stop stopColor="#f0f2ef" />
-            <stop offset=".5" stopColor="#aeb5b5" />
-            <stop offset="1" stopColor="#f8f7f1" />
-          </linearGradient>
-        </defs>
-        <rect x="2" y="2" width="116" height="166" rx="7" fill="url(#back-silver)" />
-        <rect x="7" y="7" width="106" height="156" rx="4" fill="#d9dddc" stroke="#556169" strokeWidth="1" />
-        <path d="m60 35 27 27v46l-27 27-27-27V62Z" fill="#c9d0cf" stroke="#59666c" strokeWidth="1.4" />
-        <circle cx="60" cy="85" r="18" fill="#b7c0c0" stroke="#4d5a61" />
-        <circle cx="60" cy="85" r="12" fill="none" stroke="#69777d" />
-        <ellipse cx="60" cy="85" rx="27" ry="9" fill="none" stroke="#637179" transform="rotate(-34 60 85)" />
-        <circle cx="60" cy="85" r="3" fill="#4d5a61" />
-      </svg>
+      <img className="card-back__art" src="assets/cards/card-back-coup-reformation-v2.webp" alt="" aria-hidden="true" decoding="async" />
     </div>
   );
+}
+
+export function holoPointerMove(event: PointerEvent<HTMLElement>, disabled = false, blockTouch = false) {
+  if (disabled) return;
+  if (blockTouch && event.pointerType === "touch") return;
+  const el = event.currentTarget;
+  const rect = el.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const x = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+  const y = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+  const dx = x - 0.5;
+  const dy = y - 0.5;
+  const fromCenter = Math.min(1, Math.hypot(dx * 2, dy * 2));
+  const bgX = 37 + x * 26;
+  const bgY = 33 + y * 34;
+  el.style.setProperty("--pointer-x", `${(x * 100).toFixed(1)}%`);
+  el.style.setProperty("--pointer-y", `${(y * 100).toFixed(1)}%`);
+  el.style.setProperty("--pointer-from-center", fromCenter.toFixed(3));
+  el.style.setProperty("--pointer-from-top", y.toFixed(3));
+  el.style.setProperty("--pointer-from-left", x.toFixed(3));
+  el.style.setProperty("--bg-x", `${bgX.toFixed(1)}%`);
+  el.style.setProperty("--bg-y", `${bgY.toFixed(1)}%`);
+  el.style.setProperty("--tilt-x", `${(-dy * 18).toFixed(2)}deg`);
+  el.style.setProperty("--tilt-y", `${(dx * 22).toFixed(2)}deg`);
+  el.classList.add("is-tilting");
+}
+
+export function holoPointerLeave(event: PointerEvent<HTMLElement>) {
+  const el = event.currentTarget;
+  el.classList.remove("is-tilting");
+  el.style.removeProperty("--tilt-x");
+  el.style.removeProperty("--tilt-y");
+  el.style.removeProperty("--pointer-x");
+  el.style.removeProperty("--pointer-y");
+  el.style.removeProperty("--pointer-from-center");
+  el.style.removeProperty("--pointer-from-top");
+  el.style.removeProperty("--pointer-from-left");
+  el.style.removeProperty("--bg-x");
+  el.style.removeProperty("--bg-y");
 }
 
 export function RoleCard({
@@ -88,27 +178,14 @@ export function RoleCard({
 }) {
   const info = ROLES[role];
   const ability = lang === "th" ? info.abilityTh : info.ability;
+  const portrait = role === "inquisitor" ? "inquisitor-reformation.webp" : `${role}.webp`;
 
   const handleMove = (event: PointerEvent<HTMLElement>) => {
-    if (event.pointerType === "touch" || reduceMotion || revealed || micro) return;
-    const el = event.currentTarget;
-    const rect = el.getBoundingClientRect();
-    const x = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-    const y = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
-    el.style.setProperty("--pointer-x", `${(x * 100).toFixed(1)}%`);
-    el.style.setProperty("--pointer-y", `${(y * 100).toFixed(1)}%`);
-    el.style.setProperty("--tilt-x", `${((0.5 - y) * 9).toFixed(2)}deg`);
-    el.style.setProperty("--tilt-y", `${((x - 0.5) * 12).toFixed(2)}deg`);
-    el.classList.add("is-tilting");
+    holoPointerMove(event, reduceMotion || revealed || micro, Boolean(onInspect));
   };
 
   const handleLeave = (event: PointerEvent<HTMLElement>) => {
-    const el = event.currentTarget;
-    el.classList.remove("is-tilting");
-    el.style.removeProperty("--tilt-x");
-    el.style.removeProperty("--tilt-y");
-    el.style.removeProperty("--pointer-x");
-    el.style.removeProperty("--pointer-y");
+    holoPointerLeave(event);
   };
 
   return (
@@ -123,11 +200,13 @@ export function RoleCard({
       onKeyDown={onInspect ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onInspect(role); } } : undefined}
     >
       <div className="role-card__art">
-        <img className="role-card__portrait" src={`assets/cards/${role}.webp`} alt="" aria-hidden="true" decoding="async" />
+        <img className="role-card__portrait" src={`assets/cards/${portrait}`} alt="" aria-hidden="true" decoding="async" />
         <span className="role-card__stamp" aria-hidden="true">
           <RoleInsignia role={role} />
         </span>
+        {revealed && <span className="role-card__revealed-mark" aria-hidden="true">✕</span>}
         <span className="holo-sheen" aria-hidden="true" />
+        <span className="holo-glare" aria-hidden="true" />
       </div>
       {!micro && (
         <div className="role-card__copy">

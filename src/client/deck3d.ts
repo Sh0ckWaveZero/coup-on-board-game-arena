@@ -13,6 +13,7 @@ export function startThreeDeckShuffle(
   onPhaseChange: (phase: number) => void,
   onSound: (kind: "shuffle" | "deal") => void,
   onComplete: () => void,
+  reduceMotion = false,
 ): () => void {
   const scene = new Scene();
   const camera = new PerspectiveCamera(40, 1, 1, 4000);
@@ -48,7 +49,7 @@ export function startThreeDeckShuffle(
     }
   });
 
-  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reduce = reduceMotion;
   let frame = 0;
   let w = 0;
   let h = 0;

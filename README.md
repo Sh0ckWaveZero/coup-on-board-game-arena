@@ -1,47 +1,64 @@
-# Coup — Court of Ashes
+# COUP — Court of Ashes (ราชสำนักแห่งเถ้าถ่าน)
 
-A bilingual local browser prototype of Coup with an illustrated palace skyline and felt tabletop, five full-bleed WebP role portraits, a silver circuit-pattern deck back, silver octagonal coin markers, restrained holographic foil, solo bots, and server-hosted private rooms.
+เกมบอร์ดการ์ด **Coup** เวอร์ชันเว็บภาษาไทย / อังกฤษ สำหรับ **2–10 ผู้เล่น** (เล่นกับบอทหรือห้องออนไลน์) พัฒนาด้วย **Bun + React 19 + Three.js + LiveKit + TypeScript**
 
-## Run locally
+## ฟีเจอร์หลัก
+- **โหมดการเล่น 2 แบบ**:
+  - **Classic**: 5 บทบาท (Duke, Assassin, Captain, Ambassador, Contessa) — Ambassador สลับได้สูงสุด 2 ใบ
+  - **Reformation (ภาคเสริม — เลือกเปิด/ปิดได้)**: ระบบแบ่งฝ่ายพร้อมการ์ด **Loyalist / Reformist** ประจำตัวผู้เล่น, คลังกลาง (Treasury Reserve), ท่าเปลี่ยนฝ่าย (`Convert`), ยักยอกคลังกลาง (`Embezzle`), และบทบาท **Inquisitor** พร้อมท่าตรวจสอบไพ่คู่แข่ง (`Examine`)
+    - ผู้เล่นเริ่มก่อนเลือกฝ่าย จากนั้นแจกฝ่ายสลับกันตามลำดับ; ใช้ Inquisitor แทน Ambassador
+    - หากถูกท้า Embezzle ผู้มี Duke ต้องเสียไพ่; ผู้ไม่มี Duke เลือกยอมเสียไพ่ หรือเปิดไพ่คว่ำทั้งหมดให้สับและจั่วทดแทน
+- **3D Visuals & Audio**:
+  - เหรียญทอง 3D แปดเหลี่ยม (Shared WebGL Renderer), พิธีแจกไพ่ 3D, เอฟเฟกต์โจมตี/ขโมย/ท้าทาย/บล็อก/ชนะด้วย Three.js
+  - เสียงเหรียญจาก Pixabay ผสมเสียงประกอบสังเคราะห์สำหรับเอฟเฟกต์อื่น ๆ + **Ambient BGM** ปรับระดับเสียงแยก BGM / SFX ได้
+  - ผู้เล่นกดสุ่มจั่วไพ่และแตะพลิกเปิดดูเองทั้งตอนเริ่มเกม, หลังพิสูจน์สำเร็จ, และตอนใช้ Ambassador / Inquisitor
+- **ห้องออนไลน์ (Multiplayer)**:
+  - รองรับ 2–10 คนตามกติกาจำนวนไพ่ 15 / 20 / 25 ใบ, เติมบอทในห้องออนไลน์, โอนหัวหน้าห้อง, นำผู้เล่นออก, เล่นรอบใหม่ในห้องเดิม (Rematch) พร้อม Scoreboard
+  - ระบบ **AFK Auto-Bot** ตั้งเวลาต่อตาได้ใน Lobby (15 / 25 / 45 / 60 วิ / ไม่จำกัด, ค่าเริ่มต้น 45 วิ)
+  - กล้องและไมค์ผ่าน **LiveKit**, แชตสั้นในห้อง, ปุ่ม Reaction บนโต๊ะ, บันทึกประวัติแมตช์ (Match History)
+  - ซ่อนไพ่คว่ำคู่แข่งจากผู้เล่นที่ออกจากเกมจนกว่าจะมีผู้ชนะ
+  - แชตและประวัติแมตช์เก็บในหน่วยความจำของห้อง และจะหายเมื่อห้องถูกล้างหรือเซิร์ฟเวอร์รีสตาร์ต
+- **Deploy & Mobile**:
+  - รองรับ subpath `/coup` (เช่น Cloudflare Tunnel `https://game.midseelee.com/coup/`), Dual-stack IPv4/IPv6 (`HOST=::`), Social Open Graph Meta (`1200×630`), และ PWA Manifest
 
-Requires Bun 1.4 or newer.
+## เครดิตเสียง
 
-```sh
+- “Coin drop metallic clink sound effect” โดย Universfield ผ่าน Pixabay, ใช้ภายใต้ Pixabay Content License: [ต้นฉบับ](https://pixabay.com/sound-effects/film-special-effects-coin-drop-229314/)
+
+## การติดตั้งและรัน
+
+```bash
 bun install
-bun run dev
-```
-
-Open `http://localhost:3211`. Set `PORT=4173` to use another port. Online rooms and room signaling are served over WebSockets from the same process.
-
-## Room voice and camera
-
-Voice and camera are optional and start off. Each player opts in with separate microphone and camera buttons in the room. Media travels directly between connected players with WebRTC; the server relays only room-scoped offer, answer, and ICE messages. Self preview is muted, and leaving the room or closing the page stops local tracks.
-
-Camera and microphone access requires `localhost` or a secure HTTPS origin. Deployments must serve the page over HTTPS and use WSS for signaling. The app uses a public STUN server by default. For networks that need a relay, set TURN values on the Bun server:
-
-```sh
-WEBRTC_TURN_URLS='turn:turn.example.com:3478,turns:turn.example.com:5349' \
-WEBRTC_TURN_USERNAME='your-turn-username' \
-WEBRTC_TURN_CREDENTIAL='your-turn-credential' \
-bun run dev
-```
-
-Use short-lived TURN credentials in a public deployment. The current mesh is intended for rooms of 3–6 players; each participant connects to the other participants, so network use grows with room size. Media can fail on restrictive networks without a reachable TURN service. Game play remains available when media is denied or unavailable.
-
-## Build and verify
-
-```sh
+cp .env.example .env
 bun run build
 bun run start
-bun test
 ```
 
-`bun run start` serves the built `dist/` output. `bun test` exercises 3–6 seat games, public/private card views, challenge proof and decline, challengeable blocks, forced Coup, Ambassador exchange, and eliminated targets during a challenge.
+เซิร์ฟเวอร์จะรันที่ `http://localhost:3211` และ `http://localhost:3211/coup/`
 
-## Prototype limits
+### ตัวแปรสภาพแวดล้อม (`.env`)
+| ตัวแปร | ค่าเริ่มต้น | คำอธิบาย |
+|---|---|---|
+| `PORT` | `3211` | พอร์ตของเซิร์ฟเวอร์ |
+| `HOST` | `::` | Bind ทั้ง IPv4 และ IPv6 |
+| `BASE_PATH` | `/coup` | พาธย่อยสำหรับ Reverse Proxy / Cloudflare Tunnel |
+| `LIVEKIT_URL` | — | WebSocket URL ของ LiveKit (เช่น `wss://xxx.livekit.cloud`) |
+| `LIVEKIT_API_KEY` | — | LiveKit API Key |
+| `LIVEKIT_API_SECRET` | — | LiveKit API Secret |
+| `AFK_ACTION_MS` | `45000` | เวลาต่อตาเริ่มต้น (มิลลิวินาที) |
 
-- Rooms support 3–6 human players. Room state and hidden hands stay in server memory and disappear when the process stops. A session ID in `sessionStorage` lets a browser reconnect while the same server process is running.
-- Rooms have no account system, persistence, moderation, reconnection grace period, or deployment hardening. Use a trusted network for play.
-- Room voice/video is peer-to-peer mesh with room-scoped signaling, not a media server. Real-world camera/microphone and restricted-network behavior depends on browser permissions and STUN/TURN reachability.
-- The browser prototype does not connect to Board Game Arena. The included rule PDF is for local reference; the palace and table images are `assets/court.webp` and `assets/table.webp`, and role portraits are in `assets/cards/`.
-- Reduced-motion and mute settings are local preferences. No hand or room state is saved to browser storage.
+## รันด้วย Docker
+
+```bash
+cp .env.example .env
+docker compose up -d --build
+```
+
+## คำสั่งพัฒนาและทดสอบ
+
+```bash
+bun run dev     # Build แล้วเปิด Bun server ที่พอร์ต 3211
+bun run check   # TypeScript typecheck
+bun test        # รัน unit & WebSocket integration tests
+bun run build   # Build production bundle ลง dist/
+```

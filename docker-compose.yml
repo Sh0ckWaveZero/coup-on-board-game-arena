@@ -1,0 +1,13 @@
+services:
+  coup:
+    build: .
+    container_name: coup-court-of-ashes
+    restart: unless-stopped
+    ports:
+      - "3211:3211"
+    env_file:
+      - .env
+    environment:
+      PORT: "3211"
+      HOST: "::"
+      BASE_PATH: "/coup"

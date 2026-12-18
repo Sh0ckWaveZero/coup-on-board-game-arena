@@ -5,15 +5,24 @@ import {
   answerChallenge,
   botChooseAction,
   botChooseBlock,
+  botChooseEmbezzleResponse,
+  botChooseExamine,
+  botChooseExamineCard,
   botChooseExchange,
   botChooseLoss,
   botChooseProof,
+  botChooseStartingFaction,
   botShouldChallenge,
+  canTargetPlayer,
   chooseInfluence,
+  chooseExamineCard,
+  chooseStartingFaction,
+  completeExamine,
   completeExchange,
   createGame,
   respondBlock,
   respondChallenge,
+  respondEmbezzle,
   submitAction,
   viewGameForPlayer,
   type GameState,
@@ -36,6 +45,23 @@ interface RoomPlayer {
   wins: number;
 }
 
+export interface ChatEntry {
+  id: string;
+  playerId: string;
+  playerName: string;
+  text: string;
+  ts: number;
+}
+
+export interface MatchRecord {
+  round: number;
+  mode: "classic" | "reformation";
+  winnerName: string;
+  turns: number;
+  players: number;
+  ts: number;
+}
+
 interface RoomRecord {
   id: string;
   hostId: string;
@@ -45,12 +71,15 @@ interface RoomRecord {
   turnTimer: ReturnType<typeof setTimeout> | null;
   turnDeadline: number | null;
   turnTimeoutSec: number | null;
+  reformation: boolean;
   roundNumber: number;
   scoredRound: boolean;
+  chat: ChatEntry[];
+  history: MatchRecord[];
   lastActivity: number;
 }
 
-const BOT_POOL = ["Morrow", "Vela", "Rook", "Sable", "Orrin"];
+const BOT_POOL = ["Morrow", "Vela", "Rook", "Sable", "Orrin", "Nyx", "Corvin", "Iris", "Vale"];
 const ALLOWED_REACTIONS = new Set(["🤔", "😂", "😱", "🔥", "👏", "💀"]);
 const ROOM_IDLE_MS = 10 * 60_000;
 
@@ -77,6 +106,7 @@ const contentTypes: Record<string, string> = {
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
   ".pdf": "application/pdf",
+  ".mp3": "audio/mpeg",
   ".ico": "image/x-icon",
   ".webmanifest": "application/manifest+json; charset=utf-8",
 };
@@ -110,8 +140,11 @@ function emitLobby(room: RoomRecord): void {
     hostId: room.hostId,
     livekitEnabled: isLiveKitEnabled(),
     turnTimeoutSec: room.turnTimeoutSec ?? 45,
+    reformation: room.reformation,
     roundNumber: room.roundNumber,
     scores: scoresMap(room),
+    history: room.history,
+    chat: room.chat,
     players: room.players.map((player) => ({
       id: player.id,
       name: player.name,
@@ -157,9 +190,11 @@ function clearTurnTimer(room: RoomRecord): void {
 function runSafeTimeoutStep(game: GameState, playerId: string): void {
   const actor = game.players.find((p) => p.id === playerId);
   if (!actor) return;
-  if (game.phase === "action") {
+  if (game.phase === "chooseFaction") {
+    chooseStartingFaction(game, playerId, "loyalist");
+  } else if (game.phase === "action") {
     if (actor.coins >= 10) {
-      const target = game.players.find((p) => p.id !== playerId && p.influence.some((c) => !c.faceUp));
+      const target = game.players.find((p) => canTargetPlayer(game, playerId, p.id));
       if (target) submitAction(game, playerId, { id: "coup", targetId: target.id });
     } else {
       submitAction(game, playerId, { id: "income" });
@@ -175,11 +210,20 @@ function runSafeTimeoutStep(game: GameState, playerId: string): void {
     chooseInfluence(game, playerId, slot >= 0 ? slot : 0);
   } else if (game.phase === "exchange") {
     completeExchange(game, playerId, null);
+  } else if (game.phase === "examineSelect") {
+    const slot = actor.influence.findIndex((card) => !card.faceUp);
+    if (slot >= 0) chooseExamineCard(game, playerId, slot);
+  } else if (game.phase === "examine") {
+    completeExamine(game, playerId, "keep");
+  } else if (game.phase === "embezzleResponse") {
+    respondEmbezzle(game, playerId, "show");
   }
 }
 
 function runAutoBotStep(game: GameState, playerId: string): void {
-  if (game.phase === "action") {
+  if (game.phase === "chooseFaction") {
+    chooseStartingFaction(game, playerId, botChooseStartingFaction(game, playerId));
+  } else if (game.phase === "action") {
     submitAction(game, playerId, botChooseAction(game, playerId));
   } else if (game.phase === "challenge") {
     respondChallenge(game, playerId, botShouldChallenge(game, playerId) ? "challenge" : "pass");
@@ -193,6 +237,12 @@ function runAutoBotStep(game: GameState, playerId: string): void {
     chooseInfluence(game, playerId, botChooseLoss(game, playerId));
   } else if (game.phase === "exchange") {
     completeExchange(game, playerId, botChooseExchange(game, playerId));
+  } else if (game.phase === "examineSelect") {
+    chooseExamineCard(game, playerId, botChooseExamineCard(game, playerId));
+  } else if (game.phase === "examine") {
+    completeExamine(game, playerId, botChooseExamine(game, playerId));
+  } else if (game.phase === "embezzleResponse") {
+    respondEmbezzle(game, playerId, botChooseEmbezzleResponse(game, playerId));
   }
 }
 
@@ -254,7 +304,18 @@ function emitGame(room: RoomRecord): void {
   if (room.game.phase === "finished" && room.game.winnerId && !room.scoredRound) {
     room.scoredRound = true;
     const winner = room.players.find((p) => p.id === room.game!.winnerId);
-    if (winner) winner.wins += 1;
+    if (winner) {
+      winner.wins += 1;
+      room.history.unshift({
+        round: room.roundNumber,
+        mode: room.game.reformation ? "reformation" : "classic",
+        winnerName: winner.name,
+        turns: room.game.turnNumber,
+        players: room.players.length,
+        ts: Date.now(),
+      });
+      if (room.history.length > 30) room.history.pop();
+    }
   }
   scheduleTurnTimer(room);
   const afkIds = afkIdList(room);
@@ -268,6 +329,8 @@ function emitGame(room: RoomRecord): void {
       scores,
       roundNumber: room.roundNumber,
       hostId: room.hostId,
+      history: room.history,
+      chat: room.chat,
     });
   }
 }
@@ -296,6 +359,8 @@ function attachPlayer(socket: ServerWebSocket<SocketData>, room: RoomRecord, pla
       scores: scoresMap(room),
       roundNumber: room.roundNumber,
       hostId: room.hostId,
+      history: room.history,
+      chat: room.chat,
     });
   } else emitLobby(room);
   emitRoomRoster(room);
@@ -327,8 +392,11 @@ function handleInitial(socket: ServerWebSocket<SocketData>, message: Record<stri
       turnTimer: null,
       turnDeadline: null,
       turnTimeoutSec: null,
+      reformation: false,
       roundNumber: 1,
       scoredRound: false,
+      chat: [],
+      history: [],
       lastActivity: Date.now(),
     };
     const player: RoomPlayer = {
@@ -348,7 +416,7 @@ function handleInitial(socket: ServerWebSocket<SocketData>, message: Record<stri
   }
   if (message.type === "join") {
     const room = rooms.get(String(message.roomId || "").toUpperCase());
-    if (!room || room.game || room.players.length >= 6) {
+    if (!room || room.game || room.players.length >= 10) {
       sendError(socket, "Room code not found, already in play, or full.");
       return;
     }
@@ -395,6 +463,22 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
   if (!room || !player || player.socket !== socket) return sendError(socket, "Room session not found.");
   try {
     room.lastActivity = Date.now();
+    if (message.type === "chat") {
+      const text = String(message.text || "").trim().slice(0, 140);
+      if (!text) return;
+      const entry: ChatEntry = {
+        id: crypto.randomUUID().slice(0, 8),
+        playerId: player.id,
+        playerName: player.name,
+        text,
+        ts: Date.now(),
+      };
+      room.chat.push(entry);
+      if (room.chat.length > 40) room.chat.shift();
+      const payload = { type: "chat", entry };
+      for (const p of room.players) safeSend(p.socket, payload);
+      return;
+    }
     if (message.type === "reaction") {
       const emoji = String(message.emoji || "");
       if (!ALLOWED_REACTIONS.has(emoji)) return;
@@ -405,7 +489,7 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
     if (message.type === "add-bot") {
       if (player.id !== room.hostId) throw new Error("Only the host can add bots.");
       if (room.game) throw new Error("Cannot add bots after the game has started.");
-      if (room.players.length >= 6) throw new Error("Room is full.");
+      if (room.players.length >= 10) throw new Error("Room is full.");
       const used = new Set(room.players.map((p) => p.name));
       const botName = BOT_POOL.find((n) => !used.has(n)) ?? `Bot ${room.players.length + 1}`;
       room.players.push({
@@ -451,20 +535,28 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
     if (message.type === "room-settings") {
       if (player.id !== room.hostId) throw new Error("Only the host can change room settings.");
       if (room.game) throw new Error("Cannot change settings after the game has started.");
-      const sec = Number(message.turnTimeoutSec);
-      if (!Number.isFinite(sec) || sec < 0 || sec > 120) throw new Error("Invalid turn timer.");
-      room.turnTimeoutSec = Math.round(sec);
+      if (message.turnTimeoutSec !== undefined) {
+        const sec = Number(message.turnTimeoutSec);
+        if (!Number.isFinite(sec) || sec < 0 || sec > 120) throw new Error("Invalid turn timer.");
+        room.turnTimeoutSec = Math.round(sec);
+      }
+      if (typeof message.reformation === "boolean") {
+        room.reformation = message.reformation;
+      }
       emitLobby(room);
       return;
     }
     if (message.type === "start" || message.type === "rematch") {
       if (player.id !== room.hostId) throw new Error("Only the host can start the game.");
-      if (room.players.length < 2 || room.players.length > 6) throw new Error("Coup rooms need 2 to 6 players.");
+      if (room.players.length < 2 || room.players.length > 10) throw new Error("Coup rooms need 2 to 10 players.");
       if (message.type === "rematch" && room.game && room.game.phase !== "finished") {
         throw new Error("The current game is still in progress.");
       }
       if (typeof message.turnTimeoutSec === "number" && Number.isFinite(message.turnTimeoutSec) && message.turnTimeoutSec >= 0 && message.turnTimeoutSec <= 120) {
         room.turnTimeoutSec = Math.round(message.turnTimeoutSec);
+      }
+      if (typeof message.reformation === "boolean") {
+        room.reformation = message.reformation;
       }
       if (message.type === "rematch") room.roundNumber += 1;
       room.scoredRound = false;
@@ -477,7 +569,12 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
         p.afkStrikes = 0;
         p.autoBot = p.isBot;
       }
-      room.game = createGame(room.players.map((item) => ({ id: item.id, name: item.name, isBot: item.isBot })), firstPlayerId);
+      room.game = createGame(
+        room.players.map((item) => ({ id: item.id, name: item.name, isBot: item.isBot })),
+        firstPlayerId,
+        Math.random,
+        { reformation: room.reformation },
+      );
       emitGame(room);
       emitRoomRoster(room);
       return;
@@ -514,11 +611,15 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
     player.autoBot = false;
     const game = room.game;
     if (message.type === "action") submitAction(game, player.id, (message.action as Parameters<typeof submitAction>[2]) || { id: "income" });
+    else if (message.type === "choose-faction") chooseStartingFaction(game, player.id, message.faction === "reformist" ? "reformist" : "loyalist");
     else if (message.type === "challenge") respondChallenge(game, player.id, message.decision as "challenge" | "pass");
+    else if (message.type === "embezzle-response") respondEmbezzle(game, player.id, message.decision === "concede" ? "concede" : "show");
     else if (message.type === "block") respondBlock(game, player.id, message.choice as "block" | "allow", (message.role as Parameters<typeof respondBlock>[3]) ?? null);
     else if (message.type === "prove") answerChallenge(game, player.id, message.decision as "prove" | "decline", typeof message.slotIndex === "number" ? message.slotIndex : null);
     else if (message.type === "lose") chooseInfluence(game, player.id, Number(message.slotIndex));
     else if (message.type === "exchange") completeExchange(game, player.id, (message.selection as Parameters<typeof completeExchange>[2]) ?? null);
+    else if (message.type === "examine-select") chooseExamineCard(game, player.id, Number(message.slotIndex));
+    else if (message.type === "examine") completeExamine(game, player.id, message.decision === "forceSwap" ? "forceSwap" : "keep");
     else throw new Error("Unknown room action.");
     emitGame(room);
   } catch (error) {
@@ -538,7 +639,7 @@ function publicOrigin(request: Request, url: URL): string {
 
 async function renderIndexHtml(request: Request, url: URL, filePath: string): Promise<Response> {
   const file = Bun.file(filePath);
-  if (!file.size) return new Response("Not found", { status: 404 });
+  if (!(await file.exists())) return new Response("Not found", { status: 404 });
   let html = await file.text();
 
   const origin = publicOrigin(request, url);
@@ -548,12 +649,12 @@ async function renderIndexHtml(request: Request, url: URL, filePath: string): Pr
   const roomParam = (url.searchParams.get("room") || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
 
   let title = "COUP — ราชสำนักแห่งเถ้าถ่าน (Court of Ashes)";
-  let description = "เกมบลัฟ ท้าทาย และชิงไหวพริบ 2–6 ผู้เล่น — 5 บทบาท 15 ไพ่ ผู้รอดชีวิตหนึ่งเดียว";
+  let description = "เกมบลัฟ ท้าทาย และชิงไหวพริบ 2–10 ผู้เล่น — 5 บทบาท สูงสุด 25 ไพ่ ผู้รอดชีวิตหนึ่งเดียว";
   if (roomParam) {
     const room = rooms.get(roomParam);
     title = `เข้าร่วมห้อง ${roomParam} · COUP — ราชสำนักแห่งเถ้าถ่าน`;
     description = room && !room.game
-      ? `คำเชิญเข้าห้อง ${roomParam} (ผู้เล่นรออยู่ ${room.players.length}/6 คน) — แตะเพื่อเข้าร่วมเกม Coup ออนไลน์ทันที`
+      ? `คำเชิญเข้าห้อง ${roomParam} (ผู้เล่นรออยู่ ${room.players.length}/10 คน) — แตะเพื่อเข้าร่วมเกม Coup ออนไลน์ทันที`
       : `คำเชิญเข้าห้อง ${roomParam} — แตะเพื่อเข้าร่วมเกม Coup ออนไลน์ทันที`;
   }
 
@@ -584,7 +685,7 @@ async function renderIndexHtml(request: Request, url: URL, filePath: string): Pr
 const server = Bun.serve<SocketData>({
   port: Number(process.env.PORT || 3211),
   hostname: process.env.HOST || "::",
-  fetch(request, serverInstance) {
+  async fetch(request, serverInstance) {
     const url = new URL(request.url);
     if (basePath && url.pathname === basePath) {
       return new Response(null, {
@@ -607,7 +708,7 @@ const server = Bun.serve<SocketData>({
     if (filePath !== root && !filePath.startsWith(`${root}${sep}`)) return new Response("Forbidden", { status: 403 });
     if (relative === "index.html") return renderIndexHtml(request, url, filePath);
     const file = Bun.file(filePath);
-    if (!file.size) return new Response("Not found", { status: 404 });
+    if (!(await file.exists())) return new Response("Not found", { status: 404 });
     return new Response(file, {
       headers: {
         "content-type": contentTypes[extname(filePath)] || "application/octet-stream",

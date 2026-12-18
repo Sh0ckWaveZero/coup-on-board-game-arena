@@ -3,7 +3,7 @@ import { ArrowRight, ChevronsRight, Crown } from "lucide-react";
 import { ROLES, TEXT, type GameView, type Lang } from "../../shared/engine";
 import { playCue } from "../audio";
 import { startThreeDeckShuffle } from "../deck3d";
-import { RoleCard } from "./RoleCard";
+import { holoPointerLeave, holoPointerMove, RoleCard } from "./RoleCard";
 
 function drawCitadel(canvas: HTMLCanvasElement, started: number, duration: number, still: boolean) {
   const ctx = canvas.getContext("2d");
@@ -141,6 +141,8 @@ export function DealOverlay({
   const [flipped, setFlipped] = useState<Record<number, boolean>>({});
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const deckStageRef = useRef<HTMLDivElement>(null);
+  const playersRef = useRef(game.players);
+  playersRef.current = game.players;
 
   const t = (key: string) => TEXT[lang][key] ?? TEXT.en[key] ?? key;
   const viewer = game.players.find((p) => p.id === viewerId);
@@ -168,11 +170,12 @@ export function DealOverlay({
 
   useEffect(() => {
     if (stage !== "shuffle" || !deckStageRef.current) return;
-    const myIndex = Math.max(0, game.players.findIndex((p) => p.id === viewerId));
+    const players = playersRef.current;
+    const myIndex = Math.max(0, players.findIndex((p) => p.id === viewerId));
     playCue("deal", muted);
     return startThreeDeckShuffle(
       deckStageRef.current,
-      game.players.map((p) => ({ id: p.id, name: p.name })),
+      players.map((p) => ({ id: p.id, name: p.name })),
       myIndex,
       (phase) => setDealPhase(phase),
       (kind) => playCue(kind, muted),
@@ -180,8 +183,9 @@ export function DealOverlay({
         playCue("coin", muted);
         setStage("reveal");
       },
+      reduceMotion,
     );
-  }, [stage, game.players, viewerId, muted]);
+  }, [stage, game.players.length, viewerId, muted, reduceMotion]);
 
   const phaseTitles = lang === "th"
     ? ["สำรับราชสำนัก", "กำลังสับไพ่", "แจกไพ่ให้ทุกคน", "ชะตาถูกกำหนดแล้ว"]
@@ -242,12 +246,15 @@ export function DealOverlay({
                       <button
                         type="button"
                         className="deck-back-card holo-card"
+                        onPointerMove={(e) => holoPointerMove(e, reduceMotion)}
+                        onPointerLeave={holoPointerLeave}
                         onClick={() => {
                           playCue("reveal", muted);
                           setFlipped((prev) => ({ ...prev, [idx]: true }));
                         }}
                       >
                         <span className="holo-sheen" aria-hidden="true" />
+                        <span className="holo-glare" aria-hidden="true" />
                         <span className="deck-back-card__crest"><Crown size={24} /></span>
                         <span className="deck-back-card__label">{lang === "th" ? "แตะเพื่อพลิกไพ่" : "Tap to flip"}</span>
                       </button>

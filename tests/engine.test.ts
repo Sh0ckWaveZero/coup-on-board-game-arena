@@ -3,15 +3,23 @@ import {
   answerChallenge,
   botChooseAction,
   botChooseBlock,
+  botChooseEmbezzleResponse,
+  botChooseExamine,
+  botChooseExamineCard,
   botChooseExchange,
   botChooseLoss,
   botChooseProof,
+  botChooseStartingFaction,
   botShouldChallenge,
+  chooseExamineCard,
   chooseInfluence,
+  chooseStartingFaction,
+  completeExamine,
   completeExchange,
   createGame,
   respondBlock,
   respondChallenge,
+  respondEmbezzle,
   submitAction,
   viewGameForPlayer,
   type GameState,
@@ -232,6 +240,167 @@ describe("Coup rules and state transitions (TS)", () => {
     const deadView = viewGameForPlayer(game, "p1");
     for (const rival of deadView.players.filter((p) => p.id !== "p1")) {
       expect(rival.influence.every((card) => card.faceUp || card.role === null)).toBe(true);
+    }
+  });
+
+  test("scales deck to 20 cards for 7-8 players and 25 cards for 9-10 players", () => {
+    for (const count of [7, 8, 9, 10]) {
+      const expectedTotal = count <= 8 ? 20 : 25;
+      const game = createGame(definitions(count), "p0");
+      expect(game.deck).toHaveLength(expectedTotal - count * 2);
+    }
+  });
+
+  test("Reformation: factions alternate, restrict targeting/Foreign Aid, and lift restrictions when one faction remains", () => {
+    const game = createGame(definitions(3), "p0", Math.random, { reformation: true });
+    expect(game.phase).toBe("chooseFaction");
+    chooseStartingFaction(game, "p0", "loyalist");
+    expect(game.phase).toBe("action");
+    expect(game.players.map((p) => p.faction)).toEqual(["loyalist", "reformist", "loyalist"]);
+
+    player(game, "p0").coins = 10;
+    expect(() => submitAction(game, "p0", { id: "coup", targetId: "p2" })).toThrow("same faction");
+    submitAction(game, "p0", { id: "coup", targetId: "p1" });
+    chooseInfluence(game, "p1", 0);
+
+    // p1 (Reformist) takes Foreign Aid; p0 (Loyalist) can block, p2 (Loyalist) can block
+    submitAction(game, "p1", { id: "foreignAid" });
+    expect(game.phase).toBe("block");
+    respondBlock(game, "p2", "allow");
+    respondBlock(game, "p0", "allow");
+    expect(player(game, "p1").coins).toBe(4);
+
+    // p2 converts self for 1 coin -> Reserve gets 1; p2 is now Reformist
+    submitAction(game, "p2", { id: "convertSelf" });
+    expect(game.treasuryReserve).toBe(1);
+    expect(player(game, "p2").faction).toBe("reformist");
+
+    // p0 converts p2 back to Loyalist (2 coins -> Reserve gets 3)
+    submitAction(game, "p0", { id: "convertOther", targetId: "p2" });
+    expect(game.treasuryReserve).toBe(3);
+    expect(player(game, "p2").faction).toBe("loyalist");
+
+    // Eliminate p0 naturally via p1's Coup so only p1 (Reformist) and p2 (Loyalist) remain, then convert p2 to Reformist
+    player(game, "p0").influence[1].faceUp = true; // p0 down to 1 card
+    player(game, "p1").coins = 7;
+    submitAction(game, "p1", { id: "coup", targetId: "p0" });
+    chooseInfluence(game, "p0", 0); // p0 eliminated -> turn moves to p2
+
+    // p2 converts self to Reformist -> all survivors are now Reformist -> p1 can Coup p2
+    submitAction(game, "p2", { id: "convertSelf" });
+    expect(player(game, "p2").faction).toBe("reformist");
+    player(game, "p1").coins = 7;
+    submitAction(game, "p1", { id: "coup", targetId: "p2" });
+    expect(game.phase).toBe("loseInfluence");
+  });
+
+  test("Reformation: Embezzle challenge handles both Duke-present failure and no-Duke replacement", () => {
+    const g1 = createGame(definitions(3), "p0", Math.random, { reformation: true });
+    chooseStartingFaction(g1, "p0", "loyalist");
+    g1.treasuryReserve = 4;
+    setHand(g1, "p0", ["duke", "captain"]);
+    submitAction(g1, "p0", { id: "embezzle" });
+    respondChallenge(g1, "p1", "challenge");
+    expect(g1.phase).toBe("loseInfluence");
+    expect(g1.currentResponderId).toBe("p0");
+    chooseInfluence(g1, "p0", 1);
+    expect(g1.treasuryReserve).toBe(4);
+    expect(player(g1, "p0").coins).toBe(2);
+
+    const g2 = createGame(definitions(3), "p0", Math.random, { reformation: true });
+    chooseStartingFaction(g2, "p0", "loyalist");
+    g2.treasuryReserve = 5;
+    setHand(g2, "p0", ["assassin", "contessa"]);
+    submitAction(g2, "p0", { id: "embezzle" });
+    respondChallenge(g2, "p1", "challenge");
+    expect(g2.phase).toBe("embezzleResponse");
+    respondEmbezzle(g2, "p0", "show");
+    expect(g2.phase).toBe("loseInfluence");
+    expect(g2.currentResponderId).toBe("p1");
+    expect(player(g2, "p0").coins).toBe(7);
+    expect(g2.treasuryReserve).toBe(0);
+    chooseInfluence(g2, "p1", 0);
+    expect(g2.phase).toBe("action");
+  });
+
+  test("Reformation: Inquisitor examines 1 card, forces swap, and draws 1 card on Exchange", () => {
+    const game = createGame(definitions(3), "p0", Math.random, { reformation: true });
+    chooseStartingFaction(game, "p0", "loyalist");
+    setHand(game, "p0", ["inquisitor", "duke"]);
+    setHand(game, "p1", ["assassin", "contessa"]);
+
+    submitAction(game, "p0", { id: "examine", targetId: "p1" });
+    passCurrent(game);
+    passCurrent(game);
+    expect(game.phase).toBe("examineSelect");
+    expect(game.currentResponderId).toBe("p1");
+    chooseExamineCard(game, "p1", 0);
+    expect(game.phase).toBe("examine");
+    expect(game.currentResponderId).toBe("p0");
+    expect(viewGameForPlayer(game, "p0").pending?.examine?.role).toBe("assassin");
+    expect(viewGameForPlayer(game, "p2").pending?.examine?.role).toBeNull();
+    completeExamine(game, "p0", "forceSwap");
+    expect(game.phase).toBe("action");
+    expect(game.players[game.turnIndex].id).toBe("p1");
+
+    // Inquisitor exchange draws 1 card
+    submitAction(game, "p1", { id: "exchange" });
+    passCurrent(game);
+    passCurrent(game);
+    expect(game.phase).toBe("exchange");
+    expect(game.pending?.draw).toHaveLength(1);
+    completeExchange(game, "p1", null);
+    expect(game.phase).toBe("action");
+  });
+
+  test("bots finish Reformation games across 2 through 10 seats without getting stuck", () => {
+    const originalRandom = Math.random;
+    let seed = 2026;
+    Math.random = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    try {
+      for (const count of [2, 4, 6, 8, 10]) {
+        const defs = definitions(count, true);
+        const game = createGame(defs, defs[0].id, Math.random, { reformation: true });
+        let steps = 0;
+        while (game.phase !== "finished" && steps < 6000) {
+          steps += 1;
+          if (game.phase === "chooseFaction") {
+            const id = game.currentResponderId!;
+            chooseStartingFaction(game, id, botChooseStartingFaction(game, id));
+          } else if (game.phase === "action") {
+            const id = game.players[game.turnIndex].id;
+            submitAction(game, id, botChooseAction(game, id));
+          } else if (game.phase === "challenge") {
+            const id = game.currentResponderId!;
+            respondChallenge(game, id, botShouldChallenge(game, id) ? "challenge" : "pass");
+          } else if (game.phase === "block") {
+            const id = game.currentResponderId!;
+            const decision = botChooseBlock(game, id);
+            respondBlock(game, id, decision.choice, decision.role ?? null);
+          } else if (game.phase === "prove") {
+            const id = game.currentResponderId!;
+            const decision = botChooseProof(game, id);
+            answerChallenge(game, id, decision.decision, decision.slotIndex ?? null);
+          } else if (game.phase === "loseInfluence") {
+            chooseInfluence(game, game.currentResponderId!, botChooseLoss(game, game.currentResponderId!));
+          } else if (game.phase === "exchange") {
+            completeExchange(game, game.currentResponderId!, botChooseExchange(game, game.currentResponderId!));
+          } else if (game.phase === "examineSelect") {
+            chooseExamineCard(game, game.currentResponderId!, botChooseExamineCard(game, game.currentResponderId!));
+          } else if (game.phase === "examine") {
+            completeExamine(game, game.currentResponderId!, botChooseExamine(game, game.currentResponderId!));
+          } else if (game.phase === "embezzleResponse") {
+            respondEmbezzle(game, game.currentResponderId!, botChooseEmbezzleResponse(game, game.currentResponderId!));
+          }
+        }
+        expect(game.phase).toBe("finished");
+        expect(game.winnerId).not.toBeNull();
+      }
+    } finally {
+      Math.random = originalRandom;
     }
   });
 });

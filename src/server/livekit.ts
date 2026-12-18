@@ -39,7 +39,7 @@ export class RoomConference {
     this.setup ??= service
       .createRoom({
         name: this.roomName,
-        maxParticipants: 6,
+        maxParticipants: 10,
         emptyTimeout: 300,
         departureTimeout: 120,
       })

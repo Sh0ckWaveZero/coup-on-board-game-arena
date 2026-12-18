@@ -27,6 +27,11 @@ export interface ScreenPoint {
   y: number;
 }
 
+function smoothStep(value: number): number {
+  const p = Math.max(0, Math.min(1, value));
+  return p * p * (3 - 2 * p);
+}
+
 interface ActiveAnim {
   update: (dt: number, elapsed: number) => boolean;
   dispose: () => void;
@@ -617,7 +622,7 @@ export class ThreeFxEngine {
   }
 
   /**
-   * ASSASSINATE (ลอบสังหาร) — Phantom Shadow-Crimson Dash -> Twin Crescent X-Slashes at target
+   * ASSASSINATE (ลอบสังหาร) — shadowed threat dash; confirmed loss triggers the slash effect
    */
   spawnAssassinate(from: ScreenPoint, to: ScreenPoint): void {
     if (!this.renderer || this.reducedMotion) return;
@@ -627,18 +632,18 @@ export class ThreeFxEngine {
     const ctrlY = (start.y + end.y) / 2 - 48;
 
     const dashMat = new MeshBasicMaterial({
-      color: 0xff2c3d,
+      color: 0x70101a,
       map: this.streakTex,
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.86,
       blending: AdditiveBlending,
       depthWrite: false,
     });
     const dashCoreMat = new MeshBasicMaterial({
-      color: 0xdff6ff,
+      color: 0xb43a3e,
       map: this.streakTex,
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.72,
       blending: AdditiveBlending,
       depthWrite: false,
     });
@@ -652,29 +657,26 @@ export class ThreeFxEngine {
     this.scene.add(group);
 
     let time = 0;
-    const duration = 0.22;
-    let trailTimer = 0;
-
+    const duration = 0.44;
     this.animations.push({
       update: (dt) => {
         time += dt;
         const p = Math.min(1, time / duration);
-        const inv = 1 - p;
-        const x = inv * inv * start.x + 2 * inv * p * ctrlX + p * p * end.x;
-        const y = inv * inv * start.y + 2 * inv * p * ctrlY + p * p * end.y;
-        const tx = 2 * inv * (ctrlX - start.x) + 2 * p * (end.x - ctrlX);
-        const ty = 2 * inv * (ctrlY - start.y) + 2 * p * (end.y - ctrlY);
+        const motionP = smoothStep(p);
+        const inv = 1 - motionP;
+        const x = inv * inv * start.x + 2 * inv * motionP * ctrlX + motionP * motionP * end.x;
+        const y = inv * inv * start.y + 2 * inv * motionP * ctrlY + motionP * motionP * end.y;
+        const tx = 2 * inv * (ctrlX - start.x) + 2 * motionP * (end.x - ctrlX);
+        const ty = 2 * inv * (ctrlY - start.y) + 2 * motionP * (end.y - ctrlY);
         group.position.set(x, y, 96);
         group.rotation.z = Math.atan2(ty, tx);
 
-        trailTimer += dt;
-        if (trailTimer > 0.028) {
-          trailTimer = 0;
-          this.spawnBurst(this.toScreen(x, y), 0xff3b4a, 4, 65, 10, 0.3);
-        }
+        const fade = 1 - smoothStep((p - 0.72) / 0.28);
+        dashMat.opacity = 0.86 * fade;
+        dashCoreMat.opacity = 0.72 * fade;
 
         if (p >= 1) {
-          this.spawnAssassinateSlash(to);
+          this.spawnAssassinateThreat(to);
           return false;
         }
         return true;
@@ -687,15 +689,66 @@ export class ThreeFxEngine {
     });
   }
 
-  /** Twin razor-sharp Crescent X-Slashes + steel glint centered on target */
+  /** A spreading shadow mark warns the target while the table can still block or challenge. */
+  private spawnAssassinateThreat(targetPoint: ScreenPoint): void {
+    if (!this.renderer || this.reducedMotion) return;
+    const pos = this.toWorld(targetPoint);
+    const shadowMat = new MeshBasicMaterial({
+      color: 0x25070b,
+      map: this.glowTex,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const rimMat = new MeshBasicMaterial({
+      color: 0x8d1721,
+      map: this.glowTex,
+      transparent: true,
+      opacity: 0,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const shadow = new Mesh(this.planeGeo, shadowMat);
+    const rim = new Mesh(this.planeGeo, rimMat);
+    shadow.position.set(pos.x, pos.y, 108);
+    rim.position.set(pos.x, pos.y, 109);
+    shadow.scale.set(18, 18, 1);
+    rim.scale.set(12, 12, 1);
+    this.scene.add(shadow, rim);
+
+    let time = 0;
+    const duration = 0.88;
+    this.animations.push({
+      update: (dt) => {
+        time += dt;
+        const p = Math.min(1, time / duration);
+        const eased = smoothStep(p);
+        const size = 28 + eased * 168;
+        shadow.scale.set(size, size, 1);
+        rim.scale.set(size * 0.76, size * 0.76, 1);
+        const fadeIn = smoothStep(p / 0.26);
+        const fadeOut = 1 - smoothStep((p - 0.38) / 0.62);
+        shadowMat.opacity = 0.62 * fadeIn * fadeOut;
+        rimMat.opacity = 0.3 * fadeIn * fadeOut;
+        return p < 1;
+      },
+      dispose: () => {
+        this.scene.remove(shadow, rim);
+        shadowMat.dispose();
+        rimMat.dispose();
+      },
+    });
+  }
+
+  /** Two deep crimson cuts and a muted red impact centered on the target. */
   spawnAssassinateSlash(targetPoint: ScreenPoint | null): void {
     if (!this.renderer || this.reducedMotion) return;
     const centerPt = targetPoint ?? { x: this.w / 2, y: this.h / 2 };
     const pos = this.toWorld(centerPt);
 
     const slashes = [
-      { delay: 0, startRot: 0.45, sweep: -1.1, color: 0xff2b3c, coreColor: 0xfff0f0, size: 220, flipX: 1 },
-      { delay: 0.095, startRot: -0.35, sweep: 1.15, color: 0x9ce3ff, coreColor: 0xffffff, size: 205, flipX: -1 },
+      { delay: 0, startRot: 0.45, sweep: -1.1, color: 0x901522, coreColor: 0xd34a4d, size: 220, flipX: 1 },
+      { delay: 0.16, startRot: -0.35, sweep: 1.15, color: 0x681018, coreColor: 0xa92832, size: 205, flipX: -1 },
     ];
 
     slashes.forEach((cfg) => {
@@ -740,8 +793,7 @@ export class ThreeFxEngine {
       this.scene.add(glint);
 
       let time = -cfg.delay;
-      const duration = 0.44;
-      let bursted = false;
+      const duration = 0.58;
 
       this.animations.push({
         update: (dt) => {
@@ -753,26 +805,19 @@ export class ThreeFxEngine {
           }
           grp.visible = true;
           glint.visible = true;
-          if (!bursted) {
-            bursted = true;
-            this.spawnFlash(centerPt, cfg.color, 175, 0.28, 108);
-            this.spawnBurst(centerPt, cfg.color, 26, 230, 11, 0.56);
-            this.spawnBurst(centerPt, 0xffffff, 10, 180, 7, 0.42);
-          }
 
           const p = Math.min(1, time / duration);
-          const eased = 1 - (1 - p) ** 3;
+          const eased = smoothStep(p);
           grp.rotation.z = cfg.startRot + cfg.sweep * eased;
-          const sc = 0.62 + eased * 0.52;
+          const sc = 0.82 + eased * 0.3;
           grp.scale.setScalar(sc);
 
-          const alpha = p < 0.16 ? p / 0.16 : Math.max(0, (1 - (p - 0.16) / 0.84) ** 1.4);
-          outerMat.opacity = alpha * 0.96;
-          innerMat.opacity = alpha * 0.9;
+          const alpha = smoothStep(p / 0.22) * (1 - smoothStep((p - 0.28) / 0.72));
+          outerMat.opacity = alpha * 0.78;
+          innerMat.opacity = alpha * 0.5;
 
-          const gp = Math.min(1, p * 1.45);
-          glint.scale.set(80 + gp * 260, Math.max(2, (1 - gp) * 18), 1);
-          glintMat.opacity = gp < 0.2 ? gp / 0.2 : Math.max(0, 1 - (gp - 0.2) / 0.8);
+          glint.scale.set(80 + eased * 260, Math.max(2, (1 - eased) * 18), 1);
+          glintMat.opacity = alpha * 0.42;
 
           return p < 1;
         },
@@ -786,7 +831,6 @@ export class ThreeFxEngine {
       });
     });
 
-    this.spawnShockwave(centerPt, 0xff3242, 2.4, false, 0.5);
   }
 
   /**
@@ -1121,18 +1165,22 @@ export class ThreeFxEngine {
   spawnVictory(winnerPoint?: ScreenPoint | null): void {
     if (!this.renderer || this.reducedMotion) return;
     const focal: ScreenPoint = winnerPoint ?? { x: this.w / 2, y: this.h * 0.42 };
+    const stageCenter: ScreenPoint = { x: this.w / 2, y: this.h * 0.39 };
 
-    // 1. Royal Golden Seal & Shockwaves at the winner
-    this.spawnFlash(focal, 0xfff5d4, 280, 0.55, 108);
-    this.spawnFlash(focal, 0xffc857, 360, 0.78, 104);
-    this.spawnSigil(focal, 0xffe08a, 280, 1.15, 1.4, 0);
-    this.spawnSigil(focal, 0xffb84d, 220, 0.95, -1.8, 0.14);
-    this.spawnShockwave(focal, 0xffe08a, 4.2, false, 0.85, 0);
-    this.spawnShockwave(focal, 0xffb648, 3.3, true, 0.78, 0.12);
-    this.spawnShockwave(focal, 0xfff3c8, 2.5, false, 0.7, 0.24);
+    // 1. Large stage-wide flare, then a royal golden seal at the winner
+    this.spawnFlash(stageCenter, 0xffe7ae, 310, 0.72, 110);
+    this.spawnShockwave(stageCenter, 0xffd678, 5.4, false, 1.02, 0.06);
+    this.spawnBurst(stageCenter, 0xffedbf, 48, 240, 13, 0.92);
+    this.spawnFlash(focal, 0xfff5d4, 340, 0.62, 108);
+    this.spawnFlash(focal, 0xffc857, 420, 0.84, 104);
+    this.spawnSigil(focal, 0xffe08a, 330, 1.2, 1.4, 0);
+    this.spawnSigil(focal, 0xffb84d, 260, 1.0, -1.8, 0.12);
+    this.spawnShockwave(focal, 0xffe08a, 5.0, false, 0.92, 0);
+    this.spawnShockwave(focal, 0xffb648, 3.9, true, 0.86, 0.1);
+    this.spawnShockwave(focal, 0xfff3c8, 3.1, false, 0.8, 0.2);
 
-    // 2. 3D Gold Coin Fountain erupting upward
-    const coinCount = 16;
+    // 2. Brighter 3D gold coin fountain erupting across the stage
+    const coinCount = 22;
     for (let i = 0; i < coinCount; i += 1) {
       const outerMat = new MeshStandardMaterial({
         color: i % 3 === 0 ? 0xffe694 : 0xf4c960,
@@ -1195,9 +1243,9 @@ export class ThreeFxEngine {
       });
     }
 
-    // 3. Tumbling 3D Royal Gold & Champagne Confetti Shards
+    // 3. Tumbling royal gold and champagne confetti
     const shardPalette = [0xffdf7a, 0xfff4d0, 0xf2b54b, 0xff9e68, 0xd8a84a];
-    for (let i = 0; i < 28; i += 1) {
+    for (let i = 0; i < 42; i += 1) {
       const col = shardPalette[i % shardPalette.length];
       const mat = new MeshStandardMaterial({
         color: col,
@@ -1252,6 +1300,8 @@ export class ThreeFxEngine {
       { delay: 0.28, pt: { x: this.w * 0.26, y: this.h * 0.28 }, col: 0xffe8a3 },
       { delay: 0.54, pt: { x: this.w * 0.74, y: this.h * 0.26 }, col: 0xffb36b },
       { delay: 0.84, pt: { x: this.w * 0.5, y: this.h * 0.22 }, col: 0xfff4cc },
+      { delay: 1.08, pt: { x: this.w * 0.14, y: this.h * 0.44 }, col: 0xffd77a },
+      { delay: 1.26, pt: { x: this.w * 0.86, y: this.h * 0.44 }, col: 0xffd77a },
     ];
     for (const fw of fireworks) {
       let elapsed = 0;
