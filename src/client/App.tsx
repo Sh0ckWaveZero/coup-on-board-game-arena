@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import {
   ArrowRight,
   BarChart3,
@@ -166,6 +166,7 @@ function renderLogTokens(rawLine: string, lang: Lang, playerNames: string[]) {
   const text = formatLog(rawLine, lang);
   const roleMap = new Map(ALL_ROLE_IDS.map((id) => [ROLES[id].name, ROLES[id].color]));
   const sortedNames = [...new Set(playerNames.filter(Boolean))].sort((a, b) => b.length - a.length);
+  const nameSet = new Set(sortedNames);
   const parts: React.ReactNode[] = [];
   const escapedNames = sortedNames.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const rolePattern = ALL_ROLE_IDS.map((id) => ROLES[id].name).join("|");
@@ -184,7 +185,7 @@ function renderLogTokens(rawLine: string, lang: Lang, playerNames: string[]) {
       parts.push(<span key={key++} className="log-role" style={{ "--role-color": roleColor } as CSSProperties}>{token}</span>);
     } else if (/^\d+\s*(?:เหรียญ|coins?)$/i.test(token)) {
       parts.push(<span key={key++} className="log-coin">{token}</span>);
-    } else if (sortedNames.includes(token)) {
+    } else if (nameSet.has(token)) {
       parts.push(<strong key={key++} className="log-player">{token}</strong>);
     } else {
       parts.push(token);
@@ -299,6 +300,8 @@ export function App() {
 
   const engineRef = useRef<GameState | null>(null);
   const socketRef = useRef<WebSocket | null>(null);
+  const pingTimerRef = useRef<number>(0);
+  const disposeSocketRef = useRef<(() => void) | null>(null);
   const suppressReconnectRef = useRef(false);
   const reconnectTimerRef = useRef<number>(0);
   const reconnectAttemptRef = useRef(0);
@@ -323,6 +326,7 @@ export function App() {
   const isSpectatorRef = useRef(isSpectator);
   const soloMatchIdRef = useRef("");
   const recordedMatchKeyRef = useRef("");
+  const playerStatsRef = useRef(playerStats);
   const matchDeltaRef = useRef<MatchDelta>({
     challengesMade: 0,
     challengesWon: 0,
@@ -334,13 +338,19 @@ export function App() {
   });
   const activeBluffRef = useRef(false);
   const activeChallengeRef = useRef(false);
-  langRef.current = lang;
-  mutedRef.current = muted;
-  reduceMotionRef.current = reduceMotion;
-  myIdRef.current = myId;
-  isSpectatorRef.current = isSpectator;
-  latestGameRef.current = game;
-  chatOpenRef.current = chatOpen;
+  // Mirror state into refs after every commit so callbacks, timers and socket
+  // listeners always read the latest committed value (layout effects run before
+  // passive effects and before control returns to the event loop).
+  useLayoutEffect(() => {
+    langRef.current = lang;
+    mutedRef.current = muted;
+    reduceMotionRef.current = reduceMotion;
+    myIdRef.current = myId;
+    isSpectatorRef.current = isSpectator;
+    latestGameRef.current = game;
+    chatOpenRef.current = chatOpen;
+    playerStatsRef.current = playerStats;
+  });
 
   const resetMatchTracking = useCallback(() => {
     activeBluffRef.current = false;
@@ -706,8 +716,9 @@ export function App() {
       const nextSelf = game.players.find((p) => p.id === myId);
       if (prevSelf && nextSelf && prev.phase !== "exchange") {
         const newlyReplaced: number[] = [];
+        const prevSelfByIndex = new Map(prevSelf.influence.map((c) => [c.index, c]));
         for (const card of nextSelf.influence) {
-          const oldCard = prevSelf.influence.find((c) => c.index === card.index);
+          const oldCard = prevSelfByIndex.get(card.index);
           if (oldCard && !card.faceUp && card.role && oldCard.role && card.role !== oldCard.role) {
             newlyReplaced.push(card.index);
           }
@@ -976,6 +987,15 @@ export function App() {
     const protocol = location.protocol === "https:" ? "wss:" : "ws:";
     const socket = new WebSocket(`${protocol}//${location.host}${appBasePath()}ws`);
     socketRef.current = socket;
+    // Explicit dispose path for this connection: stop the ping timer and close the socket.
+    // Invoked by the unmount cleanup effect below; socketRef.current is nulled first so the
+    // socket's own close handler never schedules a reconnect for a disposed connection.
+    disposeSocketRef.current = () => {
+      window.clearInterval(pingTimerRef.current);
+      pingTimerRef.current = 0;
+      socketRef.current = null;
+      try { socket.close(1000, "Component unmounted"); } catch {}
+    };
     if (prevSock && prevSock !== socket && (prevSock.readyState === WebSocket.OPEN || prevSock.readyState === WebSocket.CONNECTING)) {
       try { prevSock.close(1000, "Superseded"); } catch {}
     }
@@ -989,6 +1009,7 @@ export function App() {
           socket.send(JSON.stringify({ type: "ping" }));
         }
       }, 25_000);
+      pingTimerRef.current = pingTimer;
       const existingId = args.playerId || sessionStorage.getItem("court-player-id");
       const existingRoom = args.roomId || sessionStorage.getItem("court-room-id");
       if (mode !== "spectate" && existingId && existingRoom && (mode === "resume" || args.roomCode === existingRoom)) {
@@ -1005,6 +1026,7 @@ export function App() {
     socket.addEventListener("message", (event) => {
       let data: Record<string, unknown>;
       try { data = JSON.parse(String(event.data)); } catch { return; }
+      const sessionPlayerId = sessionStorage.getItem("court-player-id");
 
       if (data.type === "joined") {
         reconnectAttemptRef.current = 0;
@@ -1027,7 +1049,7 @@ export function App() {
         history.replaceState(null, "", `${appBasePath()}?room=${encodeURIComponent(rId)}`);
         setToast(null);
       } else if (data.type === "livekit-ticket") {
-        const pId = sessionStorage.getItem("court-player-id") || myIdRef.current || "";
+        const pId = sessionPlayerId || myIdRef.current || "";
         void ensureLiveMedia().then((client) => client.connect(String(data.url), String(data.token), pId));
       } else if (data.type === "resume-declined") {
         suppressReconnectRef.current = true;
@@ -1045,7 +1067,7 @@ export function App() {
         setRoomId(lobbyMsg.roomId);
         setLobby(lobbyMsg);
         setRoomHostId(lobbyMsg.hostId);
-        setIsHost(!isSpectatorRef.current && lobbyMsg.hostId === (sessionStorage.getItem("court-player-id") || myIdRef.current));
+        setIsHost(!isSpectatorRef.current && lobbyMsg.hostId === (sessionPlayerId || myIdRef.current));
         setLivekitEnabled(Boolean(lobbyMsg.livekitEnabled));
         setSpectatorCount(Array.isArray(lobbyMsg.spectators) ? lobbyMsg.spectators.length : 0);
         if (lobbyMsg.scores) setScores(lobbyMsg.scores);
@@ -1057,7 +1079,7 @@ export function App() {
       } else if (data.type === "roster") {
         if (typeof data.hostId === "string") {
           setRoomHostId(data.hostId);
-          setIsHost(!isSpectatorRef.current && data.hostId === (sessionStorage.getItem("court-player-id") || myIdRef.current));
+          setIsHost(!isSpectatorRef.current && data.hostId === (sessionPlayerId || myIdRef.current));
         }
         if (typeof data.livekitEnabled === "boolean") setLivekitEnabled(data.livekitEnabled);
         if (Array.isArray(data.spectators)) setSpectatorCount(data.spectators.length);
@@ -1107,7 +1129,7 @@ export function App() {
         if (Array.isArray(data.chat)) setChatMessages(data.chat as ChatEntry[]);
         if (typeof data.hostId === "string") {
           setRoomHostId(data.hostId);
-          setIsHost(!isSpectatorRef.current && data.hostId === (sessionStorage.getItem("court-player-id") || myIdRef.current));
+          setIsHost(!isSpectatorRef.current && data.hostId === (sessionPlayerId || myIdRef.current));
         }
         if (!isSpectatorRef.current && (!prevState || prevState.phase === "finished") && nextState.turnNumber === 1 && nextState.phase !== "finished") {
           resetMatchTracking();
@@ -1138,6 +1160,7 @@ export function App() {
 
     socket.addEventListener("close", (ev) => {
       window.clearInterval(pingTimer);
+      if (pingTimerRef.current === pingTimer) pingTimerRef.current = 0;
       if (socketRef.current !== socket) return;
       if (ev.code === 4001 || ev.code === 4002 || ev.reason === "Session resumed in another tab" || ev.reason === "Removed by host") {
         suppressReconnectRef.current = true;
@@ -1165,6 +1188,15 @@ export function App() {
     window.addEventListener("online", onOnline);
     return () => window.removeEventListener("online", onOnline);
   }, [connectRoom]);
+
+  // Disconnect the room socket, stop its ping timer, and cancel any pending reconnect timer when the component unmounts
+  useEffect(() => {
+    return () => {
+      window.clearTimeout(reconnectTimerRef.current);
+      disposeSocketRef.current?.();
+      disposeSocketRef.current = null;
+    };
+  }, []);
 
   // Restore session on reload (Online Room OR Solo Game)
   useEffect(() => {
@@ -1341,9 +1373,10 @@ export function App() {
       if (recordedMatchKeyRef.current === key) return;
       recordedMatchKeyRef.current = key;
       const winnerName = game.players.find((p) => p.id === game.winnerId)?.name ?? "";
-      setPlayerStats((cur) =>
+      const delta = matchDeltaRef.current;
+      setPlayerStats(
         recordFinishedMatch(
-          cur,
+          playerStatsRef.current,
           {
             mode: game.reformation ? "reformation" : "classic",
             channel: roomId ? "online" : "solo",
@@ -1352,7 +1385,7 @@ export function App() {
             turns: game.turnNumber,
             winnerName,
           },
-          matchDeltaRef.current,
+          delta,
           key,
         ),
       );
@@ -1390,7 +1423,7 @@ export function App() {
       if (!window.confirm(msg)) return;
     }
     restartGame();
-  }, [screen, game?.phase, lang, roomId, restartGame]);
+  }, [screen, game?.phase, lang, roomId, restartGame, isSpectator]);
 
   // Close open modals with Escape and close audio dropdown on outside click / Escape
   useEffect(() => {
@@ -1492,10 +1525,10 @@ export function App() {
     const online = Boolean(roomId) || setupTab === "create" || setupTab === "join" || screen === "lobby";
     return (
       <header className="topbar">
-        <a className="brand" href="#" onClick={(e) => { e.preventDefault(); confirmLeaveAndRestart(); }}>
+        <button type="button" className="brand" data-no-tap onClick={confirmLeaveAndRestart}>
           <span className="brand__sigil"><Crown size={20} /></span>
           <span className="brand__word">COUP<span>COURT OF ASHES</span></span>
-        </a>
+        </button>
         <div className="topbar__right">
           <span className="table-chip"><i className="live-dot" />{online ? t("online") : t("local")}</span>
           {roomId && (screen === "lobby" || screen === "game") && (
@@ -1603,16 +1636,14 @@ export function App() {
             className="icon-button"
             aria-pressed={!reduceMotion}
             onClick={() => {
-              setReduceMotion((r) => {
-                const next = !r;
-                showToast(
-                  next
-                    ? (lang === "th" ? "ปิดเอฟเฟกต์และบทนำ (โหมดลดแอนิเมชัน)" : "FX & intro off (reduced motion)")
-                    : (lang === "th" ? "เปิดเอฟเฟกต์และบทนำแล้ว" : "FX & intro enabled"),
-                  false,
-                );
-                return next;
-              });
+              const next = !reduceMotion;
+              setReduceMotion(next);
+              showToast(
+                next
+                  ? (lang === "th" ? "ปิดเอฟเฟกต์และบทนำ (โหมดลดแอนิเมชัน)" : "FX & intro off (reduced motion)")
+                  : (lang === "th" ? "เปิดเอฟเฟกต์และบทนำแล้ว" : "FX & intro enabled"),
+                false,
+              );
             }}
             aria-label={t("motion")}
             title={reduceMotion
@@ -2264,8 +2295,11 @@ export function App() {
           ? (lang === "th" ? `รอ ${waitingPlayer.name} (${waitingPhaseLabel})…` : `Waiting for ${waitingPlayer.name} (${waitingPhaseLabel})…`)
           : t("waiting");
         const activeActionObj = handCoins >= 10 ? ACTIONS.find((a) => a.id === "coup")! : ACTIONS.find((a) => a.id === selectedAction) ?? ACTIONS[0];
+        const activeActionTargetsRival = activeActionObj.kind.includes("target");
         const activeFactionCount = new Set(game.players.filter((p) => p.alive && p.faction).map((p) => p.faction)).size;
         const playerNames = game.players.map((p) => p.name);
+        const afkIdSet = new Set(afkIds);
+        const unopenedSlotSet = new Set(unopenedSlots);
         const liveMoveText = (() => {
           if (isWinner) return `${winnerPlayer?.name ?? ""} ${t("winner")}`.trim();
           const p = game.pending;
@@ -2432,14 +2466,18 @@ export function App() {
                         const isWaiting = waitingPlayerId === player.id;
                         const isYou = player.id === myId;
                         const factionRestricted = game.reformation && activeFactionCount > 1 && activeActionObj.id !== "convertOther";
-                        const targetable = isMyAction && !isYou && player.alive && activeActionObj.kind.includes("target") && (!factionRestricted || player.faction !== hand?.faction);
+                        const targetable = isMyAction && !isYou && player.alive && activeActionTargetsRival && (!factionRestricted || player.faction !== hand?.faction);
                         const targeted = targetable && selectedTarget === player.id;
                         return (
                           <article
                             key={player.id}
                             data-seat-player={player.id}
                             className={`seat-card${active ? " is-active" : ""}${seatIsWinner ? " is-winner" : ""}${isWaiting ? " is-waiting-action" : ""}${isYou ? " is-you" : ""}${player.alive ? "" : " is-out"}${targetable ? " is-targetable" : ""}${targeted ? " is-targeted" : ""}`}
+                            role={targetable ? "button" : undefined}
+                            tabIndex={targetable ? 0 : undefined}
+                            aria-pressed={targetable ? targeted : undefined}
                             onClick={targetable ? () => { setSelectedTarget(player.id); setTurnModalHidden(false); } : undefined}
+                            onKeyDown={targetable ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelectedTarget(player.id); setTurnModalHidden(false); } } : undefined}
                           >
                             {isWaiting && <span className="seat-waiting-scan" aria-hidden="true" />}
                             {seatIsWinner && (
@@ -2468,7 +2506,7 @@ export function App() {
                                   {roomId && (scores[player.id] ?? 0) > 0 && (
                                     <span className="seat-wins" title={lang === "th" ? "จำนวนครั้งที่ชนะ" : "Wins"}>★ {scores[player.id]}</span>
                                   )}
-                                  {afkIds.includes(player.id) && <span className="seat-afk">AFK · BOT</span>}
+                                  {afkIdSet.has(player.id) && <span className="seat-afk">AFK · BOT</span>}
                                 </strong>
                                 {seatIsWinner ? (
                                   <span className="seat-winner-pill">
@@ -2608,7 +2646,7 @@ export function App() {
                       </div>
                       <div className="hand-cards">
                         {(hand?.influence ?? []).map((card) =>
-                          card.role && !card.faceUp && !isWinner && unopenedSlots.includes(card.index) ? (
+                          card.role && !card.faceUp && !isWinner && unopenedSlotSet.has(card.index) ? (
                             <button
                               key={card.index}
                               type="button"
@@ -2768,9 +2806,9 @@ export function App() {
 
             {replacementDraw && !dealActive && !isWinner && (
               <div className="turn-modal-backdrop turn-modal-backdrop--top is-entering">
-                <div className="turn-modal draw-ritual-modal is-entering" role="dialog" aria-modal="true">
+                <div className="turn-modal draw-ritual-modal is-entering" role="dialog" aria-modal="true" aria-labelledby="draw-ritual-modal-title">
                   <div className="draw-ritual-modal__head">
-                    <span className="eyebrow">
+                    <span id="draw-ritual-modal-title" className="eyebrow">
                       {lang === "th" ? "ไพ่ทดแทน · จั่วใบใหม่" : "REPLACEMENT CARD · DRAW NEW CARD"}
                     </span>
                     <h3>
@@ -2902,12 +2940,12 @@ export function App() {
 
       {showReference && (
         <div className="turn-modal-backdrop is-entering" onClick={(e) => { if (e.target === e.currentTarget) setShowReference(false); }}>
-          <div className="card-dialog-modal reference-modal" role="dialog" aria-modal="true">
+          <div className="card-dialog-modal reference-modal" role="dialog" aria-modal="true" aria-labelledby="reference-modal-title">
             <button type="button" className="card-viewer__close" onClick={() => setShowReference(false)} aria-label={t("close")}>
               <X size={20} />
             </button>
             <div className="panel-card__heading">
-              <span className="eyebrow">{t("reference")}</span>
+              <span id="reference-modal-title" className="eyebrow">{t("reference")}</span>
               <span className="reference-count">05</span>
             </div>
             <p className="reference-subtitle">{t("referenceSubtitle")}</p>

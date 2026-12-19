@@ -80,7 +80,7 @@ svg { display: block; }
 .skip-link:focus { transform: translateY(0); }
 
 .topbar { width: min(1760px, calc(100% - clamp(28px, 4vw, 96px))); height: 76px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); }
-.brand { display: inline-flex; gap: 11px; align-items: center; text-decoration: none; }
+.brand { display: inline-flex; gap: 11px; align-items: center; text-decoration: none; background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: inherit; cursor: pointer; }
 .brand__sigil { width: 37px; height: 37px; padding: 7px; display: grid; place-items: center; color: var(--gold); border: 1px solid var(--line-bright); transform: rotate(45deg); }
 .brand__sigil svg { width: 21px; height: 21px; transform: rotate(-45deg); }
 .brand__word { font: 1.125rem/1 var(--serif); letter-spacing: .14em; color: #f2eedf; }
@@ -983,6 +983,7 @@ svg { display: block; }
 /* Interactive targeting & tabletop FX animations */
 .seat-card.is-targetable { cursor: pointer; border-color: rgba(235, 213, 150, .55); box-shadow: 0 0 0 1px rgba(235, 213, 150, .2); }
 .seat-card.is-targetable:hover { border-color: var(--gold-hi); background: rgba(198, 173, 116, .16); transform: translateY(-2px); }
+.seat-card[role="button"]:focus-visible { outline: 3px solid var(--gold-hi); outline-offset: 4px; }
 .seat-card.is-targeted { border-color: #ef6c5d; background: rgba(173, 81, 72, .24); box-shadow: 0 0 18px rgba(223, 120, 109, .34), inset 0 0 0 1px rgba(239, 108, 93, .55); }
 
 .fx-layer { position: fixed; inset: 0; z-index: 60; pointer-events: none; overflow: hidden; }

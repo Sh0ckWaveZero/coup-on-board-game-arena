@@ -58,6 +58,7 @@ function renderFormattedLine(rawLine: string, lang: Lang, playerNames: string[])
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   let key = 0;
+  const sortedNameSet = new Set(sortedNames);
   while ((match = tokenRegex.exec(text)) !== null) {
     if (match.index > lastIndex) parts.push(text.slice(lastIndex, match.index));
     const token = match[0];
@@ -70,7 +71,7 @@ function renderFormattedLine(rawLine: string, lang: Lang, playerNames: string[])
       );
     } else if (/^\d+\s*(?:เหรียญ|coins?)$/i.test(token)) {
       parts.push(<span key={key++} className="log-coin">{token}</span>);
-    } else if (sortedNames.includes(token)) {
+    } else if (sortedNameSet.has(token)) {
       parts.push(<strong key={key++} className="log-player">{token}</strong>);
     } else {
       parts.push(token);

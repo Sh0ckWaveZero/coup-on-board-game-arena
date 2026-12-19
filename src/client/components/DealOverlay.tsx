@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowRight, ChevronsRight, Crown } from "lucide-react";
 import { ROLES, TEXT, type GameView, type Lang } from "../../shared/engine";
 import { playCue } from "../audio";
@@ -142,7 +142,9 @@ export function DealOverlay({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const deckStageRef = useRef<HTMLDivElement>(null);
   const playersRef = useRef(game.players);
-  playersRef.current = game.players;
+  useLayoutEffect(() => {
+    playersRef.current = game.players;
+  });
 
   const t = (key: string) => TEXT[lang][key] ?? TEXT.en[key] ?? key;
   const viewer = game.players.find((p) => p.id === viewerId);
@@ -274,7 +276,7 @@ export function DealOverlay({
             <div className="deal-flip-stage">
               <div className="deal-flip-grid">
                 {ownCards.map((card, idx) => (
-                  <div className="deal-flip-slot" key={idx}>
+                  <div className="deal-flip-slot" key={card.index}>
                     {!flipped[idx] ? (
                       <button
                         type="button"

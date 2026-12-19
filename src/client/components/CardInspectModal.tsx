@@ -177,13 +177,12 @@ export function CardInspectModal({
 
   useEffect(() => {
     if (reduceMotion || !gyroEnabled || !effectiveGyroGranted) return;
+    const card = portraitRef.current?.querySelector<HTMLElement>(".holo-card");
     const stop = subscribeGyroTilt((x, y) => {
-      const card = portraitRef.current?.querySelector<HTMLElement>(".holo-card");
       if (card && !pointerDraggingRef.current) applyHoloAtPoint(card, x, y, true);
     });
     return () => {
       stop();
-      const card = portraitRef.current?.querySelector<HTMLElement>(".holo-card");
       if (card) clearHoloTilt(card);
     };
   }, [role, reduceMotion, gyroEnabled, effectiveGyroGranted]);

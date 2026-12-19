@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Pause, Play, RotateCcw, Volume2, X } from "lucide-react";
 import { setBgmDuck, unlockAudio } from "../audio";
 import type { Lang } from "../../shared/engine";
@@ -64,11 +64,13 @@ export function RulesModal({ lang, showReformationRules, closeLabel, onClose }: 
   const audioUrl = rulesAudioUrls[lang];
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const trackUrlRef = useRef(audioUrl);
-  trackUrlRef.current = audioUrl;
   const reformationRef = useRef(showReformationRules);
-  reformationRef.current = showReformationRules;
   const classicEndRef = useRef(track.classicEndSec);
-  classicEndRef.current = track.classicEndSec;
+  useLayoutEffect(() => {
+    trackUrlRef.current = audioUrl;
+    reformationRef.current = showReformationRules;
+    classicEndRef.current = track.classicEndSec;
+  });
   const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -102,36 +104,38 @@ export function RulesModal({ lang, showReformationRules, closeLabel, onClose }: 
     setBgmDuck(false);
   }, []);
 
+  const disposerRef = useRef<(() => void) | null>(null);
+
   const ensureAudio = useCallback((): HTMLAudioElement => {
     if (audioRef.current) return audioRef.current;
     const audio = new Audio(trackUrlRef.current);
     audio.preload = "none";
     audio.volume = 1;
-    audio.addEventListener("waiting", () => setLoading(true));
-    audio.addEventListener("canplay", () => setLoading(false));
-    audio.addEventListener("playing", () => {
+    const onWaiting = () => setLoading(true);
+    const onCanPlay = () => setLoading(false);
+    const onPlaying = () => {
       setLoading(false);
       setPlaying(true);
       setBgmDuck(true);
-    });
-    audio.addEventListener("pause", () => {
+    };
+    const onPause = () => {
       setPlaying(false);
       setLoading(false);
       setBgmDuck(false);
-    });
-    audio.addEventListener("ended", () => {
+    };
+    const onEnded = () => {
       setPlaying(false);
       setLoading(false);
       setCurrentTime(0);
       setBgmDuck(false);
-    });
-    audio.addEventListener("error", () => {
+    };
+    const onError = () => {
       setAudioError(true);
       setPlaying(false);
       setLoading(false);
       setBgmDuck(false);
-    });
-    audio.addEventListener("timeupdate", () => {
+    };
+    const onTimeUpdate = () => {
       if (!reformationRef.current && audio.currentTime >= classicEndRef.current) {
         audio.pause();
         audio.currentTime = 0;
@@ -139,10 +143,29 @@ export function RulesModal({ lang, showReformationRules, closeLabel, onClose }: 
         return;
       }
       setCurrentTime(audio.currentTime);
-    });
+    };
+    audio.addEventListener("waiting", onWaiting);
+    audio.addEventListener("canplay", onCanPlay);
+    audio.addEventListener("playing", onPlaying);
+    audio.addEventListener("pause", onPause);
+    audio.addEventListener("ended", onEnded);
+    audio.addEventListener("error", onError);
+    audio.addEventListener("timeupdate", onTimeUpdate);
     audioRef.current = audio;
+    disposerRef.current = () => {
+      audio.pause();
+      audio.removeEventListener("waiting", onWaiting);
+      audio.removeEventListener("canplay", onCanPlay);
+      audio.removeEventListener("playing", onPlaying);
+      audio.removeEventListener("pause", onPause);
+      audio.removeEventListener("ended", onEnded);
+      audio.removeEventListener("error", onError);
+      audio.removeEventListener("timeupdate", onTimeUpdate);
+    };
     return audio;
   }, []);
+
+  useEffect(() => () => disposerRef.current?.(), []);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -303,9 +326,11 @@ export function RulesModal({ lang, showReformationRules, closeLabel, onClose }: 
     onClose();
   }, [stopNarration, onClose]);
 
+  const activeRuleNums = new Set(activeChapter?.ruleNumbers ?? []);
+
   return (
     <div className="turn-modal-backdrop is-entering" onClick={(e) => { if (e.target === e.currentTarget) handleClose(); }}>
-      <div className="card-dialog-modal rules-modal" role="dialog" aria-modal="true">
+      <div className="card-dialog-modal rules-modal" role="dialog" aria-modal="true" aria-labelledby="rules-modal-title">
         <button type="button" className="card-viewer__close" onClick={handleClose} aria-label={closeLabel}>
           <X size={20} />
         </button>
@@ -315,7 +340,7 @@ export function RulesModal({ lang, showReformationRules, closeLabel, onClose }: 
               ? "ผู้เล่น 2–10 คน · ไพ่ในกอง 15 / 20 / 25 ใบ"
               : "2–10 PLAYERS · 15 / 20 / 25 COURT CARDS"}
           </p>
-          <h2>{th ? "กติกาแห่งราชสำนัก" : "Rules of the court"}</h2>
+          <h2 id="rules-modal-title">{th ? "กติกาแห่งราชสำนัก" : "Rules of the court"}</h2>
           <p className="rule-lead">
             {th
               ? "เป็นผู้เล่นคนสุดท้ายที่ยังมีไพ่คว่ำเหลืออยู่ เหรียญเปิดเผยต่อทุกคน ส่วนไพ่ของคุณเป็นความลับ"
@@ -411,7 +436,7 @@ export function RulesModal({ lang, showReformationRules, closeLabel, onClose }: 
 
           <div className="rule-grid">
             {ruleItems.map((item) => {
-              const narrating = playing && Boolean(activeChapter?.ruleNumbers.includes(item.num));
+              const narrating = playing && activeRuleNums.has(item.num);
               return (
                 <article key={item.num} className={narrating ? "is-narrating" : undefined}>
                   <div className="rule-card__head">

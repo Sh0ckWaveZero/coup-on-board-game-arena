@@ -136,6 +136,7 @@ export function TurnModal({
 
   const pending = game.pending;
   const hiddenCards = (hand?.influence ?? []).filter((c): c is { index: number; role: RoleId; faceUp: boolean } => !c.faceUp && Boolean(c.role));
+  const blockRoles = new Set(pending?.blockRoles ?? []);
 
   return (
     <div
@@ -154,7 +155,7 @@ export function TurnModal({
               {(hand?.influence ?? []).filter((c): c is { index: number; role: RoleId; faceUp: boolean } => Boolean(c.role)).map((c) => {
                 const isMatching = !c.faceUp && (
                   (isMyAction && effectiveAction.role === c.role) ||
-                  (game.phase === "block" && game.pending?.blockRoles.includes(c.role)) ||
+                  (game.phase === "block" && blockRoles.has(c.role)) ||
                   (game.phase === "prove" && game.currentChallenge?.role === c.role)
                 );
                 return (
@@ -693,6 +694,7 @@ export function TurnModal({
                   ...hiddenCards.map((c, i) => ({ key: i, role: c.role, isDrawn: false })),
                   ...pending.draw.map((role, i) => ({ key: hiddenCards.length + i, role, isDrawn: true, drawIdx: i })),
                 ];
+                const keptPoolSet = new Set(keptPoolIndices);
                 const allDrawsFlipped = pending.draw.every((_, i) => revealedDraws[i]);
                 const toggleKeep = (poolKey: number) => {
                   setKeptPoolIndices((cur) => {
@@ -778,7 +780,7 @@ export function TurnModal({
                               </button>
                             );
                           }
-                          const picked = keptPoolIndices.includes(item.key);
+                          const picked = keptPoolSet.has(item.key);
                           return (
                             <button
                               key={item.key}

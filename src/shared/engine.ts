@@ -1374,19 +1374,24 @@ export function botChooseExchange(game: GameState, actorId: string): ExchangeSel
   if (game.botDifficulty === "hard") {
     const pool: RoleId[] = [...hidden.map(({ card }) => card.role), ...drawn];
     pool.sort((a, b) => scoreRoleUtility(game, actorId, b) - scoreRoleUtility(game, actorId, a));
+    const poolCounts = new Map<RoleId, number>();
+    for (const role of pool) poolCounts.set(role, (poolCounts.get(role) ?? 0) + 1);
     const keepRoles: RoleId[] = [];
     const seen = new Set<RoleId>();
+    const keptCounts = new Map<RoleId, number>();
     for (const role of pool) {
       if (keepRoles.length >= hidden.length) break;
       if (!seen.has(role)) {
         seen.add(role);
         keepRoles.push(role);
+        keptCounts.set(role, 1);
       }
     }
     for (const role of pool) {
       if (keepRoles.length >= hidden.length) break;
-      if (!keepRoles.includes(role) || keepRoles.filter((r) => r === role).length < pool.filter((r) => r === role).length) {
+      if ((keptCounts.get(role) ?? 0) < (poolCounts.get(role) ?? 0)) {
         keepRoles.push(role);
+        keptCounts.set(role, (keptCounts.get(role) ?? 0) + 1);
       }
     }
     return { keepRoles };
