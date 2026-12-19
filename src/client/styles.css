@@ -1190,6 +1190,32 @@ html:has(.turn-modal-backdrop), body:has(.turn-modal-backdrop) { overflow: hidde
 .coin-3d-host { display: inline-grid; place-items: center; flex: 0 0 auto; filter: drop-shadow(0 2px 6px rgba(235, 213, 150, .38)); }
 .turn-modal__pills { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .turn-modal-backdrop--top { z-index: 55; }
+
+/* Native <dialog> shells (ModalDialog) - replace the .turn-modal-backdrop wrapper */
+dialog.modal-dialog { position: fixed; inset: 0; margin: auto; max-width: none; max-height: none; color: inherit; touch-action: none; overscroll-behavior: contain; }
+dialog.modal-dialog::backdrop { background: rgba(5, 7, 8, .72); backdrop-filter: blur(6px); }
+dialog.modal-dialog.is-entering::backdrop { animation: turn-modal-fade .18s ease-out both; }
+dialog.modal-dialog[data-backdrop="danger"]::backdrop { background: radial-gradient(ellipse at 50% 45%, rgba(156, 26, 26, .42), rgba(6, 5, 7, .86) 72%); }
+dialog.turn-modal { width: min(740px, calc(100% - 32px)); }
+dialog.draw-ritual-modal { width: min(440px, calc(100% - 32px)); }
+dialog.card-dialog-modal { width: min(660px, calc(100% - 56px)); }
+dialog.reference-modal { width: min(460px, calc(100% - 56px)); }
+dialog.rules-modal { width: min(820px, calc(100% - 56px)); }
+dialog.profile-modal { width: min(620px, calc(100% - 56px)); }
+html:has(dialog.modal-dialog[open]), body:has(dialog.modal-dialog[open]) { overflow: hidden; overscroll-behavior: none; }
+html:has(dialog.modal-dialog[open]) .seat-card.is-waiting-action,
+html:has(dialog.modal-dialog[open]) .seat-waiting-scan,
+html:has(dialog.modal-dialog[open]) .table-live-banner__dot { animation-play-state: paused; }
+@media (max-width: 620px) {
+  dialog.modal-dialog { margin: auto auto 0; }
+  dialog.turn-modal { width: 100%; }
+  dialog.draw-ritual-modal { width: min(440px, 100%); }
+  dialog.card-dialog-modal, dialog.reference-modal, dialog.rules-modal, dialog.profile-modal { width: calc(100% - 24px); }
+}
+@media (max-width: 820px), (hover: none) and (pointer: coarse) {
+  dialog.modal-dialog::backdrop { backdrop-filter: none; background: rgba(5, 7, 8, .86); }
+  dialog.modal-dialog[data-backdrop="danger"]::backdrop { background: radial-gradient(ellipse at 50% 45%, rgba(145, 22, 22, .48), rgba(6, 5, 7, .92) 72%); }
+}
 .turn-modal__pill { position: relative; overflow: hidden; height: 38px; display: inline-flex; align-items: center; gap: 7px; padding: 0 12px 0 5px; border: 1px solid color-mix(in srgb, var(--role-color) 75%, #fff3d2); background: linear-gradient(125deg, color-mix(in srgb, var(--role-color) 28%, rgba(16, 19, 18, .92)), color-mix(in srgb, var(--role-color) 12%, rgba(10, 12, 12, .94))); color: #fff9ec; font: 600 var(--text-secondary)/1 var(--serif); box-shadow: 0 0 16px color-mix(in srgb, var(--role-color) 28%, transparent), inset 0 1px 0 rgba(255, 255, 255, .14); cursor: pointer; transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
 .turn-modal__pill:hover { transform: translateY(-2px); border-color: #fff6d6; box-shadow: 0 0 22px color-mix(in srgb, var(--role-color) 55%, transparent); }
 .turn-modal__pill::after { content: ""; position: absolute; inset: 0; width: 45%; background: linear-gradient(108deg, transparent, rgba(255, 255, 255, .36), transparent); transform: translateX(-160%); pointer-events: none; animation: cta-btn-sheen 4.2s ease-in-out infinite; }
