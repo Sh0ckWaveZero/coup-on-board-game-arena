@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { extname, resolve, sep } from "node:path";
+import { dirname, extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ServerWebSocket } from "bun";
 import {
@@ -30,6 +30,7 @@ import {
   type GameState,
 } from "../shared/engine";
 import { isLiveKitEnabled, RoomConference } from "./livekit";
+import { RoomStore, type PersistedRoomSnapshot } from "./roomStore";
 
 interface SocketData {
   roomId: string | null;
@@ -98,6 +99,7 @@ const BOT_POOL = ["Morrow", "Vela", "Rook", "Sable", "Orrin", "Nyx", "Corvin", "
 const ALLOWED_REACTIONS = new Set(["🤔", "😂", "😱", "🔥", "👏", "💀"]);
 const ROOM_IDLE_MS = 10 * 60_000;
 const DISCONNECT_GRACE_MS = Number(process.env.DISCONNECT_GRACE_MS || 6_000);
+const RESTART_GRACE_MS = Math.max(DISCONNECT_GRACE_MS, Number(process.env.RESTART_GRACE_MS || 25_000));
 
 const AFK_ACTION_MS = Number(process.env.AFK_ACTION_MS || 45_000);
 const AFK_RESPONSE_MS = Number(process.env.AFK_RESPONSE_MS || 27_000);
@@ -106,16 +108,20 @@ const AFK_AUTOBOT_DELAY_MS = Number(process.env.AFK_AUTOBOT_DELAY_MS || 900);
 const AFK_MAX_STRIKES = Number(process.env.AFK_MAX_STRIKES || 2);
 
 const here = fileURLToPath(new URL(".", import.meta.url));
+const execDir = dirname(process.execPath);
 const root = process.env.DIST_DIR
   ? resolve(process.env.DIST_DIR)
-  : existsSync(resolve(here, "dist/index.html"))
-    ? resolve(here, "dist")
-    : existsSync(resolve(here, "../dist/index.html"))
-      ? resolve(here, "../dist")
-      : resolve(here, "../../dist");
+  : [
+      resolve(process.cwd(), "dist"),
+      resolve(execDir, "dist"),
+      resolve(here, "dist"),
+      resolve(here, "../dist"),
+      resolve(here, "../../dist"),
+    ].find((candidate) => existsSync(resolve(candidate, "index.html"))) ?? resolve(here, "../../dist");
 const rawBasePath = (process.env.BASE_PATH ?? "/coup").trim();
 const basePath = rawBasePath && rawBasePath !== "/" ? `/${rawBasePath.replace(/^\/+|\/+$/g, "")}` : "";
 const rooms = new Map<string, RoomRecord>();
+const roomStore = new RoomStore();
 const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
 const contentTypes: Record<string, string> = {
@@ -155,12 +161,100 @@ function scoresMap(room: RoomRecord): Record<string, number> {
   return out;
 }
 
+function toSnapshot(room: RoomRecord): PersistedRoomSnapshot {
+  return {
+    id: room.id,
+    hostId: room.hostId,
+    isPublic: room.isPublic,
+    botDifficulty: room.botDifficulty,
+    reformation: room.reformation,
+    roundNumber: room.roundNumber,
+    scoredRound: room.scoredRound,
+    turnTimeoutSec: room.turnTimeoutSec,
+    turnDeadline: room.turnDeadline,
+    lastActivity: room.lastActivity,
+    conferenceRoomName: room.conference.roomName,
+    players: room.players.map((p) => ({
+      id: p.id,
+      name: p.name,
+      isBot: p.isBot,
+      afkStrikes: p.afkStrikes,
+      autoBot: p.autoBot,
+      wins: p.wins,
+      left: p.left,
+    })),
+    game: room.game,
+    chat: room.chat,
+    history: room.history,
+  };
+}
+
+function persistRoom(room: RoomRecord): void {
+  if (!rooms.has(room.id)) return;
+  roomStore.save(toSnapshot(room));
+}
+
+function restorePersistedRooms(): void {
+  const snapshots = roomStore.loadValid(ROOM_IDLE_MS);
+  for (const snap of snapshots) {
+    if (rooms.has(snap.id)) continue;
+    const room: RoomRecord = {
+      id: snap.id,
+      hostId: snap.hostId,
+      isPublic: Boolean(snap.isPublic),
+      botDifficulty: snap.botDifficulty === "hard" ? "hard" : "normal",
+      players: snap.players.map((p) => ({
+        id: p.id,
+        name: p.name,
+        isBot: Boolean(p.isBot),
+        socket: null,
+        media: { audioOn: false, videoOn: false },
+        afkStrikes: Number(p.afkStrikes || 0),
+        autoBot: Boolean(p.autoBot),
+        wins: Number(p.wins || 0),
+        left: Boolean(p.left),
+        disconnectTimer: null,
+      })),
+      spectators: [],
+      game: snap.game ?? null,
+      conference: new RoomConference(snap.id, snap.conferenceRoomName),
+      turnTimer: null,
+      turnDeadline: snap.turnDeadline ?? null,
+      turnTimeoutSec: snap.turnTimeoutSec ?? null,
+      reformation: Boolean(snap.reformation),
+      roundNumber: Number(snap.roundNumber || 1),
+      scoredRound: Boolean(snap.scoredRound),
+      chat: Array.isArray(snap.chat) ? snap.chat.slice(-40) : [],
+      history: Array.isArray(snap.history) ? snap.history.slice(0, 30) : [],
+      lastActivity: Number(snap.lastActivity || Date.now()),
+    };
+    const hasHumans = room.players.some((p) => !p.isBot && !p.left);
+    if (!hasHumans) {
+      roomStore.remove(room.id);
+      continue;
+    }
+    rooms.set(room.id, room);
+    for (const player of room.players) {
+      if (player.isBot || player.left) continue;
+      player.disconnectTimer = setTimeout(() => {
+        player.disconnectTimer = null;
+        if (!rooms.has(room.id) || player.socket) return;
+        departPlayer(room, player, false);
+      }, RESTART_GRACE_MS);
+    }
+    if (room.game && room.game.phase !== "finished") {
+      scheduleTurnTimer(room);
+    }
+  }
+}
+
 function broadcastRoom(room: RoomRecord, message: unknown): void {
   for (const player of room.players) safeSend(player.socket, message);
   for (const spec of room.spectators) safeSend(spec.socket, message);
 }
 
 function emitLobby(room: RoomRecord): void {
+  persistRoom(room);
   const message = {
     type: "lobby",
     roomId: room.id,
@@ -221,6 +315,7 @@ function destroyRoom(room: RoomRecord): void {
   room.spectators = [];
   room.conference.close();
   rooms.delete(room.id);
+  roomStore.remove(room.id);
 }
 
 function promoteNextHost(room: RoomRecord): void {
@@ -424,6 +519,7 @@ function emitGame(room: RoomRecord): void {
     }
   }
   scheduleTurnTimer(room);
+  persistRoom(room);
   const afkIds = afkIdList(room);
   const scores = scoresMap(room);
   const isFinished = room.game.phase === "finished";
@@ -478,6 +574,7 @@ function attachPlayer(socket: ServerWebSocket<SocketData>, room: RoomRecord, pla
     livekitEnabled: isLiveKitEnabled(),
   });
   if (room.game) {
+    persistRoom(room);
     safeSend(socket, {
       type: "state",
       state: viewGameForPlayer(room.game, player.id),
@@ -521,6 +618,7 @@ function attachSpectator(socket: ServerWebSocket<SocketData>, room: RoomRecord, 
     livekitEnabled: isLiveKitEnabled(),
   });
   if (room.game) {
+    persistRoom(room);
     safeSend(socket, {
       type: "state",
       state: viewGameForPlayer(room.game, spec.id),
@@ -672,6 +770,7 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
         };
         room.chat.push(entry);
         if (room.chat.length > 40) room.chat.shift();
+        persistRoom(room);
         broadcastRoom(room, { type: "chat", entry });
         return;
       }
@@ -724,6 +823,7 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
       };
       room.chat.push(entry);
       if (room.chat.length > 40) room.chat.shift();
+      persistRoom(room);
       broadcastRoom(room, { type: "chat", entry });
       return;
     }
@@ -947,6 +1047,8 @@ async function renderIndexHtml(request: Request, url: URL, filePath: string): Pr
   });
 }
 
+restorePersistedRooms();
+
 const server = Bun.serve<SocketData>({
   port: Number(process.env.PORT || 3211),
   hostname: process.env.HOST || "::",
@@ -1061,4 +1163,14 @@ setInterval(() => {
   }
 }, 60_000).unref();
 
-console.log(`Court of Ashes (Bun + LiveKit) running at http://localhost:${server.port}${basePath ? ` and http://localhost:${server.port}${basePath}/` : ""} (LiveKit: ${isLiveKitEnabled() ? "enabled" : "off"})`);
+console.log(`Court of Ashes (Bun + LiveKit) running at http://localhost:${server.port}${basePath ? ` and http://localhost:${server.port}${basePath}/` : ""} (LiveKit: ${isLiveKitEnabled() ? "enabled" : "off"}, persisted rooms: ${rooms.size})`);
+
+function shutdownGracefully(): void {
+  for (const room of rooms.values()) persistRoom(room);
+  roomStore.close();
+  server.stop();
+  process.exit(0);
+}
+
+process.on("SIGINT", shutdownGracefully);
+process.on("SIGTERM", shutdownGracefully);

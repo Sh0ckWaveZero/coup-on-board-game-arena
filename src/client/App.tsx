@@ -78,6 +78,7 @@ import { RulesModal } from "./components/RulesModal";
 import { SeatWaitBadge, TurnTimerBadge } from "./components/TurnCountdown";
 import { TurnModal } from "./components/TurnModal";
 import { createEmptyRoleClaims, loadPlayerStats, recordFinishedMatch, resetPlayerStats, type MatchDelta, type PlayerStats } from "./stats";
+import { computeReconnectDelayMs } from "./reconnect";
 import {
   applyHoloAtPoint,
   clearHoloTilt,
@@ -300,6 +301,7 @@ export function App() {
   const socketRef = useRef<WebSocket | null>(null);
   const suppressReconnectRef = useRef(false);
   const reconnectTimerRef = useRef<number>(0);
+  const reconnectAttemptRef = useRef(0);
   const botTimerRef = useRef<number>(0);
   const toastTimerRef = useRef<number>(0);
   const fxRef = useRef<ThreeFxEngine | null>(null);
@@ -958,6 +960,8 @@ export function App() {
   const connectRoom = useCallback((mode: "create" | "join" | "spectate" | "resume", args: { name?: string; roomCode?: string; roomId?: string; playerId?: string; soft?: boolean; isPublic?: boolean; botDifficulty?: BotDifficulty }) => {
     sessionStorage.removeItem("court-solo-state");
     suppressReconnectRef.current = false;
+    window.clearTimeout(reconnectTimerRef.current);
+    if (mode !== "resume") reconnectAttemptRef.current = 0;
     if (mode === "resume") {
       setScreen("lobby");
     } else {
@@ -1003,6 +1007,7 @@ export function App() {
       try { data = JSON.parse(String(event.data)); } catch { return; }
 
       if (data.type === "joined") {
+        reconnectAttemptRef.current = 0;
         const rId = String(data.roomId);
         const pId = String(data.playerId);
         const spec = Boolean(data.isSpectator);
@@ -1035,6 +1040,7 @@ export function App() {
         setSetupTab("join");
         setScreen("setup");
       } else if (data.type === "lobby") {
+        reconnectAttemptRef.current = 0;
         const lobbyMsg = data as unknown as LobbyData;
         setRoomId(lobbyMsg.roomId);
         setLobby(lobbyMsg);
@@ -1088,6 +1094,7 @@ export function App() {
           setChatMessages((prev) => [...prev.filter((item) => item.id !== entry.id), entry].slice(-40));
         }
       } else if (data.type === "state") {
+        reconnectAttemptRef.current = 0;
         const nextState = data.state as GameView;
         const prevState = latestGameRef.current;
         latestGameRef.current = nextState;
@@ -1139,9 +1146,25 @@ export function App() {
       if (suppressReconnectRef.current || !sessionStorage.getItem("court-room-id")) return;
       showToast(TEXT[langRef.current].reconnecting, false);
       window.clearTimeout(reconnectTimerRef.current);
-      reconnectTimerRef.current = window.setTimeout(() => connectRoom("resume", {}), 1500);
+      const delayMs = computeReconnectDelayMs(reconnectAttemptRef.current);
+      reconnectAttemptRef.current += 1;
+      reconnectTimerRef.current = window.setTimeout(() => connectRoom("resume", {}), delayMs);
     });
   }, [clearRoomSession, showToast, resetMatchTracking, ensureLiveMedia]);
+
+  // Trigger an immediate resume attempt when browser connectivity recovers
+  useEffect(() => {
+    const onOnline = () => {
+      if (suppressReconnectRef.current || !sessionStorage.getItem("court-room-id")) return;
+      const sock = socketRef.current;
+      if (sock && (sock.readyState === WebSocket.OPEN || sock.readyState === WebSocket.CONNECTING)) return;
+      reconnectAttemptRef.current = 0;
+      window.clearTimeout(reconnectTimerRef.current);
+      connectRoom("resume", {});
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [connectRoom]);
 
   // Restore session on reload (Online Room OR Solo Game)
   useEffect(() => {
@@ -1198,6 +1221,7 @@ export function App() {
   const restartGame = useCallback(() => {
     window.clearTimeout(botTimerRef.current);
     window.clearTimeout(reconnectTimerRef.current);
+    reconnectAttemptRef.current = 0;
     void liveMediaRef.current?.disconnect();
     if (socketRef.current) {
       suppressReconnectRef.current = true;

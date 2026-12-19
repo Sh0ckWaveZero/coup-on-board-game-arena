@@ -26,6 +26,7 @@ import {
   type RoleId,
 } from "../src/shared/engine";
 import { createEmptyRoleClaims, createEmptyStats, recordFinishedMatch } from "../src/client/stats";
+import { computeReconnectDelayMs } from "../src/client/reconnect";
 
 const definitions = (count: number, bots = false) =>
   Array.from({ length: count }, (_, index) => ({ id: `p${index}`, name: `Player ${index + 1}`, isBot: bots }));
@@ -502,5 +503,13 @@ describe("Coup rules and state transitions (TS)", () => {
     expect(reloaded.gamesPlayed).toBe(1);
     expect(reloaded.wins).toBe(1);
     expect(reloaded.recent.length).toBe(1);
+  });
+
+  test("computeReconnectDelayMs grows exponentially with jitter and caps at 30s", () => {
+    expect(computeReconnectDelayMs(0, () => 0)).toBe(700);
+    expect(computeReconnectDelayMs(0, () => 1)).toBe(1300);
+    expect(computeReconnectDelayMs(1, () => 0.5)).toBe(2000);
+    expect(computeReconnectDelayMs(2, () => 0.5)).toBe(4000);
+    expect(computeReconnectDelayMs(8, () => 1)).toBe(30000);
   });
 });
