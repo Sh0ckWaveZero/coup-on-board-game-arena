@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { ChevronLeft, ChevronRight, Smartphone, X } from "lucide-react";
 import { ROLES, type Lang, type RoleId } from "../../shared/engine";
 import { applyHoloAtPoint, clearHoloTilt, isGyroGranted, isGyroSecure, isGyroSupported, needsGyroPermission, requestGyroPermission, subscribeGyroTilt } from "../gyro";
@@ -121,6 +121,156 @@ function getRoleSpecs(role: RoleId, lang: Lang, reformation: boolean): RoleSpecT
   }
 }
 
+function useRoleKeyboardNavigation(
+  roles: readonly RoleId[] | undefined,
+  roleIdx: number,
+  onSelectRole: ((role: RoleId) => void) | undefined,
+) {
+  useEffect(() => {
+    if (!roles || !onSelectRole || roleIdx < 0) return;
+    const onKey = (event: KeyboardEvent) => {
+      const direction = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
+      if (!direction) return;
+      event.preventDefault();
+      onSelectRole(roles[(roleIdx + direction + roles.length) % roles.length]);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [roles, roleIdx, onSelectRole]);
+}
+
+function useCardGyroTilt(
+  portraitRef: RefObject<HTMLDivElement | null>,
+  draggingRef: RefObject<boolean>,
+  role: RoleId,
+  reduceMotion: boolean,
+  gyroEnabled: boolean,
+  gyroGranted: boolean,
+) {
+  useEffect(() => {
+    if (reduceMotion || !gyroEnabled || !gyroGranted) return;
+    const card = portraitRef.current?.querySelector<HTMLElement>(".holo-card");
+    const stop = subscribeGyroTilt((x, y) => {
+      if (card && !draggingRef.current) applyHoloAtPoint(card, x, y, true);
+    });
+    return () => {
+      stop();
+      if (card) clearHoloTilt(card);
+    };
+  }, [portraitRef, draggingRef, role, reduceMotion, gyroEnabled, gyroGranted]);
+}
+
+function CardPortrait({
+  role,
+  lang,
+  reduceMotion,
+  portraitRef,
+  pointerDraggingRef,
+}: {
+  role: RoleId;
+  lang: Lang;
+  reduceMotion: boolean;
+  portraitRef: RefObject<HTMLDivElement | null>;
+  pointerDraggingRef: RefObject<boolean>;
+}) {
+  const stopDragging = () => { pointerDraggingRef.current = false; };
+  return (
+    <div
+      ref={portraitRef}
+      className={`card-viewer__portrait${reduceMotion ? "" : " is-flip-in"}`}
+      onPointerDown={() => { pointerDraggingRef.current = true; }}
+      onPointerUp={stopDragging}
+      onPointerCancel={stopDragging}
+      onPointerLeave={stopDragging}
+    >
+      <RoleCard role={role} lang={lang} artworkOnly reduceMotion={reduceMotion} />
+    </div>
+  );
+}
+
+function RoleNavigation({
+  roles,
+  roleIdx,
+  lang,
+  onSelectRole,
+}: {
+  roles: readonly RoleId[];
+  roleIdx: number;
+  lang: Lang;
+  onSelectRole: (role: RoleId) => void;
+}) {
+  return (
+    <div className="card-viewer__nav">
+      <button type="button" className="button button--quiet" onClick={() => onSelectRole(roles[(roleIdx - 1 + roles.length) % roles.length])}>
+        <ChevronLeft size={15} /> {lang === "th" ? "ใบก่อนหน้า" : "Prev"}
+      </button>
+      <span>{roleIdx + 1} / {roles.length}</span>
+      <button type="button" className="button button--quiet" onClick={() => onSelectRole(roles[(roleIdx + 1) % roles.length])}>
+        {lang === "th" ? "ใบถัดไป" : "Next"} <ChevronRight size={15} />
+      </button>
+    </div>
+  );
+}
+
+function CardInspectDetails({
+  role,
+  lang,
+  specs,
+  showGyroUnlock,
+  reduceMotion,
+  roles,
+  roleIdx,
+  onSelectRole,
+  inspectLabel,
+  onGyroPermission,
+}: {
+  role: RoleId;
+  lang: Lang;
+  specs: RoleSpecText;
+  showGyroUnlock: boolean;
+  reduceMotion: boolean;
+  roles?: readonly RoleId[];
+  roleIdx: number;
+  onSelectRole?: (role: RoleId) => void;
+  inspectLabel: string;
+  onGyroPermission: (granted: boolean) => void;
+}) {
+  const info = ROLES[role];
+  const canSwitchRoles = Boolean(roles && roles.length > 1 && onSelectRole && roleIdx >= 0);
+  return (
+    <section className="card-viewer__details">
+      <div className="card-viewer__head">
+        <p className="eyebrow">{inspectLabel}</p>
+        <span className="card-viewer__tag">{specs.tag}</span>
+      </div>
+      <div className="card-viewer__title-row">
+        <span className="card-viewer__emblem" aria-hidden="true"><RoleInsignia role={role} /></span>
+        <h2 id="card-inspect-title">{info.name}</h2>
+      </div>
+      <dl className="card-viewer__specs">
+        <div className="card-viewer__spec"><dt>{lang === "th" ? "ความสามารถ" : "Action"}</dt><dd>{specs.action}</dd></div>
+        <div className="card-viewer__spec"><dt>{lang === "th" ? "ป้องกันได้" : "Blocks"}</dt><dd>{specs.blocks}</dd></div>
+        <div className="card-viewer__spec"><dt>{lang === "th" ? "ถูกบล็อกโดย" : "Blocked by"}</dt><dd>{specs.counteredBy}</dd></div>
+      </dl>
+      <p className="card-viewer__note">{specs.note}</p>
+      {showGyroUnlock && (
+        <button type="button" className="gyro-pill" onClick={async () => onGyroPermission(await requestGyroPermission())}>
+          <Smartphone size={14} />
+          {lang === "th" ? "เปิด Gyroscope เอียงเครื่องดูฟอยล์" : "Enable Gyroscope foil tilt"}
+        </button>
+      )}
+      {!reduceMotion && (
+        <p className="tilt-status">
+          {lang === "th" ? "เลื่อนเมาส์ ลากนิ้ว หรือเอียงมือถือเพื่อดูประกายฟอยล์" : "Hover, drag, or tilt your phone to view the foil sheen."}
+        </p>
+      )}
+      {canSwitchRoles && roles && onSelectRole && (
+        <RoleNavigation roles={roles} roleIdx={roleIdx} lang={lang} onSelectRole={onSelectRole} />
+      )}
+    </section>
+  );
+}
+
 export function CardInspectModal({
   role,
   roles,
@@ -149,44 +299,17 @@ export function CardInspectModal({
   onClose: () => void;
 }) {
   const specs = getRoleSpecs(role, lang, reformation);
-  const info = ROLES[role];
   const portraitRef = useRef<HTMLDivElement>(null);
   const pointerDraggingRef = useRef(false);
   const [localGyroGranted, setLocalGyroGranted] = useState(() => isGyroGranted());
   const effectiveGyroGranted = Boolean(parentGyroGranted ?? localGyroGranted);
   const roleIdx = roles ? roles.indexOf(role) : -1;
-  const canSwitchRoles = Boolean(roles && roles.length > 1 && onSelectRole && roleIdx >= 0);
 
   useEffect(() => {
     setLocalGyroGranted(isGyroGranted());
   }, [gyroEnabled, parentGyroGranted]);
-
-  useEffect(() => {
-    if (!canSwitchRoles || !roles || !onSelectRole) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "ArrowLeft") {
-        e.preventDefault();
-        onSelectRole(roles[(roleIdx - 1 + roles.length) % roles.length]);
-      } else if (e.key === "ArrowRight") {
-        e.preventDefault();
-        onSelectRole(roles[(roleIdx + 1) % roles.length]);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [canSwitchRoles, roles, roleIdx, onSelectRole]);
-
-  useEffect(() => {
-    if (reduceMotion || !gyroEnabled || !effectiveGyroGranted) return;
-    const card = portraitRef.current?.querySelector<HTMLElement>(".holo-card");
-    const stop = subscribeGyroTilt((x, y) => {
-      if (card && !pointerDraggingRef.current) applyHoloAtPoint(card, x, y, true);
-    });
-    return () => {
-      stop();
-      if (card) clearHoloTilt(card);
-    };
-  }, [role, reduceMotion, gyroEnabled, effectiveGyroGranted]);
+  useRoleKeyboardNavigation(roles, roleIdx, onSelectRole);
+  useCardGyroTilt(portraitRef, pointerDraggingRef, role, reduceMotion, gyroEnabled, effectiveGyroGranted);
 
   const showGyroUnlock = !reduceMotion && isGyroSupported() && needsGyroPermission() && !effectiveGyroGranted && isGyroSecure();
 
@@ -196,97 +319,28 @@ export function CardInspectModal({
       labelledBy="card-inspect-title"
       layer="top"
       onDismiss={onClose}
-      style={{ "--role-color": info.color } as CSSProperties}
+      style={{ "--role-color": ROLES[role].color } as CSSProperties}
     >
-        <button type="button" className="card-viewer__close" onClick={onClose} aria-label={closeLabel}>
-          <X size={20} />
-        </button>
-
-        <div className="card-viewer__layout">
-          <div
-            ref={portraitRef}
-            className={`card-viewer__portrait${reduceMotion ? "" : " is-flip-in"}`}
-            onPointerDown={() => { pointerDraggingRef.current = true; }}
-            onPointerUp={() => { pointerDraggingRef.current = false; }}
-            onPointerCancel={() => { pointerDraggingRef.current = false; }}
-            onPointerLeave={() => { pointerDraggingRef.current = false; }}
-          >
-            <RoleCard role={role} lang={lang} artworkOnly reduceMotion={reduceMotion} />
-          </div>
-
-          <section className="card-viewer__details">
-            <div className="card-viewer__head">
-              <p className="eyebrow">{inspectLabel}</p>
-              <span className="card-viewer__tag">{specs.tag}</span>
-            </div>
-
-            <div className="card-viewer__title-row">
-              <span className="card-viewer__emblem" aria-hidden="true">
-                <RoleInsignia role={role} />
-              </span>
-              <h2 id="card-inspect-title">{info.name}</h2>
-            </div>
-
-            <dl className="card-viewer__specs">
-              <div className="card-viewer__spec">
-                <dt>{lang === "th" ? "ความสามารถ" : "Action"}</dt>
-                <dd>{specs.action}</dd>
-              </div>
-              <div className="card-viewer__spec">
-                <dt>{lang === "th" ? "ป้องกันได้" : "Blocks"}</dt>
-                <dd>{specs.blocks}</dd>
-              </div>
-              <div className="card-viewer__spec">
-                <dt>{lang === "th" ? "ถูกบล็อกโดย" : "Blocked by"}</dt>
-                <dd>{specs.counteredBy}</dd>
-              </div>
-            </dl>
-
-            <p className="card-viewer__note">{specs.note}</p>
-
-            {showGyroUnlock && (
-              <button
-                type="button"
-                className="gyro-pill"
-                onClick={async () => {
-                  const granted = await requestGyroPermission();
-                  setLocalGyroGranted(granted);
-                  if (granted) onGyroReady?.();
-                }}
-              >
-                <Smartphone size={14} />
-                {lang === "th" ? "เปิด Gyroscope เอียงเครื่องดูฟอยล์" : "Enable Gyroscope foil tilt"}
-              </button>
-            )}
-
-            {!reduceMotion && (
-              <p className="tilt-status">
-                {lang === "th"
-                  ? "เลื่อนเมาส์ ลากนิ้ว หรือเอียงมือถือเพื่อดูประกายฟอยล์"
-                  : "Hover, drag, or tilt your phone to view the foil sheen."}
-              </p>
-            )}
-
-            {canSwitchRoles && roles && onSelectRole && (
-              <div className="card-viewer__nav">
-                <button
-                  type="button"
-                  className="button button--quiet"
-                  onClick={() => onSelectRole(roles[(roleIdx - 1 + roles.length) % roles.length])}
-                >
-                  <ChevronLeft size={15} /> {lang === "th" ? "ใบก่อนหน้า" : "Prev"}
-                </button>
-                <span>{roleIdx + 1} / {roles.length}</span>
-                <button
-                  type="button"
-                  className="button button--quiet"
-                  onClick={() => onSelectRole(roles[(roleIdx + 1) % roles.length])}
-                >
-                  {lang === "th" ? "ใบถัดไป" : "Next"} <ChevronRight size={15} />
-                </button>
-              </div>
-            )}
-          </section>
+      <button type="button" className="card-viewer__close" onClick={onClose} aria-label={closeLabel}>
+        <X size={20} />
+      </button>
+      <div className="card-viewer__layout">
+        <CardPortrait role={role} lang={lang} reduceMotion={reduceMotion} portraitRef={portraitRef} pointerDraggingRef={pointerDraggingRef} />
+        <CardInspectDetails
+          role={role}
+          lang={lang}
+          specs={specs}
+          showGyroUnlock={showGyroUnlock}
+          reduceMotion={reduceMotion}
+          roles={roles}
+          roleIdx={roleIdx}
+          onSelectRole={onSelectRole}
+          inspectLabel={inspectLabel}
+          onGyroPermission={(granted) => {
+            setLocalGyroGranted(granted);
+            if (granted) onGyroReady?.();
+          }}
+        />
         </div>
     </ModalDialog>
   );

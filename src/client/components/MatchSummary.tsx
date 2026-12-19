@@ -30,6 +30,9 @@ interface SummaryData {
   allEvents: { index: number; raw: string; kind: string; tag: string }[];
 }
 
+type SummaryEvent = SummaryData["allEvents"][number];
+type Standing = SummaryData["standings"][number];
+
 function classifyMoment(rawLine: string): { kind: string; tag: string; isKey: boolean } {
   if (/wins the court/i.test(rawLine)) return { kind: "win", tag: "★", isKey: true };
   if (/pays 7 coins to Coup/i.test(rawLine)) return { kind: "attack", tag: "⚡", isKey: true };
@@ -190,6 +193,136 @@ function buildMatchSummary(game: GameView): SummaryData {
   };
 }
 
+function SummaryKpis({ summary, lang }: { summary: SummaryData; lang: Lang }) {
+  const th = lang === "th";
+  return (
+    <div className="match-summary__kpis">
+      <div className="summary-kpi"><span className="summary-kpi__icon"><Swords size={16} /></span><div><strong>{summary.totalChallenges}</strong><small>{th ? `ท้าทาย (จับโกหกได้ ${summary.bluffsCaught})` : `Challenges (${summary.bluffsCaught} caught)`}</small></div></div>
+      <div className="summary-kpi"><span className="summary-kpi__icon"><Shield size={16} /></span><div><strong>{summary.totalBlocks}</strong><small>{th ? "การบล็อก" : "Blocks claimed"}</small></div></div>
+      <div className="summary-kpi"><span className="summary-kpi__icon"><Zap size={16} /></span><div><strong>{summary.totalCoups}</strong><small>{th ? "รัฐประหาร (Coup)" : "Coups launched"}</small></div></div>
+      <div className="summary-kpi"><span className="summary-kpi__icon"><Award size={16} /></span><div><strong>{summary.totalReveals}</strong><small>{th ? "ไพ่ที่ถูกเปิดทิ้ง" : "Influences lost"}</small></div></div>
+    </div>
+  );
+}
+
+function standingHighlights(stats: PlayerStats, th: boolean) {
+  return [
+    stats.challenges > 0 ? (th ? `ท้าทาย ${stats.challenges}` : `${stats.challenges} chg`) : "",
+    stats.blocks > 0 ? (th ? `บล็อก ${stats.blocks}` : `${stats.blocks} blk`) : "",
+    stats.coups > 0 ? `Coup ${stats.coups}` : "",
+    stats.steals > 0 ? (th ? `ขโมย ${stats.steals}` : `${stats.steals} stl`) : "",
+  ].filter(Boolean);
+}
+
+function StandingIdentity({ player, isMe, lang }: {
+  player: GameView["players"][number];
+  isMe: boolean;
+  lang: Lang;
+}) {
+  const factionLabel = player.faction === "loyalist"
+    ? (lang === "th" ? "ฝ่ายผู้ภักดี" : "Loyalist")
+    : (lang === "th" ? "ฝ่ายปฏิรูป" : "Reformist");
+  return (
+    <div className="summary-standing__name">
+      <strong>{player.name}</strong>
+      {isMe && <em>{lang === "th" ? "คุณ" : "You"}</em>}
+      {player.faction && <span className={`faction-badge faction-badge--${player.faction}`}>{factionLabel}</span>}
+    </div>
+  );
+}
+
+function StandingInfluence({ player, stats, lang }: {
+  player: GameView["players"][number];
+  stats: PlayerStats;
+  lang: Lang;
+}) {
+  const highlights = standingHighlights(stats, lang === "th");
+  return (
+    <div className="summary-standing__roles">
+      {player.influence.map((card) => card.role ? (
+        <span key={card.index} className={`summary-role-chip${card.faceUp ? " is-lost" : ""}`} style={{ "--role-color": ROLES[card.role].color } as CSSProperties}>
+          {ROLES[card.role].name}
+        </span>
+      ) : null)}
+      {highlights.length > 0 && <span className="summary-standing__stats">{highlights.join(" · ")}</span>}
+    </div>
+  );
+}
+
+function StandingRow({ entry, winnerId, viewerId, lang }: {
+  entry: Standing;
+  winnerId: string | null;
+  viewerId: string;
+  lang: Lang;
+}) {
+  const { rank, player, stats } = entry;
+  const isWin = player.id === winnerId;
+  const isMe = player.id === viewerId;
+  return (
+    <li className={`summary-standing${isWin ? " is-winner" : ""}${isMe ? " is-you" : ""}`}>
+      <span className="summary-standing__rank">{isWin ? <Crown size={14} /> : `#${rank}`}</span>
+      <div className="summary-standing__info">
+        <StandingIdentity player={player} isMe={isMe} lang={lang} />
+        <StandingInfluence player={player} stats={stats} lang={lang} />
+      </div>
+      <span className="summary-standing__coins">{player.coins} <small>{lang === "th" ? "เหรียญ" : "c"}</small></span>
+    </li>
+  );
+}
+
+function SummaryStandings({ standings, winnerId, viewerId, lang }: {
+  standings: Standing[];
+  winnerId: string | null;
+  viewerId: string;
+  lang: Lang;
+}) {
+  return (
+    <div className="summary-standings">
+      <div className="summary-subhead">
+        <span>{lang === "th" ? "อันดับและไพ่ตอนจบ" : "Final standings & hands"}</span>
+        <span>{standings.length}</span>
+      </div>
+      <ol className="summary-standings__list">
+        {standings.map((entry) => <StandingRow key={entry.player.id} entry={entry} winnerId={winnerId} viewerId={viewerId} lang={lang} />)}
+      </ol>
+    </div>
+  );
+}
+
+function SummaryTimeline({ items, summary, lang, playerNames, tab, onTabChange }: {
+  items: SummaryEvent[];
+  summary: SummaryData;
+  lang: Lang;
+  playerNames: string[];
+  tab: "key" | "all";
+  onTabChange: (tab: "key" | "all") => void;
+}) {
+  const th = lang === "th";
+  return (
+    <div className="summary-timeline">
+      <div className="summary-subhead">
+        <span>{th ? "ไทม์ไลน์เหตุการณ์" : "Match timeline"}</span>
+        <div className="summary-timeline__tabs" role="tablist">
+          <button type="button" role="tab" aria-selected={tab === "key"} onClick={() => onTabChange("key")}>
+            {th ? `สำคัญ (${summary.keyMoments.length})` : `Key (${summary.keyMoments.length})`}
+          </button>
+          <button type="button" role="tab" aria-selected={tab === "all"} onClick={() => onTabChange("all")}>
+            {th ? `ทั้งหมด (${summary.allEvents.length})` : `All (${summary.allEvents.length})`}
+          </button>
+        </div>
+      </div>
+      <div className="summary-timeline__list">
+        {items.map((item) => (
+          <p key={`${item.index}-${item.raw}`} className={`chronicle-entry chronicle-entry--${item.kind}`}>
+            <span className="chronicle-badge" aria-hidden="true">{item.tag}</span>
+            <span className="chronicle-text">{renderFormattedLine(item.raw, lang, playerNames)}</span>
+          </p>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function MatchSummary({
   game,
   viewerId,
@@ -208,138 +341,17 @@ export function MatchSummary({
     <section className="match-summary" aria-label={lang === "th" ? "บทสรุปเกมที่ผ่านมา" : "Match recap"}>
       <div className="match-summary__head">
         <div>
-          <p className="eyebrow">
-            <Sparkles size={13} /> {lang === "th" ? "บทสรุปแห่งราชสำนัก" : "COURT RECAP"}
-          </p>
+          <p className="eyebrow"><Sparkles size={13} /> {lang === "th" ? "บทสรุปแห่งราชสำนัก" : "COURT RECAP"}</p>
           <h3>{lang === "th" ? "สรุปเหตุการณ์และอันดับผู้เล่น" : "Match summary & final standings"}</h3>
         </div>
         <span className="match-summary__mode">
           {game.reformation ? "Reformation" : "Classic"} · {game.players.length} {lang === "th" ? "ผู้เล่น" : "players"} · {game.turnNumber} {lang === "th" ? "ตา" : "turns"}
         </span>
       </div>
-
-      <div className="match-summary__kpis">
-        <div className="summary-kpi">
-          <span className="summary-kpi__icon"><Swords size={16} /></span>
-          <div>
-            <strong>{summary.totalChallenges}</strong>
-            <small>
-              {lang === "th"
-                ? `ท้าทาย (จับโกหกได้ ${summary.bluffsCaught})`
-                : `Challenges (${summary.bluffsCaught} caught)`}
-            </small>
-          </div>
-        </div>
-        <div className="summary-kpi">
-          <span className="summary-kpi__icon"><Shield size={16} /></span>
-          <div>
-            <strong>{summary.totalBlocks}</strong>
-            <small>{lang === "th" ? "การบล็อก" : "Blocks claimed"}</small>
-          </div>
-        </div>
-        <div className="summary-kpi">
-          <span className="summary-kpi__icon"><Zap size={16} /></span>
-          <div>
-            <strong>{summary.totalCoups}</strong>
-            <small>{lang === "th" ? "รัฐประหาร (Coup)" : "Coups launched"}</small>
-          </div>
-        </div>
-        <div className="summary-kpi">
-          <span className="summary-kpi__icon"><Award size={16} /></span>
-          <div>
-            <strong>{summary.totalReveals}</strong>
-            <small>{lang === "th" ? "ไพ่ที่ถูกเปิดทิ้ง" : "Influences lost"}</small>
-          </div>
-        </div>
-      </div>
-
+      <SummaryKpis summary={summary} lang={lang} />
       <div className="match-summary__grid">
-        <div className="summary-standings">
-          <div className="summary-subhead">
-            <span>{lang === "th" ? "อันดับและไพ่ตอนจบ" : "Final standings & hands"}</span>
-            <span>{summary.standings.length}</span>
-          </div>
-          <ol className="summary-standings__list">
-            {summary.standings.map(({ rank, player, stats }) => {
-              const isWin = player.id === game.winnerId;
-              const isMe = player.id === viewerId;
-              const highlights: string[] = [];
-              if (stats.challenges > 0) highlights.push(lang === "th" ? `ท้าทาย ${stats.challenges}` : `${stats.challenges} chg`);
-              if (stats.blocks > 0) highlights.push(lang === "th" ? `บล็อก ${stats.blocks}` : `${stats.blocks} blk`);
-              if (stats.coups > 0) highlights.push(`Coup ${stats.coups}`);
-              if (stats.steals > 0) highlights.push(lang === "th" ? `ขโมย ${stats.steals}` : `${stats.steals} stl`);
-              return (
-                <li key={player.id} className={`summary-standing${isWin ? " is-winner" : ""}${isMe ? " is-you" : ""}`}>
-                  <span className="summary-standing__rank">
-                    {isWin ? <Crown size={14} /> : `#${rank}`}
-                  </span>
-                  <div className="summary-standing__info">
-                    <div className="summary-standing__name">
-                      <strong>{player.name}</strong>
-                      {isMe && <em>{lang === "th" ? "คุณ" : "You"}</em>}
-                      {player.faction && (
-                        <span className={`faction-badge faction-badge--${player.faction}`}>
-                          {player.faction === "loyalist" ? (lang === "th" ? "ฝ่ายผู้ภักดี" : "Loyalist") : (lang === "th" ? "ฝ่ายปฏิรูป" : "Reformist")}
-                        </span>
-                      )}
-                    </div>
-                    <div className="summary-standing__roles">
-                      {player.influence.map((card) =>
-                        card.role ? (
-                          <span
-                            key={card.index}
-                            className={`summary-role-chip${card.faceUp ? " is-lost" : ""}`}
-                            style={{ "--role-color": ROLES[card.role].color } as CSSProperties}
-                          >
-                            {ROLES[card.role].name}
-                          </span>
-                        ) : null,
-                      )}
-                      {highlights.length > 0 && (
-                        <span className="summary-standing__stats">{highlights.join(" · ")}</span>
-                      )}
-                    </div>
-                  </div>
-                  <span className="summary-standing__coins">
-                    {player.coins} <small>{lang === "th" ? "เหรียญ" : "c"}</small>
-                  </span>
-                </li>
-              );
-            })}
-          </ol>
-        </div>
-
-        <div className="summary-timeline">
-          <div className="summary-subhead">
-            <span>{lang === "th" ? "ไทม์ไลน์เหตุการณ์" : "Match timeline"}</span>
-            <div className="summary-timeline__tabs" role="tablist">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={timelineTab === "key"}
-                onClick={() => setTimelineTab("key")}
-              >
-                {lang === "th" ? `สำคัญ (${summary.keyMoments.length})` : `Key (${summary.keyMoments.length})`}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={timelineTab === "all"}
-                onClick={() => setTimelineTab("all")}
-              >
-                {lang === "th" ? `ทั้งหมด (${summary.allEvents.length})` : `All (${summary.allEvents.length})`}
-              </button>
-            </div>
-          </div>
-          <div className="summary-timeline__list">
-            {timelineItems.map((item) => (
-              <p key={`${item.index}-${item.raw}`} className={`chronicle-entry chronicle-entry--${item.kind}`}>
-                <span className="chronicle-badge" aria-hidden="true">{item.tag}</span>
-                <span className="chronicle-text">{renderFormattedLine(item.raw, lang, playerNames)}</span>
-              </p>
-            ))}
-          </div>
-        </div>
+        <SummaryStandings standings={summary.standings} winnerId={game.winnerId} viewerId={viewerId} lang={lang} />
+        <SummaryTimeline items={timelineItems} summary={summary} lang={lang} playerNames={playerNames} tab={timelineTab} onTabChange={setTimelineTab} />
       </div>
     </section>
   );
