@@ -1,4 +1,4 @@
-import { canTargetPlayer, type ActionInput, type ExchangeSelection, type GameState, type PlayerState, type RoleId } from "../engine";
+import { ROLE_ID, canTargetPlayer, type ActionInput, type ExchangeSelection, type GameState, type PlayerState, type RoleId } from "../engine";
 import { hasRoleProb, type Belief } from "./belief";
 
 export type Rng = () => number;
@@ -14,9 +14,9 @@ export function roleValue(role: RoleId, game: GameState, owner: PlayerState): nu
   const rivals = game.players.filter((player) => player.id !== owner.id && alive(player));
   const armed = rivals.some((rival) => rival.coins >= 3);
   let value = ROLE_VALUE[role];
-  if (role === "contessa" && !armed) value *= 0.55;
-  if (role === "assassin" && owner.coins < 3 && !armed) value *= 0.8;
-  if ((role === "ambassador" || role === "inquisitor") && rivals.length <= 1) value *= 1.2;
+  if (role === ROLE_ID.contessa && !armed) value *= 0.55;
+  if (role === ROLE_ID.assassin && owner.coins < 3 && !armed) value *= 0.8;
+  if ((role === ROLE_ID.ambassador || role === ROLE_ID.inquisitor) && rivals.length <= 1) value *= 1.2;
   return value;
 }
 
@@ -44,15 +44,15 @@ export function quickAction(game: GameState, actorId: string, belief: Belief, rn
   const coinTarget = targets.length ? pick(rng, targets.slice(0, Math.min(2, targets.length))) : null;
   if (actor.coins >= 10) return coinTarget ? { id: "coup", targetId: coinTarget.id } : { id: "income" };
   if (actor.coins >= 7 && coinTarget && rng() < 0.8) return { id: "coup", targetId: coinTarget.id };
-  if (game.reformation && game.treasuryReserve >= 2 && !has("duke") && rng() < 0.7) return { id: "embezzle" };
-  if (actor.coins >= 3 && influence.length && (has("assassin") ? rng() < 0.55 : rng() < 0.1)) {
-    const target = [...influence].sort((a, b) => hasRoleProb(game, actor, a, "contessa", belief) - hasRoleProb(game, actor, b, "contessa", belief))[0];
+  if (game.reformation && game.treasuryReserve >= 2 && !has(ROLE_ID.duke) && rng() < 0.7) return { id: "embezzle" };
+  if (actor.coins >= 3 && influence.length && (has(ROLE_ID.assassin) ? rng() < 0.55 : rng() < 0.1)) {
+    const target = [...influence].sort((a, b) => hasRoleProb(game, actor, a, ROLE_ID.contessa, belief) - hasRoleProb(game, actor, b, ROLE_ID.contessa, belief))[0];
     return { id: "assassinate", targetId: target.id };
   }
-  if (has("duke") && rng() < 0.85) return { id: "taxes" };
-  if (rich.length && (has("captain") ? rng() < 0.6 : rng() < 0.13)) return { id: "steal", targetId: rich[0].id };
-  if (has("ambassador") && (roles[0] === roles[1] || rng() < 0.35)) return { id: "exchange" };
-  if (game.reformation && has("inquisitor")) {
+  if (has(ROLE_ID.duke) && rng() < 0.85) return { id: "taxes" };
+  if (rich.length && (has(ROLE_ID.captain) ? rng() < 0.6 : rng() < 0.13)) return { id: "steal", targetId: rich[0].id };
+  if (has(ROLE_ID.ambassador) && (roles[0] === roles[1] || rng() < 0.35)) return { id: "exchange" };
+  if (game.reformation && has(ROLE_ID.inquisitor)) {
     if (influence.length && rng() < 0.3) return { id: "examine", targetId: influence[0].id };
     if (rng() < 0.3) return { id: "exchange" };
   }
@@ -89,9 +89,9 @@ export function quickBlock(game: GameState, blockerId: string, rng: Rng): { choi
   const held = roles.find((role) => hidden(me).some((card) => card.role === role));
   if (held) return { choice: "block", role: held };
   const action = game.pending?.action.id;
-  if (action === "assassinate" && (hidden(me).length === 1 || rng() < 0.45)) return { choice: "block", role: "contessa" };
+  if (action === "assassinate" && (hidden(me).length === 1 || rng() < 0.45)) return { choice: "block", role: ROLE_ID.contessa };
   if (action === "steal" && me.coins > 0 && roles.length && rng() < 0.15) return { choice: "block", role: pick(rng, roles) };
-  if (action === "foreignAid" && rng() < 0.08) return { choice: "block", role: "duke" };
+  if (action === "foreignAid" && rng() < 0.08) return { choice: "block", role: ROLE_ID.duke };
   return { choice: "allow" };
 }
 

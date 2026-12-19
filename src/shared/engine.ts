@@ -1,8 +1,18 @@
 import { pushEvent, type GameEvent } from "./events";
 
-export const ROLE_IDS = ["duke", "assassin", "captain", "ambassador", "contessa"] as const;
-export const REFORMATION_ROLE_IDS = ["duke", "assassin", "captain", "inquisitor", "contessa"] as const;
-export const ALL_ROLE_IDS = ["duke", "assassin", "captain", "ambassador", "inquisitor", "contessa"] as const;
+/** The id of every role, so that comparing or passing one never relies on a typed string. */
+export const ROLE_ID = {
+  duke: "duke",
+  assassin: "assassin",
+  captain: "captain",
+  ambassador: "ambassador",
+  inquisitor: "inquisitor",
+  contessa: "contessa",
+} as const;
+
+export const ROLE_IDS = [ROLE_ID.duke, ROLE_ID.assassin, ROLE_ID.captain, ROLE_ID.ambassador, ROLE_ID.contessa] as const;
+export const REFORMATION_ROLE_IDS = [ROLE_ID.duke, ROLE_ID.assassin, ROLE_ID.captain, ROLE_ID.inquisitor, ROLE_ID.contessa] as const;
+export const ALL_ROLE_IDS = [ROLE_ID.duke, ROLE_ID.assassin, ROLE_ID.captain, ROLE_ID.ambassador, ROLE_ID.inquisitor, ROLE_ID.contessa] as const;
 export type RoleId = (typeof ALL_ROLE_IDS)[number];
 export type FactionId = "loyalist" | "reformist";
 export type Lang = "en" | "th";
@@ -872,7 +882,7 @@ export function respondChallenge(game: GameState, playerId: string, decision: "c
       const hiddenSlots = actor.influence
         .map((card, index) => ({ card, index }))
         .filter((entry) => !entry.card.faceUp);
-      if (hiddenSlots.some((entry) => entry.card.role === "duke")) {
+      if (hiddenSlots.some((entry) => entry.card.role === ROLE_ID.duke)) {
         pushEvent(game, { type: "embezzleHasDuke", playerId: actor.id, challengerId: playerId });
         addLog(game, `${actor.name} has the Duke. The Reserve remains untouched, and ${actor.name} loses the challenge.`);
         game.loss = { playerId: actor.id, actorId: actor.id, outcome: "embezzleHasDuke", context: "embezzle" };
@@ -920,7 +930,7 @@ export function respondEmbezzle(game: GameState, actorId: string, decision: "con
   const hiddenSlots = actor.influence
     .map((card, index) => ({ card, index }))
     .filter((entry) => !entry.card.faceUp);
-  if (hiddenSlots.some((entry) => entry.card.role === "duke")) {
+  if (hiddenSlots.some((entry) => entry.card.role === ROLE_ID.duke)) {
     throw new Error("A player with the Duke must concede the Embezzle challenge.");
   }
   if (decision === "concede") {
@@ -1091,7 +1101,7 @@ export function completeExamine(game: GameState, actorId: string, decision: "for
   const target = playerById(game, targetId);
   if (!actor || !target || slotIndex === null) throw new Error("Player not found.");
   const card = target.influence[slotIndex];
-  pushEvent(game, { type: "examine", actorId, targetId, slotIndex, role: card?.role ?? "ambassador", forcedSwap: decision === "forceSwap" && Boolean(card) && !card.faceUp });
+  pushEvent(game, { type: "examine", actorId, targetId, slotIndex, role: card?.role ?? ROLE_ID.ambassador, forcedSwap: decision === "forceSwap" && Boolean(card) && !card.faceUp });
   if (decision === "forceSwap" && card && !card.faceUp) {
     const replacement = drawCard(game);
     game.deck.push(card.role);

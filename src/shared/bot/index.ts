@@ -1,4 +1,5 @@
 import {
+  ROLE_ID,
   canTargetPlayer,
   chooseInfluence,
   completeExchange,
@@ -83,7 +84,7 @@ export function botChooseBlock(game: GameState, blockerId: string): { choice: "b
   if (held) return { choice: "block", role: held };
   // With one card left, a Contessa bluff costs nothing the assassination would not take anyway.
   if (game.pending?.action.id === "assassinate" && game.pending.action.targetId === blockerId && hidden(me).length === 1) {
-    return { choice: "block", role: "contessa" };
+    return { choice: "block", role: ROLE_ID.contessa };
   }
   type Decision = { choice: "block" | "allow"; role?: RoleId };
   const block = (role: RoleId): Option<Decision> => ({ value: { choice: "block", role }, apply: (sim) => respondBlock(sim, blockerId, "block", role) });
