@@ -30,8 +30,8 @@ export class RoomConference {
   private setup?: Promise<unknown>;
   private closed = false;
 
-  constructor(roomCode: string) {
-    this.roomName = `coup-${roomCode.toLowerCase()}-${crypto.randomUUID().slice(0, 8)}`;
+  constructor(roomCode: string, existingRoomName?: string) {
+    this.roomName = existingRoomName || `coup-${roomCode.toLowerCase()}-${crypto.randomUUID().slice(0, 8)}`;
   }
 
   async createTicket(identity: string, name: string): Promise<{ url: string; token: string } | null> {

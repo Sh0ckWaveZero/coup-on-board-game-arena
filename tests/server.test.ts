@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import type { GameView } from "../src/shared/engine";
 
 interface Msg {
@@ -55,7 +57,7 @@ test("a 3-player Bun TS WebSocket room keeps hidden hands private and advances a
   const base = `http://127.0.0.1:${port}`;
   const child = Bun.spawn(["bun", "src/server/server.ts"], {
     cwd: process.cwd(),
-    env: { ...process.env, PORT: String(port), LIVEKIT_URL: "", LIVEKIT_API_KEY: "", LIVEKIT_API_SECRET: "" },
+    env: { ...process.env, PORT: String(port), ROOMS_DB_PATH: ":memory:", LIVEKIT_URL: "", LIVEKIT_API_KEY: "", LIVEKIT_API_SECRET: "" },
     stdout: "ignore",
     stderr: "ignore",
   });
@@ -201,7 +203,7 @@ test("online lobby supports adding bots, reactions, host transfer, kick, and rem
   const base = `http://127.0.0.1:${port}`;
   const child = Bun.spawn(["bun", "src/server/server.ts"], {
     cwd: process.cwd(),
-    env: { ...process.env, PORT: String(port), LIVEKIT_URL: "", LIVEKIT_API_KEY: "", LIVEKIT_API_SECRET: "" },
+    env: { ...process.env, PORT: String(port), ROOMS_DB_PATH: ":memory:", LIVEKIT_URL: "", LIVEKIT_API_KEY: "", LIVEKIT_API_SECRET: "" },
     stdout: "ignore",
     stderr: "ignore",
   });
@@ -306,5 +308,151 @@ test("leaving or disconnecting removes dangling players and promotes the next co
     }
     child.kill();
     await child.exited;
+  }
+});
+
+test("public rooms listing and spectator mode keep hands private and forward state/chat", async () => {
+  const port = 45000 + Math.floor(Math.random() * 12000);
+  const base = `http://127.0.0.1:${port}`;
+  const child = Bun.spawn(["bun", "src/server/server.ts"], {
+    cwd: process.cwd(),
+    env: { ...process.env, PORT: String(port), ROOMS_DB_PATH: ":memory:", LIVEKIT_URL: "", LIVEKIT_API_KEY: "", LIVEKIT_API_SECRET: "" },
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  const clients: ReturnType<typeof roomClient>[] = [];
+  try {
+    await waitForServer(base, child);
+
+    // Private room is NOT listed in /api/rooms
+    const priv = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(priv);
+    await priv.opened;
+    priv.send({ type: "create", name: "SecretHost", isPublic: false });
+    const privJoined = await priv.wait("joined");
+
+    // Public room IS listed in /api/rooms
+    const host = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(host);
+    await host.opened;
+    host.send({ type: "create", name: "PubHost", isPublic: true, botDifficulty: "hard" });
+    const pubJoined = await host.wait("joined");
+    await host.wait("lobby");
+
+    const listRes = await fetch(`${base}/coup/api/rooms`);
+    expect(listRes.ok).toBe(true);
+    const listJson = (await listRes.json()) as { rooms: { roomId: string; status: string; botDifficulty: string }[] };
+    expect(listJson.rooms.some((r) => r.roomId === privJoined.roomId)).toBe(false);
+    const pubInfo = listJson.rooms.find((r) => r.roomId === pubJoined.roomId);
+    expect(pubInfo).toBeDefined();
+    expect(pubInfo?.status).toBe("lobby");
+    expect(pubInfo?.botDifficulty).toBe("hard");
+
+    // Add bot and start game
+    host.send({ type: "add-bot" });
+    await host.wait("lobby", (m) => Array.isArray(m.players) && m.players.length === 2);
+    host.send({ type: "start", firstPlayerId: pubJoined.playerId });
+    await host.wait("state");
+
+    // Spectator joins live game
+    const spec = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(spec);
+    await spec.opened;
+    spec.send({ type: "spectate", roomId: pubJoined.roomId, name: "Watcher" });
+    const specJoined = await spec.wait("joined");
+    expect(specJoined.isSpectator).toBe(true);
+    const specState = await spec.wait("state");
+    const gv = specState.state as GameView;
+    expect(gv.botDifficulty).toBe("hard");
+    // Every player's face-down card must remain hidden (role: null) from the spectator
+    for (const p of gv.players) {
+      expect(p.influence.every((c) => c.faceUp || c.role === null)).toBe(true);
+    }
+
+    // Spectator cannot perform player actions
+    spec.send({ type: "action", action: { id: "income" } });
+    const specErr = await spec.wait("error");
+    expect(String(specErr.message)).toContain("Spectators cannot");
+
+    // Spectator chat reaches host with isSpectator flag
+    spec.send({ type: "chat", text: "Good luck!" });
+    const chatMsg = await host.wait("chat");
+    expect((chatMsg.entry as { text: string; isSpectator?: boolean }).text).toBe("Good luck!");
+    expect((chatMsg.entry as { isSpectator?: boolean }).isSpectator).toBe(true);
+  } finally {
+    for (const client of clients) {
+      try { client.socket.close(); } catch {}
+    }
+    child.kill();
+    await child.exited;
+  }
+});
+
+test("room persistence restores active rooms and ongoing games across server restarts", async () => {
+  const dir = mkdtempSync("/tmp/coup-persist-");
+  const dbPath = join(dir, "rooms.sqlite");
+  const port1 = 45000 + Math.floor(Math.random() * 12000);
+  const base1 = `http://127.0.0.1:${port1}`;
+  let server1: ReturnType<typeof Bun.spawn> | null = Bun.spawn(["bun", "src/server/server.ts"], {
+    cwd: process.cwd(),
+    env: { ...process.env, PORT: String(port1), ROOMS_DB_PATH: dbPath, LIVEKIT_URL: "", LIVEKIT_API_KEY: "", LIVEKIT_API_SECRET: "" },
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  let server2: ReturnType<typeof Bun.spawn> | null = null;
+  const clients: ReturnType<typeof roomClient>[] = [];
+  try {
+    await waitForServer(base1, server1);
+    const host1 = roomClient(`ws://127.0.0.1:${port1}/coup/ws`); clients.push(host1);
+    await host1.opened;
+    host1.send({ type: "create", name: "PersistHost", isPublic: true, botDifficulty: "hard" });
+    const joined1 = await host1.wait("joined");
+    await host1.wait("lobby");
+    host1.send({ type: "add-bot" });
+    await host1.wait("lobby", (m) => Array.isArray(m.players) && m.players.length === 2);
+    host1.send({ type: "chat", text: "Survive restart!" });
+    await host1.wait("chat");
+    host1.send({ type: "start", firstPlayerId: joined1.playerId });
+    const s1 = await host1.wait("state");
+    expect((s1.state as GameView).turnNumber).toBe(1);
+
+    // Gracefully stop server1 (simulating deploy/restart)
+    host1.socket.close();
+    server1.kill("SIGTERM");
+    await server1.exited;
+    server1 = null;
+
+    // Start server2 pointing at the same SQLite DB
+    const port2 = 45000 + Math.floor(Math.random() * 12000);
+    const base2 = `http://127.0.0.1:${port2}`;
+    server2 = Bun.spawn(["bun", "src/server/server.ts"], {
+      cwd: process.cwd(),
+      env: { ...process.env, PORT: String(port2), ROOMS_DB_PATH: dbPath, LIVEKIT_URL: "", LIVEKIT_API_KEY: "", LIVEKIT_API_SECRET: "" },
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    await waitForServer(base2, server2);
+
+    // Restored public room appears immediately in /api/rooms
+    const listJson = (await fetch(`${base2}/coup/api/rooms`).then((r) => r.json())) as { rooms: { roomId: string; status: string }[] };
+    expect(listJson.rooms.some((r) => r.roomId === joined1.roomId && r.status === "playing")).toBe(true);
+
+    // Host resumes seamlessly with identical room, game state, and chat history
+    const host2 = roomClient(`ws://127.0.0.1:${port2}/coup/ws`); clients.push(host2);
+    await host2.opened;
+    host2.send({ type: "resume", roomId: joined1.roomId, playerId: joined1.playerId });
+    const resumed = await host2.wait("joined");
+    expect(resumed.roomId).toBe(joined1.roomId);
+    expect(resumed.playerId).toBe(joined1.playerId);
+    expect(resumed.isHost).toBe(true);
+    const state2 = await host2.wait("state");
+    expect((state2.state as GameView).botDifficulty).toBe("hard");
+    expect((state2.chat as { text: string }[]).some((c) => c.text === "Survive restart!")).toBe(true);
+  } finally {
+    for (const client of clients) {
+      try { client.socket.close(); } catch {}
+    }
+    try { server1?.kill(); } catch {}
+    try { server2?.kill(); } catch {}
+    if (server1) await server1.exited;
+    if (server2) await server2.exited;
+    rmSync(dir, { recursive: true, force: true });
   }
 });

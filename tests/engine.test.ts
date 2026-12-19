@@ -25,6 +25,8 @@ import {
   type GameState,
   type RoleId,
 } from "../src/shared/engine";
+import { createEmptyRoleClaims, createEmptyStats, recordFinishedMatch } from "../src/client/stats";
+import { computeReconnectDelayMs } from "../src/client/reconnect";
 
 const definitions = (count: number, bots = false) =>
   Array.from({ length: count }, (_, index) => ({ id: `p${index}`, name: `Player ${index + 1}`, isBot: bots }));
@@ -402,5 +404,112 @@ describe("Coup rules and state transitions (TS)", () => {
     } finally {
       Math.random = originalRandom;
     }
+  });
+
+  test("hard AI counts revealed + held cards to guarantee bluff catches, survival Contessa bluffs, and claimHistory", () => {
+    const game = createGame(definitions(4, true), "p0", Math.random, { botDifficulty: "hard" });
+    setHand(game, "p0", ["captain", "assassin"]);
+    setHand(game, "p1", ["duke", "duke"]);
+    setHand(game, "p2", ["contessa", "duke"]);
+    player(game, "p2").influence[1].faceUp = true; // 3rd Duke is now dead publicly; p1 holds the other 2 Dukes!
+
+    submitAction(game, "p0", { id: "taxes" });
+    expect(game.claimHistory.p0).toEqual(["duke"]);
+    expect(viewGameForPlayer(game, "p1").claimHistory.p0).toEqual(["duke"]);
+    // p1 sees 2 Dukes in hand + 1 dead Duke on table => 0 unknown Dukes exist => must challenge!
+    expect(botShouldChallenge(game, "p1")).toBe(true);
+
+    // Survival Contessa bluff when Assassinate targets a 1-card hard bot without Contessa
+    const surv = createGame(definitions(3, true), "p0", Math.random, { botDifficulty: "hard" });
+    setHand(surv, "p0", ["assassin", "duke"]);
+    player(surv, "p0").coins = 3;
+    setHand(surv, "p1", ["captain", "ambassador"]);
+    surv.players[1].influence[0].faceUp = true; // p1 only has 1 hidden card (Ambassador)
+    submitAction(surv, "p0", { id: "assassinate", targetId: "p1" });
+    passCurrent(surv);
+    passCurrent(surv);
+    expect(surv.phase).toBe("block");
+    expect(botChooseBlock(surv, "p1")).toEqual({ choice: "block", role: "contessa" });
+  });
+
+  test("hard bots finish Classic and Reformation games without stalling", () => {
+    const originalRandom = Math.random;
+    let seed = 4242;
+    Math.random = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    try {
+      for (const reformation of [false, true]) {
+        const defs = definitions(5, true);
+        const game = createGame(defs, defs[0].id, Math.random, { reformation, botDifficulty: "hard" });
+        let steps = 0;
+        while (game.phase !== "finished" && steps < 4000) {
+          steps += 1;
+          if (game.phase === "chooseFaction") {
+            const id = game.currentResponderId!;
+            chooseStartingFaction(game, id, botChooseStartingFaction(game, id));
+          } else if (game.phase === "action") {
+            const id = game.players[game.turnIndex].id;
+            submitAction(game, id, botChooseAction(game, id));
+          } else if (game.phase === "challenge") {
+            const id = game.currentResponderId!;
+            respondChallenge(game, id, botShouldChallenge(game, id) ? "challenge" : "pass");
+          } else if (game.phase === "block") {
+            const id = game.currentResponderId!;
+            const decision = botChooseBlock(game, id);
+            respondBlock(game, id, decision.choice, decision.role ?? null);
+          } else if (game.phase === "prove") {
+            const id = game.currentResponderId!;
+            const decision = botChooseProof(game, id);
+            answerChallenge(game, id, decision.decision, decision.slotIndex ?? null);
+          } else if (game.phase === "loseInfluence") {
+            chooseInfluence(game, game.currentResponderId!, botChooseLoss(game, game.currentResponderId!));
+          } else if (game.phase === "exchange") {
+            completeExchange(game, game.currentResponderId!, botChooseExchange(game, game.currentResponderId!));
+          } else if (game.phase === "examineSelect") {
+            chooseExamineCard(game, game.currentResponderId!, botChooseExamineCard(game, game.currentResponderId!));
+          } else if (game.phase === "examine") {
+            completeExamine(game, game.currentResponderId!, botChooseExamine(game, game.currentResponderId!));
+          } else if (game.phase === "embezzleResponse") {
+            respondEmbezzle(game, game.currentResponderId!, botChooseEmbezzleResponse(game, game.currentResponderId!));
+          }
+        }
+        expect(game.phase).toBe("finished");
+        expect(game.winnerId).not.toBeNull();
+      }
+    } finally {
+      Math.random = originalRandom;
+    }
+  });
+
+  test("restored legacy game without claimHistory initializes it safely on claims", () => {
+    const game = createGame(definitions(3), "p0");
+    delete (game as unknown as Record<string, unknown>).claimHistory;
+    expect(() => submitAction(game, "p0", { id: "taxes" })).not.toThrow();
+    expect(game.claimHistory.p0).toEqual(["duke"]);
+  });
+
+  test("recordFinishedMatch deduplicates repeated matchId across reloads", () => {
+    const base = createEmptyStats();
+    const entry = { mode: "classic" as const, channel: "solo" as const, won: true, players: 4, turns: 12, winnerName: "Hero" };
+    const delta = { challengesMade: 1, challengesWon: 1, bluffsAttempted: 0, bluffsSurvived: 0, blocksMade: 0, coupsLaunched: 1, roleClaims: createEmptyRoleClaims() };
+    const once = recordFinishedMatch(base, entry, delta, "solo:match-1");
+    expect(once.gamesPlayed).toBe(1);
+    expect(once.wins).toBe(1);
+    expect(once.recent.length).toBe(1);
+
+    const reloaded = recordFinishedMatch(once, entry, delta, "solo:match-1");
+    expect(reloaded.gamesPlayed).toBe(1);
+    expect(reloaded.wins).toBe(1);
+    expect(reloaded.recent.length).toBe(1);
+  });
+
+  test("computeReconnectDelayMs grows exponentially with jitter and caps at 30s", () => {
+    expect(computeReconnectDelayMs(0, () => 0)).toBe(700);
+    expect(computeReconnectDelayMs(0, () => 1)).toBe(1300);
+    expect(computeReconnectDelayMs(1, () => 0.5)).toBe(2000);
+    expect(computeReconnectDelayMs(2, () => 0.5)).toBe(4000);
+    expect(computeReconnectDelayMs(8, () => 1)).toBe(30000);
   });
 });

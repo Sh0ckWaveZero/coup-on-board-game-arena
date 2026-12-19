@@ -1,16 +1,22 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import {
   ArrowRight,
+  BarChart3,
   BookOpen,
   Clock,
   Copy,
   Crown,
   Eye,
+  FastForward,
+  Globe,
   HelpCircle,
   Layers,
+  Lock,
   MessageCircle,
   Music2,
+  RefreshCw,
   Send,
+  Smartphone,
   Sparkles,
   Volume2,
   VolumeX,
@@ -50,6 +56,7 @@ import {
   submitAction,
   viewGameForPlayer,
   type ActionId,
+  type BotDifficulty,
   type ExchangeSelection,
   type GameState,
   type GameView,
@@ -60,12 +67,31 @@ import { playCue, setBgmEnabled, setBgmTheme, setBgmVolume, setSfxVolume, type B
 import type { ThreeFxEngine, ScreenPoint } from "./fx3d";
 import type { LiveKitMedia, MediaSnapshot } from "./live-media";
 import { CardInspectModal } from "./components/CardInspectModal";
+import { CardTrackerBar } from "./components/CardTrackerBar";
 import { Coin3D } from "./components/Coin3D";
 import { DealOverlay } from "./components/DealOverlay";
 import { MediaStrip, type MediaPlayerInfo } from "./components/MediaStrip";
+import { ProfileModal } from "./components/ProfileModal";
 import { CardBack, FactionCard, holoPointerLeave, holoPointerMove, RoleCard, RoleInsignia, TreasuryReserveCard } from "./components/RoleCard";
+import { RoleCarousel } from "./components/RoleCarousel";
+import { RulesModal } from "./components/RulesModal";
 import { SeatWaitBadge, TurnTimerBadge } from "./components/TurnCountdown";
 import { TurnModal } from "./components/TurnModal";
+import { createEmptyRoleClaims, loadPlayerStats, recordFinishedMatch, resetPlayerStats, type MatchDelta, type PlayerStats } from "./stats";
+import { computeReconnectDelayMs } from "./reconnect";
+import {
+  applyHoloAtPoint,
+  clearHoloTilt,
+  getStoredGyroEnabled,
+  isGyroGranted,
+  isGyroSecure,
+  isGyroSupported,
+  needsGyroPermission,
+  probeGyroAutoGrant,
+  requestGyroPermission,
+  setStoredGyroEnabled,
+  subscribeGyroTilt,
+} from "./gyro";
 
 const LazyMatchSummary = lazy(() => import("./components/MatchSummary").then((m) => ({ default: m.MatchSummary })));
 
@@ -78,6 +104,8 @@ type SetupTab = "solo" | "create" | "join";
 interface LobbyData {
   roomId: string;
   hostId: string;
+  isPublic?: boolean;
+  botDifficulty?: BotDifficulty;
   livekitEnabled: boolean;
   turnTimeoutSec?: number;
   reformation?: boolean;
@@ -85,7 +113,20 @@ interface LobbyData {
   scores?: Record<string, number>;
   history?: MatchRecord[];
   chat?: ChatEntry[];
+  spectators?: { id: string; name: string }[];
   players: (MediaPlayerInfo & { isHost: boolean; isBot?: boolean; wins?: number })[];
+}
+
+interface PublicRoomSummary {
+  roomId: string;
+  hostName: string;
+  playerCount: number;
+  maxPlayers: number;
+  spectatorCount: number;
+  reformation: boolean;
+  botDifficulty: BotDifficulty;
+  status: "lobby" | "playing" | "finished";
+  turnNumber: number;
 }
 
 interface ChatEntry {
@@ -94,6 +135,7 @@ interface ChatEntry {
   playerName: string;
   text: string;
   ts: number;
+  isSpectator?: boolean;
 }
 
 interface MatchRecord {
@@ -193,6 +235,15 @@ export function App() {
   const [setupTab, setSetupTab] = useState<SetupTab>(() => (new URL(location.href).searchParams.has("room") ? "join" : "solo"));
   const [playerCount, setPlayerCount] = useState(4);
   const [soloReformation, setSoloReformation] = useState(false);
+  const [soloBotDifficulty, setSoloBotDifficulty] = useState<BotDifficulty>("normal");
+  const [soloFastBots, setSoloFastBots] = useState<boolean>(() => localStorage.getItem("court-solo-fast") === "true");
+  const [autoPassChallenge, setAutoPassChallenge] = useState<boolean>(() => localStorage.getItem("court-auto-pass") === "true");
+  const [gyroEnabled, setGyroEnabled] = useState<boolean>(() => getStoredGyroEnabled());
+  const [gyroGranted, setGyroGranted] = useState<boolean>(() => isGyroGranted());
+  const [createPublic, setCreatePublic] = useState(false);
+  const [createBotDifficulty, setCreateBotDifficulty] = useState<BotDifficulty>("normal");
+  const [publicRooms, setPublicRooms] = useState<PublicRoomSummary[]>([]);
+  const [loadingPublicRooms, setLoadingPublicRooms] = useState(false);
   const [firstSeat, setFirstSeat] = useState(-1);
   const [name, setName] = useState("");
   const [roomCodeInput, setRoomCodeInput] = useState(() => (new URL(location.href).searchParams.get("room") || "").toUpperCase());
@@ -200,6 +251,8 @@ export function App() {
   const [roomId, setRoomId] = useState<string | null>(null);
   const [myId, setMyId] = useState<string>(LOCAL_ID);
   const [isHost, setIsHost] = useState(false);
+  const [isSpectator, setIsSpectator] = useState(false);
+  const [spectatorCount, setSpectatorCount] = useState(0);
   const [roomHostId, setRoomHostId] = useState("");
   const [livekitEnabled, setLivekitEnabled] = useState(false);
   const [lobby, setLobby] = useState<LobbyData | null>(null);
@@ -209,6 +262,9 @@ export function App() {
   const [chatOpen, setChatOpen] = useState(false);
   const [unreadChat, setUnreadChat] = useState(0);
   const [matchHistory, setMatchHistory] = useState<MatchRecord[]>([]);
+
+  const [playerStats, setPlayerStats] = useState<PlayerStats>(() => loadPlayerStats());
+  const [showProfile, setShowProfile] = useState(false);
 
   const [game, setGame] = useState<GameView | null>(null);
   const [turnDeadline, setTurnDeadline] = useState<number | null>(null);
@@ -245,6 +301,7 @@ export function App() {
   const socketRef = useRef<WebSocket | null>(null);
   const suppressReconnectRef = useRef(false);
   const reconnectTimerRef = useRef<number>(0);
+  const reconnectAttemptRef = useRef(0);
   const botTimerRef = useRef<number>(0);
   const toastTimerRef = useRef<number>(0);
   const fxRef = useRef<ThreeFxEngine | null>(null);
@@ -263,12 +320,41 @@ export function App() {
   const mutedRef = useRef(muted);
   const reduceMotionRef = useRef(reduceMotion);
   const myIdRef = useRef(myId);
+  const isSpectatorRef = useRef(isSpectator);
+  const soloMatchIdRef = useRef("");
+  const recordedMatchKeyRef = useRef("");
+  const matchDeltaRef = useRef<MatchDelta>({
+    challengesMade: 0,
+    challengesWon: 0,
+    bluffsAttempted: 0,
+    bluffsSurvived: 0,
+    blocksMade: 0,
+    coupsLaunched: 0,
+    roleClaims: createEmptyRoleClaims(),
+  });
+  const activeBluffRef = useRef(false);
+  const activeChallengeRef = useRef(false);
   langRef.current = lang;
   mutedRef.current = muted;
   reduceMotionRef.current = reduceMotion;
   myIdRef.current = myId;
+  isSpectatorRef.current = isSpectator;
   latestGameRef.current = game;
   chatOpenRef.current = chatOpen;
+
+  const resetMatchTracking = useCallback(() => {
+    activeBluffRef.current = false;
+    activeChallengeRef.current = false;
+    matchDeltaRef.current = {
+      challengesMade: 0,
+      challengesWon: 0,
+      bluffsAttempted: 0,
+      bluffsSurvived: 0,
+      blocksMade: 0,
+      coupsLaunched: 0,
+      roleClaims: createEmptyRoleClaims(),
+    };
+  }, []);
 
   const t = useCallback((key: string) => TEXT[lang][key] ?? TEXT.en[key] ?? key, [lang]);
 
@@ -277,6 +363,18 @@ export function App() {
     setToast({ text, isError });
     toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
   }, []);
+
+  const handleInspectRole = useCallback((role: RoleId) => {
+    if (!reduceMotionRef.current && gyroEnabled && !isGyroGranted() && needsGyroPermission() && isGyroSecure()) {
+      void requestGyroPermission().then((ok) => {
+        if (ok) {
+          setGyroGranted(true);
+          setGyroEnabled(true);
+        }
+      });
+    }
+    setInspectRole(role);
+  }, [gyroEnabled]);
 
   // Lazy-load Three.js WebGL FX Overlay once a game screen is entered
   useEffect(() => {
@@ -331,6 +429,69 @@ export function App() {
     localStorage.setItem("court-bgm-theme", bgmTheme);
     setBgmTheme(bgmTheme);
   }, [bgmTheme]);
+
+  useEffect(() => {
+    localStorage.setItem("court-solo-fast", String(soloFastBots));
+  }, [soloFastBots]);
+
+  useEffect(() => {
+    localStorage.setItem("court-auto-pass", String(autoPassChallenge));
+  }, [autoPassChallenge]);
+
+  useEffect(() => {
+    setStoredGyroEnabled(gyroEnabled);
+  }, [gyroEnabled]);
+
+  useEffect(() => {
+    if (!isGyroSupported() || isGyroGranted()) return;
+    void probeGyroAutoGrant().then((ok) => {
+      if (ok) setGyroGranted(true);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (reduceMotion || !gyroEnabled || !gyroGranted || inspectRole) return;
+    const selector = screen === "setup"
+      ? ".role-gallery .holo-card"
+      : screen === "game" && !dealActive
+        ? ".hand-cards .holo-card"
+        : "";
+    if (!selector) return;
+
+    const resetCards = () => {
+      document.querySelectorAll<HTMLElement>(selector).forEach((el) => clearHoloTilt(el));
+    };
+    const stop = subscribeGyroTilt(
+      (x, y) => {
+        document.querySelectorAll<HTMLElement>(selector).forEach((el) => applyHoloAtPoint(el, x, y, true));
+      },
+      resetCards,
+    );
+    return () => {
+      stop();
+      resetCards();
+    };
+  }, [reduceMotion, gyroEnabled, gyroGranted, screen, dealActive, inspectRole, soloReformation]);
+
+  const fetchPublicRooms = useCallback(async () => {
+    setLoadingPublicRooms(true);
+    try {
+      const res = await fetch(`${appBasePath()}api/rooms`, { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as { rooms?: PublicRoomSummary[] };
+      if (Array.isArray(data.rooms)) setPublicRooms(data.rooms);
+    } catch {
+      /* Network error optional */
+    } finally {
+      setLoadingPublicRooms(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (screen === "setup" && setupTab === "join") {
+      void fetchPublicRooms();
+    }
+  }, [screen, setupTab, fetchPublicRooms]);
 
   // Global tactile click sound for interactive UI controls
   useEffect(() => {
@@ -714,11 +875,11 @@ export function App() {
     setReplacementDraw({ ...next, step: "draw" });
   }, [dealActive, game?.phase, replacementDraw, replacementQueue]);
 
-  const saveSoloState = useCallback((eng: GameState, playerName: string, pCount: number, fSeat: number) => {
+  const saveSoloState = useCallback((eng: GameState, playerName: string, pCount: number, fSeat: number, matchId = soloMatchIdRef.current) => {
     try {
       sessionStorage.setItem(
         "court-solo-state",
-        JSON.stringify({ engine: eng, name: playerName, playerCount: pCount, firstSeat: fSeat }),
+        JSON.stringify({ engine: eng, name: playerName, playerCount: pCount, firstSeat: fSeat, matchId }),
       );
     } catch {
       /* Storage optional */
@@ -772,10 +933,11 @@ export function App() {
     }
     if (task) {
       const fn = task;
-      botTimerRef.current = window.setTimeout(() => runSoloStep(fn, eng.phase === "challenge" ? "challenge" : "tap"), 540 + Math.random() * 420);
+      const delay = soloFastBots ? 170 + Math.random() * 140 : 540 + Math.random() * 420;
+      botTimerRef.current = window.setTimeout(() => runSoloStep(fn, eng.phase === "challenge" ? "challenge" : "tap"), delay);
     }
     return () => window.clearTimeout(botTimerRef.current);
-  }, [screen, roomId, dealActive, game, runSoloStep]);
+  }, [screen, roomId, dealActive, game, runSoloStep, soloFastBots]);
 
   const clearRoomSession = useCallback((code?: string | null) => {
     const id = code || roomId || sessionStorage.getItem("court-room-id");
@@ -795,15 +957,18 @@ export function App() {
     sock.send(JSON.stringify({ type, ...payload }));
   }, [showToast, t]);
 
-  const connectRoom = useCallback((mode: "create" | "join" | "resume", args: { name?: string; roomCode?: string; roomId?: string; playerId?: string; soft?: boolean }) => {
+  const connectRoom = useCallback((mode: "create" | "join" | "spectate" | "resume", args: { name?: string; roomCode?: string; roomId?: string; playerId?: string; soft?: boolean; isPublic?: boolean; botDifficulty?: BotDifficulty }) => {
     sessionStorage.removeItem("court-solo-state");
     suppressReconnectRef.current = false;
+    window.clearTimeout(reconnectTimerRef.current);
+    if (mode !== "resume") reconnectAttemptRef.current = 0;
     if (mode === "resume") {
       setScreen("lobby");
     } else {
       setLobby(null);
       setGame(null);
       latestGameRef.current = null;
+      if (mode !== "spectate") setIsSpectator(false);
     }
     showToast(TEXT[langRef.current].connect, false);
 
@@ -826,12 +991,14 @@ export function App() {
       }, 25_000);
       const existingId = args.playerId || sessionStorage.getItem("court-player-id");
       const existingRoom = args.roomId || sessionStorage.getItem("court-room-id");
-      if (existingId && existingRoom && (mode === "resume" || args.roomCode === existingRoom)) {
+      if (mode !== "spectate" && existingId && existingRoom && (mode === "resume" || args.roomCode === existingRoom)) {
         socket.send(JSON.stringify({ type: "resume", playerId: existingId, roomId: existingRoom, soft: Boolean(args.soft) }));
       } else if (mode === "create") {
-        socket.send(JSON.stringify({ type: "create", name: args.name }));
+        socket.send(JSON.stringify({ type: "create", name: args.name, isPublic: Boolean(args.isPublic), botDifficulty: args.botDifficulty ?? "normal" }));
       } else if (mode === "join") {
         socket.send(JSON.stringify({ type: "join", name: args.name, roomId: args.roomCode }));
+      } else if (mode === "spectate") {
+        socket.send(JSON.stringify({ type: "spectate", name: args.name, roomId: args.roomCode }));
       }
     });
 
@@ -840,15 +1007,23 @@ export function App() {
       try { data = JSON.parse(String(event.data)); } catch { return; }
 
       if (data.type === "joined") {
+        reconnectAttemptRef.current = 0;
         const rId = String(data.roomId);
         const pId = String(data.playerId);
+        const spec = Boolean(data.isSpectator);
+        isSpectatorRef.current = spec;
+        setIsSpectator(spec);
         setRoomId(rId);
         setMyId(pId);
         setIsHost(Boolean(data.isHost));
         setLivekitEnabled(Boolean(data.livekitEnabled));
-        sessionStorage.setItem("court-player-id", pId);
-        sessionStorage.setItem("court-room-id", rId);
-        try { localStorage.setItem(`court-room-player:${rId.toUpperCase()}`, pId); } catch {}
+        if (!spec) {
+          sessionStorage.setItem("court-player-id", pId);
+          sessionStorage.setItem("court-room-id", rId);
+          try { localStorage.setItem(`court-room-player:${rId.toUpperCase()}`, pId); } catch {}
+        } else {
+          setDealActive(false);
+        }
         history.replaceState(null, "", `${appBasePath()}?room=${encodeURIComponent(rId)}`);
         setToast(null);
       } else if (data.type === "livekit-ticket") {
@@ -865,12 +1040,14 @@ export function App() {
         setSetupTab("join");
         setScreen("setup");
       } else if (data.type === "lobby") {
+        reconnectAttemptRef.current = 0;
         const lobbyMsg = data as unknown as LobbyData;
         setRoomId(lobbyMsg.roomId);
         setLobby(lobbyMsg);
         setRoomHostId(lobbyMsg.hostId);
-        setIsHost(lobbyMsg.hostId === (sessionStorage.getItem("court-player-id") || ""));
+        setIsHost(!isSpectatorRef.current && lobbyMsg.hostId === (sessionStorage.getItem("court-player-id") || myIdRef.current));
         setLivekitEnabled(Boolean(lobbyMsg.livekitEnabled));
+        setSpectatorCount(Array.isArray(lobbyMsg.spectators) ? lobbyMsg.spectators.length : 0);
         if (lobbyMsg.scores) setScores(lobbyMsg.scores);
         if (typeof lobbyMsg.roundNumber === "number") setRoundNumber(lobbyMsg.roundNumber);
         if (Array.isArray(lobbyMsg.chat)) setChatMessages(lobbyMsg.chat);
@@ -880,9 +1057,10 @@ export function App() {
       } else if (data.type === "roster") {
         if (typeof data.hostId === "string") {
           setRoomHostId(data.hostId);
-          setIsHost(data.hostId === (sessionStorage.getItem("court-player-id") || ""));
+          setIsHost(!isSpectatorRef.current && data.hostId === (sessionStorage.getItem("court-player-id") || myIdRef.current));
         }
         if (typeof data.livekitEnabled === "boolean") setLivekitEnabled(data.livekitEnabled);
+        if (Array.isArray(data.spectators)) setSpectatorCount(data.spectators.length);
       } else if (data.type === "kicked") {
         suppressReconnectRef.current = true;
         socket.close();
@@ -890,6 +1068,7 @@ export function App() {
         clearRoomSession();
         setRoomId(null);
         setRoomHostId("");
+        setIsSpectator(false);
         setLobby(null);
         setGame(null);
         latestGameRef.current = null;
@@ -899,11 +1078,15 @@ export function App() {
         const pId = String(data.playerId || "");
         const emoji = String(data.emoji || "");
         if (pId && emoji) {
-          const rid = Date.now() + Math.random();
-          setSeatReactions((prev) => ({ ...prev, [pId]: { id: rid, emoji } }));
-          window.setTimeout(() => {
-            setSeatReactions((prev) => (prev[pId]?.id === rid ? Object.fromEntries(Object.entries(prev).filter(([k]) => k !== pId)) : prev));
-          }, 2200);
+          if (data.isSpectator) {
+            showToast(`${String(data.playerName || "Spectator")}: ${emoji}`, false);
+          } else {
+            const rid = Date.now() + Math.random();
+            setSeatReactions((prev) => ({ ...prev, [pId]: { id: rid, emoji } }));
+            window.setTimeout(() => {
+              setSeatReactions((prev) => (prev[pId]?.id === rid ? Object.fromEntries(Object.entries(prev).filter(([k]) => k !== pId)) : prev));
+            }, 2200);
+          }
         }
       } else if (data.type === "chat") {
         const entry = data.entry as ChatEntry | undefined;
@@ -911,20 +1094,23 @@ export function App() {
           setChatMessages((prev) => [...prev.filter((item) => item.id !== entry.id), entry].slice(-40));
         }
       } else if (data.type === "state") {
+        reconnectAttemptRef.current = 0;
         const nextState = data.state as GameView;
         const prevState = latestGameRef.current;
         latestGameRef.current = nextState;
         setTurnDeadline(typeof data.turnDeadline === "number" ? data.turnDeadline : null);
         setAfkIds(Array.isArray(data.afkIds) ? data.afkIds.map(String) : []);
+        if (typeof data.spectatorCount === "number") setSpectatorCount(data.spectatorCount);
         if (data.scores && typeof data.scores === "object") setScores(data.scores as Record<string, number>);
         if (typeof data.roundNumber === "number") setRoundNumber(data.roundNumber);
         if (Array.isArray(data.history)) setMatchHistory(data.history as MatchRecord[]);
         if (Array.isArray(data.chat)) setChatMessages(data.chat as ChatEntry[]);
         if (typeof data.hostId === "string") {
           setRoomHostId(data.hostId);
-          setIsHost(data.hostId === (sessionStorage.getItem("court-player-id") || ""));
+          setIsHost(!isSpectatorRef.current && data.hostId === (sessionStorage.getItem("court-player-id") || myIdRef.current));
         }
-        if ((!prevState || prevState.phase === "finished") && nextState.turnNumber === 1 && nextState.phase !== "finished") {
+        if (!isSpectatorRef.current && (!prevState || prevState.phase === "finished") && nextState.turnNumber === 1 && nextState.phase !== "finished") {
+          resetMatchTracking();
           setUnopenedSlots([]);
           setReplacementDraw(null);
           setReplacementQueue([]);
@@ -960,9 +1146,25 @@ export function App() {
       if (suppressReconnectRef.current || !sessionStorage.getItem("court-room-id")) return;
       showToast(TEXT[langRef.current].reconnecting, false);
       window.clearTimeout(reconnectTimerRef.current);
-      reconnectTimerRef.current = window.setTimeout(() => connectRoom("resume", {}), 1500);
+      const delayMs = computeReconnectDelayMs(reconnectAttemptRef.current);
+      reconnectAttemptRef.current += 1;
+      reconnectTimerRef.current = window.setTimeout(() => connectRoom("resume", {}), delayMs);
     });
-  }, [clearRoomSession, showToast]);
+  }, [clearRoomSession, showToast, resetMatchTracking, ensureLiveMedia]);
+
+  // Trigger an immediate resume attempt when browser connectivity recovers
+  useEffect(() => {
+    const onOnline = () => {
+      if (suppressReconnectRef.current || !sessionStorage.getItem("court-room-id")) return;
+      const sock = socketRef.current;
+      if (sock && (sock.readyState === WebSocket.OPEN || sock.readyState === WebSocket.CONNECTING)) return;
+      reconnectAttemptRef.current = 0;
+      window.clearTimeout(reconnectTimerRef.current);
+      connectRoom("resume", {});
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [connectRoom]);
 
   // Restore session on reload (Online Room OR Solo Game)
   useEffect(() => {
@@ -988,12 +1190,22 @@ export function App() {
     const savedSolo = sessionStorage.getItem("court-solo-state");
     if (savedSolo) {
       try {
-        const parsed = JSON.parse(savedSolo) as { engine?: GameState; name?: string; playerCount?: number; firstSeat?: number };
+        const parsed = JSON.parse(savedSolo) as { engine?: GameState; name?: string; playerCount?: number; firstSeat?: number; matchId?: string };
         if (parsed.engine && Array.isArray(parsed.engine.players)) {
+          if (!parsed.engine.claimHistory) parsed.engine.claimHistory = {};
+          if (!parsed.engine.botDifficulty) parsed.engine.botDifficulty = "normal";
+          const restoredMatchId = parsed.matchId || (parsed.engine.phase === "finished"
+            ? `solo-legacy:${parsed.engine.players.map((p) => p.id).join(",")}:t${parsed.engine.turnNumber}:w${parsed.engine.winnerId ?? ""}`
+            : `solo:${crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`}`);
+          const restoredName = parsed.name || "";
+          const restoredCount = Number(parsed.playerCount || parsed.engine.players.length);
+          const restoredFirst = typeof parsed.firstSeat === "number" ? parsed.firstSeat : -1;
+          soloMatchIdRef.current = restoredMatchId;
           engineRef.current = parsed.engine;
-          setName(parsed.name || "");
-          setPlayerCount(Number(parsed.playerCount || parsed.engine.players.length));
-          setFirstSeat(typeof parsed.firstSeat === "number" ? parsed.firstSeat : -1);
+          saveSoloState(parsed.engine, restoredName, restoredCount, restoredFirst, restoredMatchId);
+          setName(restoredName);
+          setPlayerCount(restoredCount);
+          setFirstSeat(restoredFirst);
           setSoloReformation(Boolean(parsed.engine.reformation));
           setMyId(LOCAL_ID);
           setRoomId(null);
@@ -1004,11 +1216,12 @@ export function App() {
         sessionStorage.removeItem("court-solo-state");
       }
     }
-  }, [connectRoom]);
+  }, [connectRoom, saveSoloState]);
 
   const restartGame = useCallback(() => {
     window.clearTimeout(botTimerRef.current);
     window.clearTimeout(reconnectTimerRef.current);
+    reconnectAttemptRef.current = 0;
     void liveMediaRef.current?.disconnect();
     if (socketRef.current) {
       suppressReconnectRef.current = true;
@@ -1026,6 +1239,8 @@ export function App() {
     latestGameRef.current = null;
     setRoomId(null);
     setRoomHostId("");
+    setIsSpectator(false);
+    setSpectatorCount(0);
     setMyId(LOCAL_ID);
     setLobby(null);
     setGame(null);
@@ -1058,9 +1273,12 @@ export function App() {
       BOT_NAMES.slice(0, playerCount - 1).forEach((botName, i) => defs.push({ id: `bot-${i + 1}`, name: botName, isBot: true }));
       const starterIdx = firstSeat < 0 ? Math.floor(Math.random() * defs.length) : Math.min(firstSeat, defs.length - 1);
       const starter = defs[starterIdx] ?? defs[0];
-      const eng = createGame(defs, starter.id, Math.random, { reformation: soloReformation });
+      const eng = createGame(defs, starter.id, Math.random, { reformation: soloReformation, botDifficulty: soloBotDifficulty });
       engineRef.current = eng;
       prevGameRef.current = null;
+      soloMatchIdRef.current = `solo:${crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`}`;
+      resetMatchTracking();
+      setIsSpectator(false);
       setRoomId(null);
       setMyId(LOCAL_ID);
       setSelectedAction("income");
@@ -1070,7 +1288,7 @@ export function App() {
       setScreen("game");
       setDealActive(true);
     } else if (setupTab === "create") {
-      connectRoom("create", { name: cleanName });
+      connectRoom("create", { name: cleanName, isPublic: createPublic, botDifficulty: createBotDifficulty });
     } else {
       const code = roomCodeInput.trim().toUpperCase();
       if (!code) return showToast(t("joinError"));
@@ -1078,13 +1296,68 @@ export function App() {
     }
   };
 
-  // Auto-open TurnModal whenever a new turn or decision prompt starts
+  // Auto-open TurnModal whenever a new turn or decision prompt starts (disabled for spectators)
   const isWinner = game?.phase === "finished";
-  const myTurn = Boolean(game && game.currentPlayerId === myId);
-  const humanResponder = Boolean(game && game.currentResponderId === myId);
+  const myTurn = Boolean(!isSpectator && game && game.currentPlayerId === myId);
+  const humanResponder = Boolean(!isSpectator && game && game.currentResponderId === myId);
   const isMyAction = Boolean(game && !isWinner && game.phase === "action" && myTurn);
   const isMyResponse = Boolean(game && !isWinner && humanResponder);
   const needsMyInput = isMyAction || isMyResponse;
+
+  // Safe Auto-Pass during non-Embezzle challenge windows when enabled by the player
+  useEffect(() => {
+    if (!autoPassChallenge || isSpectator || dealActive || !game) return;
+    if (game.phase !== "challenge" || game.currentResponderId !== myId || game.challengeContext === "embezzle") return;
+    const timer = window.setTimeout(() => {
+      if (roomId) sendRoom("challenge", { decision: "pass" });
+      else runSoloStep((g) => respondChallenge(g, LOCAL_ID, "pass"), null);
+    }, 240);
+    return () => window.clearTimeout(timer);
+  }, [autoPassChallenge, isSpectator, dealActive, game, myId, roomId, sendRoom, runSoloStep]);
+
+  // Track bluff/challenge outcomes and persist final local match stats once per game
+  useEffect(() => {
+    if (!game || isSpectator) return;
+    if (activeBluffRef.current) {
+      if (game.phase === "loseInfluence" && game.loss?.outcome === "claimantLost" && game.loss.playerId === myId) {
+        activeBluffRef.current = false;
+      } else if (game.phase === "action" || game.phase === "finished") {
+        matchDeltaRef.current.bluffsSurvived += 1;
+        activeBluffRef.current = false;
+      }
+    }
+    if (activeChallengeRef.current) {
+      if (game.phase === "loseInfluence" && game.loss?.outcome === "claimantLost") {
+        matchDeltaRef.current.challengesWon += 1;
+        activeChallengeRef.current = false;
+      } else if (game.phase === "loseInfluence" || game.phase === "action" || game.phase === "finished") {
+        activeChallengeRef.current = false;
+      }
+    }
+    if (game.phase === "finished" && game.winnerId) {
+      const key = roomId
+        ? `room:${roomId}:r${roundNumber}:t${game.turnNumber}:w${game.winnerId}`
+        : (soloMatchIdRef.current || `solo:t${game.turnNumber}:w${game.winnerId}`);
+      if (recordedMatchKeyRef.current === key) return;
+      recordedMatchKeyRef.current = key;
+      const winnerName = game.players.find((p) => p.id === game.winnerId)?.name ?? "";
+      setPlayerStats((cur) =>
+        recordFinishedMatch(
+          cur,
+          {
+            mode: game.reformation ? "reformation" : "classic",
+            channel: roomId ? "online" : "solo",
+            won: game.winnerId === myId,
+            players: game.players.length,
+            turns: game.turnNumber,
+            winnerName,
+          },
+          matchDeltaRef.current,
+          key,
+        ),
+      );
+    }
+  }, [game, isSpectator, myId, roomId, roundNumber]);
 
   const promptKey = useMemo(
     () => (needsMyInput && game ? `${game.turnNumber}:${game.phase}:${game.currentPlayerId}:${game.currentResponderId ?? ""}` : ""),
@@ -1108,8 +1381,8 @@ export function App() {
   const showTurnModal = needsMyInput && !turnModalHidden && !dealActive;
 
   const confirmLeaveAndRestart = useCallback(() => {
-    const activeMatch = screen === "game" && game?.phase !== "finished";
-    const inLobby = screen === "lobby";
+    const activeMatch = !isSpectator && screen === "game" && game?.phase !== "finished";
+    const inLobby = !isSpectator && screen === "lobby";
     if (activeMatch || inLobby) {
       const msg = lang === "th"
         ? (roomId ? "ออกจากห้องและกลับหน้าหลักใช่ไหม?" : "จบเกมปัจจุบันและกลับหน้าหลักใช่ไหม?")
@@ -1348,6 +1621,15 @@ export function App() {
           >
             {reduceMotion ? <ZapOff size={18} /> : <Sparkles size={18} />}
           </button>
+          <button
+            type="button"
+            className="icon-button"
+            onClick={() => setShowProfile(true)}
+            aria-label={lang === "th" ? "สถิติผู้เล่น" : "Player stats"}
+            title={lang === "th" ? "สถิติผู้เล่น" : "Player stats"}
+          >
+            <BarChart3 size={18} />
+          </button>
           <button type="button" className="icon-button" onClick={() => setShowRules(true)} aria-label={t("rules")} title={t("rules")}>
             <HelpCircle size={18} />
           </button>
@@ -1479,30 +1761,166 @@ export function App() {
                           : (lang === "th" ? "กติกา Coup พื้นฐาน" : "Play with the base Coup rules")}
                       </p>
                     </div>
+                    <div className="form-row solo-ai-row">
+                      <div className="field-group">
+                        <span className="field-label">{lang === "th" ? "ความฉลาดบอท" : "Bot AI"}</span>
+                        <div className="choice-pills" role="group">
+                          <button type="button" className={`choice-pill${soloBotDifficulty === "normal" ? " is-selected" : ""}`} onClick={() => setSoloBotDifficulty("normal")}>
+                            {lang === "th" ? "ปกติ" : "Standard"}
+                          </button>
+                          <button type="button" className={`choice-pill${soloBotDifficulty === "hard" ? " is-selected" : ""}`} onClick={() => setSoloBotDifficulty("hard")}>
+                            {lang === "th" ? "โหด (Smart AI)" : "Hard (Smart AI)"}
+                          </button>
+                        </div>
+                      </div>
+                      <div className="field-group">
+                        <span className="field-label">{lang === "th" ? "ความเร็วบอท" : "Bot speed"}</span>
+                        <div className="choice-pills" role="group">
+                          <button type="button" className={`choice-pill${!soloFastBots ? " is-selected" : ""}`} onClick={() => setSoloFastBots(false)}>
+                            {lang === "th" ? "ปกติ" : "Normal"}
+                          </button>
+                          <button type="button" className={`choice-pill${soloFastBots ? " is-selected" : ""}`} onClick={() => setSoloFastBots(true)}>
+                            <FastForward size={13} /> {lang === "th" ? "เร็ว" : "Fast"}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                   </div>
 
-                  <div className="mode-fields__set mode-fields__set--note" aria-hidden={setupTab !== "create"} inert={setupTab !== "create"}>
-                    <p><Eye size={18} /><span>{t("hostNote")}</span></p>
+                  <div className="mode-fields__set" aria-hidden={setupTab !== "create"} inert={setupTab !== "create"}>
+                    <div className="mode-fields__set--note" style={{ marginBottom: 12 }}>
+                      <p><Eye size={18} /><span>{t("hostNote")}</span></p>
+                    </div>
+                    <div className="form-row solo-ai-row">
+                      <div className="field-group">
+                        <span className="field-label">{lang === "th" ? "การมองเห็นห้อง" : "Visibility"}</span>
+                        <div className="choice-pills" role="group">
+                          <button type="button" className={`choice-pill${!createPublic ? " is-selected" : ""}`} onClick={() => setCreatePublic(false)}>
+                            <Lock size={13} /> {lang === "th" ? "ส่วนตัว" : "Private"}
+                          </button>
+                          <button type="button" className={`choice-pill${createPublic ? " is-selected" : ""}`} onClick={() => setCreatePublic(true)}>
+                            <Globe size={13} /> {lang === "th" ? "สาธารณะ" : "Public"}
+                          </button>
+                        </div>
+                      </div>
+                      <div className="field-group">
+                        <span className="field-label">{lang === "th" ? "ความฉลาดบอท" : "Bot AI"}</span>
+                        <div className="choice-pills" role="group">
+                          <button type="button" className={`choice-pill${createBotDifficulty === "normal" ? " is-selected" : ""}`} onClick={() => setCreateBotDifficulty("normal")}>
+                            {lang === "th" ? "ปกติ" : "Standard"}
+                          </button>
+                          <button type="button" className={`choice-pill${createBotDifficulty === "hard" ? " is-selected" : ""}`} onClick={() => setCreateBotDifficulty("hard")}>
+                            {lang === "th" ? "โหด (Smart)" : "Hard (Smart)"}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                   </div>
 
                   <div className="mode-fields__set" aria-hidden={setupTab !== "join"} inert={setupTab !== "join"}>
                     <div className="field-group">
                       <label className="field-label" htmlFor="roomCode">{t("roomCode")}</label>
-                      <input
-                        id="roomCode"
-                        maxLength={8}
-                        autoCapitalize="characters"
-                        placeholder={t("roomPlaceholder")}
-                        value={roomCodeInput}
-                        onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
-                        required={setupTab === "join"}
-                      />
+                      <div className="join-code-row">
+                        <input
+                          id="roomCode"
+                          maxLength={8}
+                          autoCapitalize="characters"
+                          placeholder={t("roomPlaceholder")}
+                          value={roomCodeInput}
+                          onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
+                          required={setupTab === "join"}
+                        />
+                        <button
+                          type="button"
+                          className="button button--quiet join-spectate-btn"
+                          onClick={() => {
+                            const code = roomCodeInput.trim().toUpperCase();
+                            if (!code) return showToast(t("joinError"));
+                            const specName = name.trim().slice(0, 22) || (lang === "th" ? "ผู้ชม" : "Spectator");
+                            connectRoom("spectate", { name: specName, roomCode: code });
+                          }}
+                        >
+                          <Eye size={15} /> {lang === "th" ? "เข้าชม" : "Spectate"}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="public-rooms">
+                      <div className="public-rooms__head">
+                        <span className="field-label">{lang === "th" ? "ห้องสาธารณะที่เปิดอยู่" : "Public rooms"}</span>
+                        <button
+                          type="button"
+                          className="public-rooms__refresh"
+                          onClick={() => void fetchPublicRooms()}
+                          disabled={loadingPublicRooms}
+                          aria-label={lang === "th" ? "รีเฟรชรายการห้อง" : "Refresh rooms"}
+                        >
+                          <RefreshCw size={13} className={loadingPublicRooms ? "is-spinning" : ""} />
+                          <span>{lang === "th" ? "รีเฟรช" : "Refresh"}</span>
+                        </button>
+                      </div>
+                      {publicRooms.length === 0 ? (
+                        <p className="public-rooms__empty">
+                          {loadingPublicRooms
+                            ? (lang === "th" ? "กำลังค้นหาห้อง…" : "Loading public rooms…")
+                            : (lang === "th" ? "ยังไม่มีห้องสาธารณะ — สร้างห้องแล้วเปิดเป็นสาธารณะได้เลย" : "No public rooms open right now.")}
+                        </p>
+                      ) : (
+                        <ul className="public-rooms__list">
+                          {publicRooms.map((room) => (
+                            <li key={room.roomId} className="public-room-item">
+                              <div className="public-room-item__info">
+                                <strong>
+                                  <span>{room.roomId}</span> · {room.hostName}
+                                </strong>
+                                <small>
+                                  {room.playerCount}/{room.maxPlayers} {lang === "th" ? "คน" : "p"} · {room.reformation ? "Reformation" : "Classic"} · {room.botDifficulty === "hard" ? (lang === "th" ? "บอทโหด" : "Hard AI") : (lang === "th" ? "บอทปกติ" : "Std AI")}
+                                  {room.spectatorCount > 0 ? ` · ${room.spectatorCount} ${lang === "th" ? "ชม" : "spec"}` : ""}
+                                </small>
+                              </div>
+                              <div className="public-room-item__actions">
+                                {room.status === "lobby" && room.playerCount < room.maxPlayers ? (
+                                  <button
+                                    type="button"
+                                    className="button button--secondary"
+                                    onClick={() => {
+                                      const cleanName = name.trim().slice(0, 22);
+                                      if (!cleanName) {
+                                        setRoomCodeInput(room.roomId);
+                                        return showToast(t("namePlaceholder"));
+                                      }
+                                      connectRoom("join", { name: cleanName, roomCode: room.roomId });
+                                    }}
+                                  >
+                                    {lang === "th" ? "เข้าร่วม" : "Join"}
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="button button--quiet"
+                                    onClick={() => {
+                                      const specName = name.trim().slice(0, 22) || (lang === "th" ? "ผู้ชม" : "Spectator");
+                                      connectRoom("spectate", { name: specName, roomCode: room.roomId });
+                                    }}
+                                  >
+                                    <Eye size={13} /> {lang === "th" ? "ชม" : "Watch"}
+                                  </button>
+                                )}
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
                   </div>
                 </div>
 
                 <button className="button button--primary" type="submit">
-                  {setupTab === "join" ? t("joinRoom") : setupTab === "create" ? t("createRoom") : t("start")}
+                  {setupTab === "join"
+                    ? t("joinRoom")
+                    : setupTab === "create"
+                      ? (createPublic ? (lang === "th" ? "สร้างห้องสาธารณะ" : "Create public room") : t("createRoom"))
+                      : t("start")}
                   <ArrowRight size={17} />
                 </button>
                 <p className="setup-footnote">
@@ -1520,13 +1938,44 @@ export function App() {
                 <p className="eyebrow">{lang === "th" ? "ผู้มีอิทธิพลทั้งห้า" : "FIVE FACES OF POWER"}</p>
                 <h2>{lang === "th" ? "ไม่มีไพ่ใบไหนไร้ความหมาย" : "Every face hides a move."}</h2>
               </div>
-              <span className="gallery-count">05 / {playerCount <= 6 ? 15 : playerCount <= 8 ? 20 : 25}</span>
+              <div className="section-heading__actions">
+                {!reduceMotion && isGyroSupported() && (
+                  <button
+                    type="button"
+                    className={`gyro-pill${gyroEnabled && gyroGranted ? " is-active" : ""}`}
+                    aria-pressed={gyroEnabled && gyroGranted}
+                    onClick={async () => {
+                      if (!isGyroSecure()) {
+                        showToast(lang === "th" ? "Gyroscope ต้องใช้งานผ่าน HTTPS" : "Gyroscope requires HTTPS.");
+                        return;
+                      }
+                      if (!gyroGranted && needsGyroPermission()) {
+                        const ok = await requestGyroPermission();
+                        setGyroGranted(ok);
+                        setGyroEnabled(ok);
+                        if (!ok) {
+                          showToast(lang === "th" ? "ไม่ได้รับสิทธิ์เข้าถึง Gyroscope" : "Gyroscope permission denied");
+                        }
+                      } else {
+                        setGyroEnabled((v) => !v);
+                      }
+                    }}
+                  >
+                    <Smartphone size={13} />
+                    {!gyroGranted && needsGyroPermission()
+                      ? (lang === "th" ? "เปิด Gyroscope" : "Enable Gyro")
+                      : (lang === "th" ? `Gyroscope: ${gyroEnabled ? "เปิด" : "ปิด"}` : `Gyro: ${gyroEnabled ? "ON" : "OFF"}`)}
+                  </button>
+                )}
+                <span className="gallery-count">05 / {playerCount <= 6 ? 15 : playerCount <= 8 ? 20 : 25}</span>
+              </div>
             </div>
-            <div className="role-gallery">
-              {(soloReformation ? REFORMATION_ROLE_IDS : ROLE_IDS).map((role) => (
-                <RoleCard key={role} role={role} lang={lang} compact reduceMotion={reduceMotion} onInspect={setInspectRole} />
-              ))}
-            </div>
+            <RoleCarousel
+              roles={soloReformation ? REFORMATION_ROLE_IDS : ROLE_IDS}
+              lang={lang}
+              reduceMotion={reduceMotion}
+              onInspect={handleInspectRole}
+            />
           </section>
 
           <footer className="page-footer">
@@ -1554,20 +2003,38 @@ export function App() {
                 <span className="panel-kicker__label">{t("roomCode")}</span>
                 <p className="invite-link">{`${location.origin}${appBasePath()}?room=${encodeURIComponent(lobby.roomId)}`}</p>
               </div>
-              <button type="button" className="button button--quiet" onClick={copyInviteLink}>
-                <Copy size={15} /> {t("copyLink")}
-              </button>
+              <div className="lobby-panel__actions">
+                <button type="button" className="button button--quiet" onClick={copyInviteLink}>
+                  <Copy size={15} /> {t("copyLink")}
+                </button>
+                <button type="button" className="button button--quiet lobby-cancel-btn" onClick={restartGame}>
+                  <X size={15} /> {t("cancel")}
+                </button>
+              </div>
             </div>
 
-            <MediaStrip
-              players={lobby.players}
-              myId={myId}
-              lang={lang}
-              livekitEnabled={livekitEnabled}
-              media={media}
-              onToggleCamera={() => void handleToggleCamera()}
-              onToggleMic={() => void handleToggleMic()}
-            />
+            {isSpectator && (
+              <div className="spectator-banner">
+                <span><Eye size={15} /> {lang === "th" ? "คุณกำลังรอชมในโหมดผู้ชม" : "You are watching this lobby in Spectator mode"}</span>
+                {lobby.players.length < 10 && (
+                  <button type="button" className="button button--primary" onClick={() => sendRoom("join-as-player")}>
+                    {lang === "th" ? "เข้าร่วมเป็นผู้เล่น" : "Join as player"} <ArrowRight size={14} />
+                  </button>
+                )}
+              </div>
+            )}
+
+            {!isSpectator && (
+              <MediaStrip
+                players={lobby.players}
+                myId={myId}
+                lang={lang}
+                livekitEnabled={livekitEnabled}
+                media={media}
+                onToggleCamera={() => void handleToggleCamera()}
+                onToggleMic={() => void handleToggleMic()}
+              />
+            )}
             {toast && <p className={toast.isError ? "inline-error" : "inline-notice"}>{toast.text}</p>}
 
             <div className="lobby-grid">
@@ -1691,17 +2158,59 @@ export function App() {
                   })}
                 </div>
               </div>
+              <div className="field-group">
+                <span className="field-label">{lang === "th" ? "ห้องสาธารณะ · บอท" : "Visibility & Bot AI"}</span>
+                <div className="choice-pills" role="group">
+                  <button
+                    type="button"
+                    className={`choice-pill${!lobby.isPublic ? " is-selected" : ""}`}
+                    disabled={!isHost}
+                    onClick={() => sendRoom("room-settings", { isPublic: false })}
+                  >
+                    <Lock size={12} /> {lang === "th" ? "ส่วนตัว" : "Private"}
+                  </button>
+                  <button
+                    type="button"
+                    className={`choice-pill${lobby.isPublic ? " is-selected" : ""}`}
+                    disabled={!isHost}
+                    onClick={() => sendRoom("room-settings", { isPublic: true })}
+                  >
+                    <Globe size={12} /> {lang === "th" ? "สาธารณะ" : "Public"}
+                  </button>
+                  <button
+                    type="button"
+                    className={`choice-pill${(lobby.botDifficulty ?? "normal") === "normal" ? " is-selected" : ""}`}
+                    disabled={!isHost}
+                    onClick={() => sendRoom("room-settings", { botDifficulty: "normal" })}
+                  >
+                    {lang === "th" ? "บอทปกติ" : "Std AI"}
+                  </button>
+                  <button
+                    type="button"
+                    className={`choice-pill${lobby.botDifficulty === "hard" ? " is-selected" : ""}`}
+                    disabled={!isHost}
+                    onClick={() => sendRoom("room-settings", { botDifficulty: "hard" })}
+                  >
+                    {lang === "th" ? "บอทโหด" : "Hard AI"}
+                  </button>
+                </div>
+              </div>
               {isHost ? (
                 <button
                   type="button"
                   className="button button--primary"
                   disabled={lobby.players.length < 2}
-                  onClick={() => sendRoom("start", { firstPlayerId: lobbyFirstId, turnTimeoutSec: lobby.turnTimeoutSec ?? 45, reformation: Boolean(lobby.reformation) })}
+                  onClick={() => sendRoom("start", {
+                    firstPlayerId: lobbyFirstId,
+                    turnTimeoutSec: lobby.turnTimeoutSec ?? 45,
+                    reformation: Boolean(lobby.reformation),
+                    botDifficulty: lobby.botDifficulty ?? "normal",
+                  })}
                 >
                   {t("hostStart")} <ArrowRight size={16} />
                 </button>
               ) : (
-                <p className="waiting-note"><i className="live-dot" />{t("waitingPlayers")}</p>
+                <p className="waiting-note"><i className="live-dot" />{isSpectator ? (lang === "th" ? "รอหัวหน้าห้องเริ่มเกม…" : "Waiting for host to start…") : t("waitingPlayers")}</p>
               )}
             </div>
             {lobby.players.length < 2 && <p className="field-hint">{t("needPlayers")}</p>}
@@ -1710,7 +2219,7 @@ export function App() {
 
           <footer className="page-footer">
             <span>{t("poweredBy")}</span>
-            <button type="button" className="text-button" onClick={restartGame}>{t("cancel")}</button>
+            <button type="button" className="text-button" onClick={() => setShowRules(true)}>{t("openRules")}</button>
           </footer>
         </main>
       )}
@@ -1787,6 +2296,12 @@ export function App() {
                   <span className="turn-stamp">{lang === "th" ? `รอบ ${roundNumber}` : `R${roundNumber}`}</span>
                 )}
                 {game.reformation && <span className="turn-stamp">Reformation</span>}
+                {game.botDifficulty === "hard" && <span className="turn-stamp">Smart AI</span>}
+                {spectatorCount > 0 && (
+                  <span className="turn-stamp" title={lang === "th" ? "ผู้ชมที่กำลังดูอยู่" : "Spectators watching"}>
+                    <Eye size={12} /> {spectatorCount}
+                  </span>
+                )}
                 <span className="turn-stamp">{t("turn")} {String(game.turnNumber).padStart(2, "0")}</span>
               </div>
               <div className="game-topline__right">
@@ -1812,6 +2327,22 @@ export function App() {
             </section>
 
             {toast && <p className={toast.isError ? "inline-error" : "inline-notice"}>{toast.text}</p>}
+
+            {isSpectator && (
+              <section className="spectator-banner spectator-banner--game">
+                <span>
+                  <Eye size={15} />{" "}
+                  {lang === "th"
+                    ? "โหมดผู้ชม · คุณเห็นเฉพาะเหรียญและไพ่ที่เปิดเผยแล้วจนกว่าเกมจะจบ"
+                    : "Spectator mode · hidden influence stays concealed until the match ends."}
+                </span>
+                {isWinner && roomId && (
+                  <button type="button" className="button button--primary" onClick={() => sendRoom("join-as-player")}>
+                    {lang === "th" ? "เข้าร่วมเล่นรอบถัดไป" : "Join next round"} <ArrowRight size={14} />
+                  </button>
+                )}
+              </section>
+            )}
 
             {isWinner && (
               <>
@@ -1856,7 +2387,7 @@ export function App() {
               </>
             )}
 
-            {roomId && !isWinner && afkIds.includes(myId) && (
+            {roomId && !isWinner && !isSpectator && afkIds.includes(myId) && (
               <section className="afk-banner">
                 <div>
                   <p className="eyebrow">{lang === "th" ? "โหมด AFK อัตโนมัติ" : "AFK AUTO-BOT ACTIVE"}</p>
@@ -1870,7 +2401,7 @@ export function App() {
 
             <div className="game-layout game-layout--single">
               <section className="main-column">
-                {roomId && (
+                {roomId && !isSpectator && (
                   <MediaStrip
                     players={game.players}
                     myId={myId}
@@ -1893,6 +2424,7 @@ export function App() {
                       <span data-treasury className="table-board__treasury"><Coin3D size={18} reduceMotion={reduceMotion} />{t("treasury")} <b>∞</b></span>
                       {game.reformation && <TreasuryReserveCard coins={game.treasuryReserve} lang={lang} />}
                     </div>
+                    <CardTrackerBar game={game} lang={lang} onInspectRole={handleInspectRole} />
                     <div className="seat-grid" data-seats={game.players.length}>
                       {game.players.map((player, seatIdx) => {
                         const seatIsWinner = Boolean(isWinner && game.winnerId === player.id);
@@ -1970,7 +2502,7 @@ export function App() {
                                       micro
                                       revealed={card.faceUp}
                                       reduceMotion={reduceMotion}
-                                      onInspect={!targetable ? setInspectRole : undefined}
+                                      onInspect={!targetable ? handleInspectRole : undefined}
                                     />
                                   </div>
                                 ) : (
@@ -1978,6 +2510,20 @@ export function App() {
                                 ),
                               )}
                             </div>
+                            {(game.claimHistory?.[player.id]?.length ?? 0) > 0 && (
+                              <div className="seat-claims" aria-label={lang === "th" ? "บทบาทที่เคยอ้าง" : "Claimed roles"}>
+                                <span className="seat-claims__label">{lang === "th" ? "อ้าง:" : "Claims:"}</span>
+                                {game.claimHistory[player.id].map((r) => (
+                                  <span
+                                    key={r}
+                                    className="seat-claim-chip"
+                                    style={{ "--role-color": ROLES[r].color } as CSSProperties}
+                                  >
+                                    {ROLES[r].name}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                           </article>
                         );
                       })}
@@ -1986,32 +2532,68 @@ export function App() {
                       <span className="table-live-banner__dot" aria-hidden="true" />
                       <span>{liveMoveText}</span>
                     </div>
-                    <div className="reaction-bar" role="group" aria-label={lang === "th" ? "ส่งรีแอ็กชัน" : "Send reaction"}>
-                      {REACTION_EMOJIS.map((emoji) => (
-                        <button
-                          key={emoji}
-                          type="button"
-                          className="reaction-btn"
-                          onClick={() => {
-                            if (roomId) {
-                              sendRoom("reaction", { emoji });
-                            } else {
-                              const rid = Date.now() + Math.random();
-                              setSeatReactions((prev) => ({ ...prev, [myId]: { id: rid, emoji } }));
-                              window.setTimeout(() => {
-                                setSeatReactions((prev) => (prev[myId]?.id === rid ? Object.fromEntries(Object.entries(prev).filter(([k]) => k !== myId)) : prev));
-                              }, 2200);
-                            }
-                          }}
-                        >
-                          {emoji}
-                        </button>
-                      ))}
+                    <div className="table-controls-row">
+                      <div className="reaction-bar" role="group" aria-label={lang === "th" ? "ส่งรีแอ็กชัน" : "Send reaction"}>
+                        {REACTION_EMOJIS.map((emoji) => (
+                          <button
+                            key={emoji}
+                            type="button"
+                            className="reaction-btn"
+                            onClick={() => {
+                              if (roomId) {
+                                sendRoom("reaction", { emoji });
+                              } else {
+                                const rid = Date.now() + Math.random();
+                                setSeatReactions((prev) => ({ ...prev, [myId]: { id: rid, emoji } }));
+                                window.setTimeout(() => {
+                                  setSeatReactions((prev) => (prev[myId]?.id === rid ? Object.fromEntries(Object.entries(prev).filter(([k]) => k !== myId)) : prev));
+                                }, 2200);
+                              }
+                            }}
+                          >
+                            {emoji}
+                          </button>
+                        ))}
+                      </div>
+                      {!isSpectator && !isWinner && (
+                        <div className="quick-toggles">
+                          <button
+                            type="button"
+                            className={`quick-toggle-pill${autoPassChallenge ? " is-active" : ""}`}
+                            aria-pressed={autoPassChallenge}
+                            onClick={() => setAutoPassChallenge((v) => !v)}
+                            title={lang === "th" ? "ผ่านช่วงท้าทายคำกล่าวอ้างอัตโนมัติ (ไม่ข้ามการบล็อกหรือเสียไพ่)" : "Auto-pass non-lethal challenge prompts"}
+                          >
+                            {lang === "th" ? `ผ่านท้าทายอัตโนมัติ: ${autoPassChallenge ? "เปิด" : "ปิด"}` : `Auto-Pass: ${autoPassChallenge ? "ON" : "OFF"}`}
+                          </button>
+                          {!roomId && (
+                            <button
+                              type="button"
+                              className={`quick-toggle-pill${soloFastBots ? " is-active" : ""}`}
+                              aria-pressed={soloFastBots}
+                              onClick={() => setSoloFastBots((v) => !v)}
+                              title={lang === "th" ? "เร่งจังหวะการคิดของบอทให้ไวขึ้น" : "Speed up Solo bot turns"}
+                            >
+                              <FastForward size={12} /> {lang === "th" ? `บอทไว: ${soloFastBots ? "เปิด" : "ปิด"}` : `Fast AI: ${soloFastBots ? "ON" : "OFF"}`}
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </section>
 
-                <div className={`play-dock play-dock--clean${!isWinner ? " play-dock--mobile-hud" : ""}`}>
+                <div className={`play-dock play-dock--clean${!isWinner && !isSpectator ? " play-dock--mobile-hud" : ""}`}>
+                  {isSpectator ? (
+                    <div className="play-dock__hud">
+                      <section className="turn-status-bar">
+                        <div className="decision-idle"><Eye size={15} /><span>{waitText}</span></div>
+                        <button type="button" className="button button--quiet" onClick={restartGame}>
+                          {lang === "th" ? "ออกจากการรับชม" : "Leave spectate"}
+                        </button>
+                      </section>
+                    </div>
+                  ) : (
                   <div className="play-dock__hud">
                     <section className="hand-panel">
                       <div className="hand-heading">
@@ -2052,7 +2634,7 @@ export function App() {
                               compact
                               revealed={card.faceUp}
                               reduceMotion={reduceMotion}
-                              onInspect={setInspectRole}
+                              onInspect={handleInspectRole}
                             />
                           ) : (
                             <CardBack key={card.index} label={t("hidden")} />
@@ -2079,6 +2661,7 @@ export function App() {
                       </section>
                     )}
                   </div>
+                  )}
 
                   <section className="chronicle">
                     <div className="panel-card__heading">
@@ -2111,15 +2694,40 @@ export function App() {
                 onSelectAction={(id) => { setSelectedAction(id); setSelectedTarget(""); }}
                 onSelectTarget={(id) => { setSelectedTarget(id); }}
                 onDeclare={(actionId, targetId) => {
+                  const actDef = ACTIONS.find((a) => a.id === actionId);
+                  if (actionId === "coup") matchDeltaRef.current.coupsLaunched += 1;
+                  const declaredRole: RoleId | undefined =
+                    actionId === "exchange" && game.reformation ? "inquisitor" : actDef?.role;
+                  if (declaredRole) {
+                    matchDeltaRef.current.roleClaims[declaredRole] = (matchDeltaRef.current.roleClaims[declaredRole] ?? 0) + 1;
+                    const holdsRole = Boolean(hand?.influence.some((c) => !c.faceUp && c.role === declaredRole));
+                    if (!holdsRole) {
+                      matchDeltaRef.current.bluffsAttempted += 1;
+                      activeBluffRef.current = true;
+                    }
+                  }
                   setSelectedTarget("");
                   if (roomId) sendRoom("action", { action: { id: actionId, targetId } });
                   else runSoloStep((g) => submitAction(g, LOCAL_ID, { id: actionId, targetId }), null);
                 }}
                 onBlock={(choice, role) => {
+                  if (choice === "block" && role) {
+                    matchDeltaRef.current.blocksMade += 1;
+                    matchDeltaRef.current.roleClaims[role] = (matchDeltaRef.current.roleClaims[role] ?? 0) + 1;
+                    const holdsRole = Boolean(hand?.influence.some((c) => !c.faceUp && c.role === role));
+                    if (!holdsRole) {
+                      matchDeltaRef.current.bluffsAttempted += 1;
+                      activeBluffRef.current = true;
+                    }
+                  }
                   if (roomId) sendRoom("block", { choice, role: role ?? null });
                   else runSoloStep((g) => respondBlock(g, LOCAL_ID, choice, role ?? null), null);
                 }}
                 onChallenge={(decision) => {
+                  if (decision === "challenge") {
+                    matchDeltaRef.current.challengesMade += 1;
+                    activeChallengeRef.current = true;
+                  }
                   if (roomId) sendRoom("challenge", { decision });
                   else runSoloStep((g) => respondChallenge(g, LOCAL_ID, decision), decision === "challenge" ? "challenge" : null);
                 }}
@@ -2152,7 +2760,7 @@ export function App() {
                   else runSoloStep((g) => completeExamine(g, LOCAL_ID, decision), null);
                 }}
                 onMinimize={() => setTurnModalHidden(true)}
-                onInspectRole={(role) => setInspectRole(role)}
+                onInspectRole={(role) => handleInspectRole(role)}
                 turnDeadline={roomId && !isWinner ? turnDeadline : null}
                 muted={muted}
               />
@@ -2265,12 +2873,30 @@ export function App() {
       {inspectRole && (
         <CardInspectModal
           role={inspectRole}
+          roles={game?.reformation || lobby?.reformation || soloReformation ? REFORMATION_ROLE_IDS : ROLE_IDS}
           lang={lang}
           reformation={Boolean(game?.reformation || lobby?.reformation || soloReformation)}
           reduceMotion={reduceMotion}
+          gyroEnabled={gyroEnabled}
+          gyroGranted={gyroGranted}
+          onSelectRole={setInspectRole}
+          onGyroReady={() => {
+            setGyroGranted(true);
+            setGyroEnabled(true);
+          }}
           inspectLabel={t("inspectCard")}
           closeLabel={t("closeCard")}
           onClose={() => setInspectRole(null)}
+        />
+      )}
+
+      {showProfile && (
+        <ProfileModal
+          stats={playerStats}
+          playerName={name.trim()}
+          lang={lang}
+          onReset={() => setPlayerStats(resetPlayerStats())}
+          onClose={() => setShowProfile(false)}
         />
       )}
 
@@ -2303,67 +2929,12 @@ export function App() {
       )}
 
       {showRules && (
-        <div className="turn-modal-backdrop is-entering" onClick={(e) => { if (e.target === e.currentTarget) setShowRules(false); }}>
-          <div className="card-dialog-modal rules-modal" role="dialog" aria-modal="true">
-            <button type="button" className="card-viewer__close" onClick={() => setShowRules(false)} aria-label={t("closeDialog")}>
-              <X size={20} />
-            </button>
-            <section className="rule-sheet">
-                <p className="eyebrow">
-                  {lang === "th"
-                    ? "ผู้เล่น 2–10 คน · ไพ่ในกอง 15 / 20 / 25 ใบ"
-                    : "2–10 PLAYERS · 15 / 20 / 25 COURT CARDS"}
-                </p>
-              <h2>{lang === "th" ? "กติกาแห่งราชสำนัก" : "Rules of the court"}</h2>
-              <p className="rule-lead">
-                {lang === "th"
-                  ? "เป็นผู้เล่นคนสุดท้ายที่ยังมีไพ่คว่ำเหลืออยู่ เหรียญเปิดเผยต่อทุกคน ส่วนไพ่ของคุณเป็นความลับ"
-                  : "Be the last player with face-down influence. Coins are public. Your cards are private."}
-              </p>
-              <div className="rule-grid">
-                <article>
-                  <span>01</span>
-                  <h3>{lang === "th" ? "เลือกการกระทำ" : "Take a turn"}</h3>
-                  <p>{lang === "th" ? "รายได้รับ 1 เหรียญ เงินช่วยเหลือรับ 2 เหรียญ เก็บภาษีอ้าง Duke รับ 3 เหรียญ รัฐประหารจ่าย 7 เหรียญ บังคับคู่แข่งเปิดไพ่คว่ำ 1 ใบ หากเริ่มตาด้วย 10 เหรียญขึ้นไป ต้องทำรัฐประหาร" : "Income gives 1 coin. Foreign Aid gives 2. Tax claims Duke for 3. Coup costs 7 and forces a rival to reveal one influence. At 10+ coins, Coup is mandatory."}</p>
-                </article>
-                <article>
-                  <span>02</span>
-                  <h3>{lang === "th" ? "อ้างหรือบลัฟ" : "Claim or bluff"}</h3>
-                  <p>{lang === "th" ? "เก็บภาษี ลอบสังหาร ขโมย และสลับไพ่ต้องอ้างบทบาท ผู้เล่นที่ยังอยู่ทุกคนท้าทายคำกล่าวอ้างหรือการบล็อกได้ ผู้ถูกท้าทายพิสูจน์ด้วยไพ่ที่ตรง หรือเลือกไม่พิสูจน์ก็ได้" : "Tax, Assassinate, Steal and Exchange require a character claim. Any active rival may challenge a claim or block."}</p>
-                </article>
-                <article>
-                  <span>03</span>
-                  <h3>{lang === "th" ? "พิสูจน์คำกล่าวอ้าง" : "Prove a claim"}</h3>
-                  <p>{lang === "th" ? "เปิดไพ่ที่ตรง นำกลับเข้ากอง สับ แล้วจั่วใบใหม่ จากนั้นผู้ท้าทายต้องเลือกเปิดไพ่คว่ำ 1 ใบ หากไม่พิสูจน์ ผู้ถูกท้าทายเสียไพ่ 1 ใบ และคำกล่าวอ้างล้มเหลว" : "Show the matching card, shuffle it back into the deck, and draw a replacement. The challenger loses an influence. If declined, the claimant loses one and the claim fails."}</p>
-                </article>
-                <article>
-                  <span>04</span>
-                  <h3>{lang === "th" ? "บล็อกการกระทำ" : "Block an action"}</h3>
-                  <p>{lang === "th" ? `ผู้เล่นคนใดก็ได้อ้าง Duke บล็อกเงินช่วยเหลือ เฉพาะเป้าหมายที่อ้าง Contessa บล็อกลอบสังหาร หรือ Captain / ${showReformationRules ? "Inquisitor" : "Ambassador"} บล็อกการขโมย` : `Any rival may claim Duke to block Foreign Aid. Only the target may claim Contessa vs Assassinate, or Captain / ${showReformationRules ? "Inquisitor" : "Ambassador"} vs Steal.`}</p>
-                </article>
-                {showReformationRules && (
-                  <>
-                    <article>
-                      <span>05</span>
-                      <h3>{lang === "th" ? "ฝ่าย Loyalist และ Reformist" : "Loyalists and Reformists"}</h3>
-                      <p>{lang === "th" ? "ผู้เล่นเริ่มก่อนเลือกฝ่าย แล้วแจกฝ่ายสลับกันตามลำดับ คุณทำรัฐประหาร ลอบสังหาร ขโมย หรือตรวจไพ่ฝ่ายเดียวกันไม่ได้ และฝ่ายเดียวกันบล็อกเงินช่วยเหลือของคุณไม่ได้ ตราบใดที่ยังมีผู้เล่นทั้งสองฝ่ายอยู่ ทุกคนยังท้าทายกันได้" : "The first player chooses a faction; players alternate factions in turn order. You cannot Coup, Assassinate, Steal from, or Examine your own faction, and they cannot block your Foreign Aid while both factions remain. Anyone may still challenge you."}</p>
-                    </article>
-                    <article>
-                      <span>06</span>
-                      <h3>{lang === "th" ? "เปลี่ยนฝ่ายและคลังกลาง" : "Convert and Embezzle"}</h3>
-                      <p>{lang === "th" ? "จ่าย 1 เหรียญเพื่อเปลี่ยนฝ่ายตัวเอง หรือ 2 เหรียญเพื่อเปลี่ยนฝ่ายผู้เล่นอื่น เงินเข้าคลังกลาง Embezzle อ้างว่าไม่มี Duke เพื่อรับเหรียญทั้งหมด หากถูกท้าทายและมี Duke จะเสียไพ่ 1 ใบ; หากไม่มี Duke เลือกยอมเสียไพ่ หรือเปิดไพ่คว่ำทั้งหมดเพื่อสับกลับและจั่วทดแทน โดยผู้ท้าทายเสียไพ่ 1 ใบ" : "Pay 1 coin to convert yourself or 2 to convert another player; coins go to the Reserve. Embezzle claims you have no Duke. If challenged with the Duke, you lose an influence. Without the Duke, concede and lose one, or show and replace all hidden cards so the challenger loses one."}</p>
-                    </article>
-                    <article>
-                      <span>07</span>
-                      <h3>{lang === "th" ? "Inquisitor" : "Inquisitor"}</h3>
-                      <p>{lang === "th" ? "เลือกสลับไพ่คว่ำได้ 1 ใบ หรือให้คู่แข่งฝ่ายตรงข้ามเลือกไพ่คว่ำหนึ่งใบให้ดู แล้วคุณจะสั่งให้จั่วใบใหม่แทนได้" : "Exchange one hidden card, or ask an opposing player to choose one hidden card for you to inspect. You may force them to draw a replacement."}</p>
-                    </article>
-                  </>
-                )}
-              </div>
-            </section>
-          </div>
-        </div>
+        <RulesModal
+          lang={lang}
+          showReformationRules={showReformationRules}
+          closeLabel={t("closeDialog")}
+          onClose={() => setShowRules(false)}
+        />
       )}
       {roomId && (screen === "lobby" || screen === "game") && (
         <>
@@ -2417,6 +2988,7 @@ export function App() {
                       <div className="chat-meta">
                         <b className="chat-author">{mine ? t("you") : entry.playerName}</b>
                         {!mine && isSenderHost && <span className="chat-host-tag">HOST</span>}
+                        {entry.isSpectator && <span className="chat-spec-tag">{lang === "th" ? "ผู้ชม" : "SPEC"}</span>}
                       </div>
                     )}
                     <div className="chat-bubble">{entry.text}</div>

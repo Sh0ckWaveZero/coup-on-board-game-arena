@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowRight, ChevronsRight, Crown } from "lucide-react";
 import { ROLES, TEXT, type GameView, type Lang } from "../../shared/engine";
 import { playCue } from "../audio";
+import { applyHoloAtPoint, clearHoloTilt, getStoredGyroEnabled, isGyroGranted, subscribeGyroTilt } from "../gyro";
 import { holoPointerLeave, holoPointerMove, RoleCard } from "./RoleCard";
 
 function drawCitadel(canvas: HTMLCanvasElement, started: number, duration: number, still: boolean) {
@@ -201,6 +202,24 @@ export function DealOverlay({
     };
   }, [stage, game.players.length, viewerId, muted, reduceMotion]);
 
+  useEffect(() => {
+    if (stage !== "reveal" || reduceMotion || !getStoredGyroEnabled() || !isGyroGranted()) return;
+    const selector = ".deal-flip-grid .holo-card";
+    const resetCards = () => {
+      document.querySelectorAll<HTMLElement>(selector).forEach((el) => clearHoloTilt(el));
+    };
+    const stop = subscribeGyroTilt(
+      (x, y) => {
+        document.querySelectorAll<HTMLElement>(selector).forEach((el) => applyHoloAtPoint(el, x, y, true));
+      },
+      resetCards,
+    );
+    return () => {
+      stop();
+      resetCards();
+    };
+  }, [stage, reduceMotion]);
+
   const phaseTitles = lang === "th"
     ? ["สำรับราชสำนัก", "กำลังสับไพ่", "แจกไพ่ให้ทุกคน", "ชะตาถูกกำหนดแล้ว"]
     : ["The Court Deck", "Shuffling the Deck", "Dealing to the Court", "Your Fate is Sealed"];
@@ -261,7 +280,10 @@ export function DealOverlay({
                         type="button"
                         className="deck-back-card holo-card"
                         data-no-tap
+                        onPointerDown={(e) => holoPointerMove(e, reduceMotion)}
                         onPointerMove={(e) => holoPointerMove(e, reduceMotion)}
+                        onPointerUp={holoPointerLeave}
+                        onPointerCancel={holoPointerLeave}
                         onPointerLeave={holoPointerLeave}
                         onClick={() => {
                           playCue("reveal", muted);

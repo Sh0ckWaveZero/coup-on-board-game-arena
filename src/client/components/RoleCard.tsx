@@ -1,5 +1,6 @@
 import { memo, type CSSProperties, type PointerEvent } from "react";
 import { ROLES, type FactionId, type Lang, type RoleId } from "../../shared/engine";
+import { applyHoloAtPoint, clearHoloTilt } from "../gyro";
 
 export function RoleInsignia({ role }: { role: RoleId }) {
   const paths: Record<RoleId, React.ReactNode> = {
@@ -124,37 +125,11 @@ export function holoPointerMove(event: PointerEvent<HTMLElement>, disabled = fal
   const el = event.currentTarget;
   const rect = el.getBoundingClientRect();
   if (!rect.width || !rect.height) return;
-  const x = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-  const y = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
-  const dx = x - 0.5;
-  const dy = y - 0.5;
-  const fromCenter = Math.min(1, Math.hypot(dx * 2, dy * 2));
-  const bgX = 37 + x * 26;
-  const bgY = 33 + y * 34;
-  el.style.setProperty("--pointer-x", `${(x * 100).toFixed(1)}%`);
-  el.style.setProperty("--pointer-y", `${(y * 100).toFixed(1)}%`);
-  el.style.setProperty("--pointer-from-center", fromCenter.toFixed(3));
-  el.style.setProperty("--pointer-from-top", y.toFixed(3));
-  el.style.setProperty("--pointer-from-left", x.toFixed(3));
-  el.style.setProperty("--bg-x", `${bgX.toFixed(1)}%`);
-  el.style.setProperty("--bg-y", `${bgY.toFixed(1)}%`);
-  el.style.setProperty("--tilt-x", `${(-dy * 18).toFixed(2)}deg`);
-  el.style.setProperty("--tilt-y", `${(dx * 22).toFixed(2)}deg`);
-  el.classList.add("is-tilting");
+  applyHoloAtPoint(el, (event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height, true);
 }
 
 export function holoPointerLeave(event: PointerEvent<HTMLElement>) {
-  const el = event.currentTarget;
-  el.classList.remove("is-tilting");
-  el.style.removeProperty("--tilt-x");
-  el.style.removeProperty("--tilt-y");
-  el.style.removeProperty("--pointer-x");
-  el.style.removeProperty("--pointer-y");
-  el.style.removeProperty("--pointer-from-center");
-  el.style.removeProperty("--pointer-from-top");
-  el.style.removeProperty("--pointer-from-left");
-  el.style.removeProperty("--bg-x");
-  el.style.removeProperty("--bg-y");
+  clearHoloTilt(event.currentTarget);
 }
 
 export const RoleCard = memo(function RoleCard({
@@ -183,7 +158,16 @@ export const RoleCard = memo(function RoleCard({
   const portrait = role === "inquisitor" ? "inquisitor-reformation.webp" : `${role}.webp`;
 
   const handleMove = (event: PointerEvent<HTMLElement>) => {
-    holoPointerMove(event, reduceMotion || revealed || micro, Boolean(onInspect));
+    holoPointerMove(event, reduceMotion || revealed || micro, false);
+  };
+
+  const handleDown = (event: PointerEvent<HTMLElement>) => {
+    const disabled = reduceMotion || revealed || micro;
+    if (disabled) return;
+    if (!onInspect && event.pointerType === "touch") {
+      try { event.currentTarget.setPointerCapture(event.pointerId); } catch {}
+    }
+    holoPointerMove(event, false, false);
   };
 
   const handleLeave = (event: PointerEvent<HTMLElement>) => {
@@ -194,7 +178,10 @@ export const RoleCard = memo(function RoleCard({
     <article
       className={`role-card holo-card role--${role}${compact ? " role-card--compact" : ""}${micro ? " role-card--micro" : ""}${revealed ? " role-card--revealed" : ""}`}
       style={{ "--role-color": info.color } as CSSProperties}
+      onPointerDown={handleDown}
       onPointerMove={handleMove}
+      onPointerUp={handleLeave}
+      onPointerCancel={handleLeave}
       onPointerLeave={handleLeave}
       onClick={onInspect ? () => onInspect(role) : undefined}
       role={onInspect ? "button" : undefined}

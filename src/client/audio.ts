@@ -31,11 +31,14 @@ let coinDropBufferPromise: Promise<AudioBuffer | null> | null = null;
 
 // Universfield, "Coin drop metallic clink sound effect" (Pixabay item 229314).
 // Used under the Pixabay Content License: https://pixabay.com/sound-effects/film-special-effects-coin-drop-229314/
-const coinDropUrl = new URL("./assets/coin-drop-229314.mp3", import.meta.url).href;
+import coinDropAsset from "./assets/coin-drop-229314.mp3";
 
 // audiopapkin, "Ambient Soundscapes 003 - Space Atmosphere" (Pixabay item 303242).
 // Used under the Pixabay Content License: https://pixabay.com/sound-effects/film-special-effects-ambient-soundscapes-003-space-atmosphere-303242/
-const ambientUrl = new URL("./assets/ambient-space-atmosphere-303242.mp3", import.meta.url).href;
+import ambientAsset from "./assets/ambient-space-atmosphere-303242.mp3";
+
+const coinDropUrl = new URL(coinDropAsset, import.meta.url).href;
+const ambientUrl = new URL(ambientAsset, import.meta.url).href;
 
 export type BgmTheme = "town" | "space";
 
@@ -52,7 +55,12 @@ let townMaster: GainNode | null = null;
 let townTimer = 0;
 let bgmEnabled = false;
 let bgmVolume = 0.45;
+let bgmDuckScale = 1;
 let bgmPausedByVisibility = false;
+
+function effectiveBgmVol(): number {
+  return bgmVolume * bgmDuckScale;
+}
 let visibilityListenerBound = false;
 let audioSessionType: "" | "playback" | "play-and-record" = "";
 
@@ -201,7 +209,7 @@ function startAmbientTrack(): void {
   cancelAnimationFrame(bgmFadeRaf);
   void track.play().then(() => {
     if (bgmEnabled && bgmTrack === track && !bgmTrackFailed) {
-      fadeAmbientTrack(bgmVolume * AMBIENT_GAIN_SCALE, 800);
+      fadeAmbientTrack(effectiveBgmVol() * AMBIENT_GAIN_SCALE, 800);
     }
   }).catch(() => {});
 }
@@ -305,12 +313,12 @@ function stopTownBgm(): void {
 
 function startTownNodes(ctx: AudioContext): void {
   if (townMaster && townMaster.context === ctx) {
-    townMaster.gain.setTargetAtTime(bgmVolume * 0.34, ctx.currentTime, 0.18);
+    townMaster.gain.setTargetAtTime(effectiveBgmVol() * 0.34, ctx.currentTime, 0.18);
     return;
   }
   const master = ctx.createGain();
   master.gain.setValueAtTime(0.0001, ctx.currentTime);
-  master.gain.linearRampToValueAtTime(bgmVolume * 0.34, ctx.currentTime + 0.65);
+  master.gain.linearRampToValueAtTime(effectiveBgmVol() * 0.34, ctx.currentTime + 0.65);
   master.connect(ctx.destination);
   townMaster = master;
 
@@ -368,27 +376,36 @@ export function setBgmTheme(theme: BgmTheme): void {
   }
 }
 
-export function setBgmVolume(vol: number): void {
-  bgmVolume = Math.max(0, Math.min(1, vol));
+function applyBgmLevels(): void {
   if (bgmTrack && bgmEnabled && bgmTheme === "space" && !bgmTrackFailed) {
-    fadeAmbientTrack(bgmVolume * AMBIENT_GAIN_SCALE, 90);
+    fadeAmbientTrack(effectiveBgmVol() * AMBIENT_GAIN_SCALE, 140);
   }
   if (bgmMaster && sharedCtx && bgmEnabled) {
-    bgmMaster.gain.setTargetAtTime(bgmVolume * 0.22, sharedCtx.currentTime, 0.08);
+    bgmMaster.gain.setTargetAtTime(effectiveBgmVol() * 0.22, sharedCtx.currentTime, 0.1);
   }
   if (townMaster && sharedCtx && bgmEnabled) {
-    townMaster.gain.setTargetAtTime(bgmVolume * 0.34, sharedCtx.currentTime, 0.08);
+    townMaster.gain.setTargetAtTime(effectiveBgmVol() * 0.34, sharedCtx.currentTime, 0.1);
   }
+}
+
+export function setBgmDuck(ducked: boolean): void {
+  bgmDuckScale = ducked ? 0.22 : 1;
+  applyBgmLevels();
+}
+
+export function setBgmVolume(vol: number): void {
+  bgmVolume = Math.max(0, Math.min(1, vol));
+  applyBgmLevels();
 }
 
 function startBgmNodes(ctx: AudioContext): void {
   if (bgmMaster && bgmMaster.context === ctx) {
-    bgmMaster.gain.setTargetAtTime(bgmVolume * 0.22, ctx.currentTime, 0.25);
+    bgmMaster.gain.setTargetAtTime(effectiveBgmVol() * 0.22, ctx.currentTime, 0.25);
     return;
   }
   const master = ctx.createGain();
   master.gain.setValueAtTime(0.0001, ctx.currentTime);
-  master.gain.linearRampToValueAtTime(bgmVolume * 0.22, ctx.currentTime + 0.9);
+  master.gain.linearRampToValueAtTime(effectiveBgmVol() * 0.22, ctx.currentTime + 0.9);
 
   const filter = ctx.createBiquadFilter();
   filter.type = "lowpass";
