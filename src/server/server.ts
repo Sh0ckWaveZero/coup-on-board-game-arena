@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ServerWebSocket } from "bun";
@@ -105,7 +106,13 @@ const AFK_AUTOBOT_DELAY_MS = Number(process.env.AFK_AUTOBOT_DELAY_MS || 900);
 const AFK_MAX_STRIKES = Number(process.env.AFK_MAX_STRIKES || 2);
 
 const here = fileURLToPath(new URL(".", import.meta.url));
-const root = resolve(here, "../../dist");
+const root = process.env.DIST_DIR
+  ? resolve(process.env.DIST_DIR)
+  : existsSync(resolve(here, "dist/index.html"))
+    ? resolve(here, "dist")
+    : existsSync(resolve(here, "../dist/index.html"))
+      ? resolve(here, "../dist")
+      : resolve(here, "../../dist");
 const rawBasePath = (process.env.BASE_PATH ?? "/coup").trim();
 const basePath = rawBasePath && rawBasePath !== "/" ? `/${rawBasePath.replace(/^\/+|\/+$/g, "")}` : "";
 const rooms = new Map<string, RoomRecord>();
