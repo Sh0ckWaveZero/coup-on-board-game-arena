@@ -29,6 +29,7 @@ export interface PlayerStats {
   coupsLaunched: number;
   roleClaims: Record<RoleId, number>;
   recent: MatchStatEntry[];
+  recordedMatchIds: string[];
 }
 
 export interface MatchDelta {
@@ -62,6 +63,7 @@ export function createEmptyStats(): PlayerStats {
     coupsLaunched: 0,
     roleClaims: createEmptyRoleClaims(),
     recent: [],
+    recordedMatchIds: [],
   };
 }
 
@@ -76,6 +78,7 @@ export function loadPlayerStats(): PlayerStats {
       ...parsed,
       roleClaims: { ...empty.roleClaims, ...(parsed.roleClaims ?? {}) },
       recent: Array.isArray(parsed.recent) ? parsed.recent.slice(0, 10) : [],
+      recordedMatchIds: Array.isArray(parsed.recordedMatchIds) ? parsed.recordedMatchIds.map(String).slice(0, 50) : [],
     };
   } catch {
     return createEmptyStats();
@@ -94,11 +97,17 @@ export function recordFinishedMatch(
   current: PlayerStats,
   entry: Omit<MatchStatEntry, "id" | "ts">,
   delta: MatchDelta,
+  matchId?: string,
 ): PlayerStats {
+  if (matchId && current.recordedMatchIds.includes(matchId)) {
+    return current;
+  }
   const nextClaims = { ...current.roleClaims };
   for (const [role, count] of Object.entries(delta.roleClaims) as [RoleId, number][]) {
     if (count > 0) nextClaims[role] = (nextClaims[role] ?? 0) + count;
   }
+  const entryId = matchId || `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const recordedMatchIds = matchId ? [matchId, ...current.recordedMatchIds].slice(0, 50) : current.recordedMatchIds;
   const next: PlayerStats = {
     gamesPlayed: current.gamesPlayed + 1,
     wins: current.wins + (entry.won ? 1 : 0),
@@ -114,7 +123,8 @@ export function recordFinishedMatch(
     blocksMade: current.blocksMade + delta.blocksMade,
     coupsLaunched: current.coupsLaunched + delta.coupsLaunched,
     roleClaims: nextClaims,
-    recent: [{ ...entry, id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, ts: Date.now() }, ...current.recent].slice(0, 10),
+    recent: [{ ...entry, id: entryId, ts: Date.now() }, ...current.recent].slice(0, 10),
+    recordedMatchIds,
   };
   savePlayerStats(next);
   return next;

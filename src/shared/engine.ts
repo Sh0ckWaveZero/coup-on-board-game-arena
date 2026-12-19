@@ -509,6 +509,7 @@ export function createGame(
 }
 
 function recordClaim(game: GameState, playerId: string, role: RoleId): void {
+  if (!game.claimHistory) game.claimHistory = {};
   const list = game.claimHistory[playerId] ?? [];
   if (!list.includes(role)) {
     game.claimHistory[playerId] = [...list, role];

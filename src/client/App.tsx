@@ -319,7 +319,7 @@ export function App() {
   const reduceMotionRef = useRef(reduceMotion);
   const myIdRef = useRef(myId);
   const isSpectatorRef = useRef(isSpectator);
-  const soloMatchSeqRef = useRef(1);
+  const soloMatchIdRef = useRef("");
   const recordedMatchKeyRef = useRef("");
   const matchDeltaRef = useRef<MatchDelta>({
     challengesMade: 0,
@@ -873,11 +873,11 @@ export function App() {
     setReplacementDraw({ ...next, step: "draw" });
   }, [dealActive, game?.phase, replacementDraw, replacementQueue]);
 
-  const saveSoloState = useCallback((eng: GameState, playerName: string, pCount: number, fSeat: number) => {
+  const saveSoloState = useCallback((eng: GameState, playerName: string, pCount: number, fSeat: number, matchId = soloMatchIdRef.current) => {
     try {
       sessionStorage.setItem(
         "court-solo-state",
-        JSON.stringify({ engine: eng, name: playerName, playerCount: pCount, firstSeat: fSeat }),
+        JSON.stringify({ engine: eng, name: playerName, playerCount: pCount, firstSeat: fSeat, matchId }),
       );
     } catch {
       /* Storage optional */
@@ -1167,12 +1167,22 @@ export function App() {
     const savedSolo = sessionStorage.getItem("court-solo-state");
     if (savedSolo) {
       try {
-        const parsed = JSON.parse(savedSolo) as { engine?: GameState; name?: string; playerCount?: number; firstSeat?: number };
+        const parsed = JSON.parse(savedSolo) as { engine?: GameState; name?: string; playerCount?: number; firstSeat?: number; matchId?: string };
         if (parsed.engine && Array.isArray(parsed.engine.players)) {
+          if (!parsed.engine.claimHistory) parsed.engine.claimHistory = {};
+          if (!parsed.engine.botDifficulty) parsed.engine.botDifficulty = "normal";
+          const restoredMatchId = parsed.matchId || (parsed.engine.phase === "finished"
+            ? `solo-legacy:${parsed.engine.players.map((p) => p.id).join(",")}:t${parsed.engine.turnNumber}:w${parsed.engine.winnerId ?? ""}`
+            : `solo:${crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`}`);
+          const restoredName = parsed.name || "";
+          const restoredCount = Number(parsed.playerCount || parsed.engine.players.length);
+          const restoredFirst = typeof parsed.firstSeat === "number" ? parsed.firstSeat : -1;
+          soloMatchIdRef.current = restoredMatchId;
           engineRef.current = parsed.engine;
-          setName(parsed.name || "");
-          setPlayerCount(Number(parsed.playerCount || parsed.engine.players.length));
-          setFirstSeat(typeof parsed.firstSeat === "number" ? parsed.firstSeat : -1);
+          saveSoloState(parsed.engine, restoredName, restoredCount, restoredFirst, restoredMatchId);
+          setName(restoredName);
+          setPlayerCount(restoredCount);
+          setFirstSeat(restoredFirst);
           setSoloReformation(Boolean(parsed.engine.reformation));
           setMyId(LOCAL_ID);
           setRoomId(null);
@@ -1183,7 +1193,7 @@ export function App() {
         sessionStorage.removeItem("court-solo-state");
       }
     }
-  }, [connectRoom]);
+  }, [connectRoom, saveSoloState]);
 
   const restartGame = useCallback(() => {
     window.clearTimeout(botTimerRef.current);
@@ -1242,7 +1252,7 @@ export function App() {
       const eng = createGame(defs, starter.id, Math.random, { reformation: soloReformation, botDifficulty: soloBotDifficulty });
       engineRef.current = eng;
       prevGameRef.current = null;
-      soloMatchSeqRef.current += 1;
+      soloMatchIdRef.current = `solo:${crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`}`;
       resetMatchTracking();
       setIsSpectator(false);
       setRoomId(null);
@@ -1301,7 +1311,9 @@ export function App() {
       }
     }
     if (game.phase === "finished" && game.winnerId) {
-      const key = roomId ? `room:${roomId}:r${roundNumber}:t${game.turnNumber}:w${game.winnerId}` : `solo:${soloMatchSeqRef.current}:w${game.winnerId}`;
+      const key = roomId
+        ? `room:${roomId}:r${roundNumber}:t${game.turnNumber}:w${game.winnerId}`
+        : (soloMatchIdRef.current || `solo:t${game.turnNumber}:w${game.winnerId}`);
       if (recordedMatchKeyRef.current === key) return;
       recordedMatchKeyRef.current = key;
       const winnerName = game.players.find((p) => p.id === game.winnerId)?.name ?? "";
@@ -1317,6 +1329,7 @@ export function App() {
             winnerName,
           },
           matchDeltaRef.current,
+          key,
         ),
       );
     }

@@ -25,6 +25,7 @@ import {
   type GameState,
   type RoleId,
 } from "../src/shared/engine";
+import { createEmptyRoleClaims, createEmptyStats, recordFinishedMatch } from "../src/client/stats";
 
 const definitions = (count: number, bots = false) =>
   Array.from({ length: count }, (_, index) => ({ id: `p${index}`, name: `Player ${index + 1}`, isBot: bots }));
@@ -479,5 +480,27 @@ describe("Coup rules and state transitions (TS)", () => {
     } finally {
       Math.random = originalRandom;
     }
+  });
+
+  test("restored legacy game without claimHistory initializes it safely on claims", () => {
+    const game = createGame(definitions(3), "p0");
+    delete (game as unknown as Record<string, unknown>).claimHistory;
+    expect(() => submitAction(game, "p0", { id: "taxes" })).not.toThrow();
+    expect(game.claimHistory.p0).toEqual(["duke"]);
+  });
+
+  test("recordFinishedMatch deduplicates repeated matchId across reloads", () => {
+    const base = createEmptyStats();
+    const entry = { mode: "classic" as const, channel: "solo" as const, won: true, players: 4, turns: 12, winnerName: "Hero" };
+    const delta = { challengesMade: 1, challengesWon: 1, bluffsAttempted: 0, bluffsSurvived: 0, blocksMade: 0, coupsLaunched: 1, roleClaims: createEmptyRoleClaims() };
+    const once = recordFinishedMatch(base, entry, delta, "solo:match-1");
+    expect(once.gamesPlayed).toBe(1);
+    expect(once.wins).toBe(1);
+    expect(once.recent.length).toBe(1);
+
+    const reloaded = recordFinishedMatch(once, entry, delta, "solo:match-1");
+    expect(reloaded.gamesPlayed).toBe(1);
+    expect(reloaded.wins).toBe(1);
+    expect(reloaded.recent.length).toBe(1);
   });
 });
