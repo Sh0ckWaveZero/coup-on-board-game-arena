@@ -4,16 +4,6 @@ import { fileURLToPath } from "node:url";
 import type { ServerWebSocket } from "bun";
 import {
   answerChallenge,
-  botChooseAction,
-  botChooseBlock,
-  botChooseEmbezzleResponse,
-  botChooseExamine,
-  botChooseExamineCard,
-  botChooseExchange,
-  botChooseLoss,
-  botChooseProof,
-  botChooseStartingFaction,
-  botShouldChallenge,
   canTargetPlayer,
   chooseInfluence,
   chooseExamineCard,
@@ -29,6 +19,18 @@ import {
   type BotDifficulty,
   type GameState,
 } from "../shared/engine";
+import {
+  botChooseAction,
+  botChooseBlock,
+  botChooseEmbezzleResponse,
+  botChooseExamine,
+  botChooseExamineCard,
+  botChooseExchange,
+  botChooseLoss,
+  botChooseProof,
+  botChooseStartingFaction,
+  botShouldChallenge,
+} from "../shared/bot";
 import { isLiveKitEnabled, RoomConference } from "./livekit";
 import { RoomStore, type PersistedRoomSnapshot } from "./roomStore";
 

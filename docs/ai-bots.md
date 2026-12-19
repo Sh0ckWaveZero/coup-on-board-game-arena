@@ -1,15 +1,19 @@
 # AI bots: design
 
-Status: in progress. `src/shared/events.ts` and `src/shared/bot/belief.ts` exist; the rest of this
-document describes what is still to be built and why it is shaped this way.
+The bots in `src/shared/bot` replaced the threshold bots that used to live in `src/shared/engine.ts`
+(`scripts/sim/legacyBot.ts` keeps a copy as the sparring partner). This document explains how they
+work and why they are shaped this way. Public function names and signatures are unchanged, so the
+server, the client's solo simulation and the tests only import them from `../shared/bot`.
 
-## Goal
+## Measured strength (`bun run sim`, 400 games each, seats and first turn rotated)
 
-Replace the hand-tuned bots in `src/shared/engine.ts` (`botChooseAction` and friends: fixed
-`Math.random() < 0.24` style thresholds) with bots that read the table: they track what every
-rival has claimed, what was disproved, and which cards are still unaccounted for, then choose by
-simulating the game ahead. Public function names and signatures stay the same, so the server and
-the existing tests only change their import line to `../shared/bot`.
+| Table | New hard vs previous hard | New hard vs new normal | New normal vs previous normal |
+|---|---|---|---|
+| 4 players, Classic | 80.5% of games (fair 50%) | 69.5% | 62.7% |
+| 5 players, Reformation | 82.0% of games (fair 60%) | 89.7% | not measured |
+
+Decision time of the hard bot on a desktop: about 3 ms on average, 9 ms at the 95th percentile in a
+4 player game; 13 ms and 38 ms in a 10 player Reformation game.
 
 ## Pieces
 
@@ -56,19 +60,21 @@ needs far fewer samples than independent sampling.
 | Income or Foreign Aid below 7 coins | mild negative evidence on Duke, Assassin, Captain, Ambassador |
 | Exchange of k cards, forced swap, Embezzle show | weights move back toward 1 |
 
-## Budgets (to be measured with `bun run sim`)
+## Budgets
 
-| | worlds | step cap | pick temperature |
-|---|---|---|---|
-| hard | 16-24 | 260 | 0.02 |
-| normal | 6-8 | 150 | 0.12 |
+| | worlds | step cap | pick temperature | evidence trust |
+|---|---|---|---|---|
+| hard | 48 | 260 | 0.02 | 1 |
+| normal | 16 | 150 | 0.06 | 0.85 |
 
-Target: under about 50 ms per decision in a 10 player Reformation game.
+Each decision is also cut off after 80 ms on the server (45 ms in the browser) whatever the
+budget, so a slow phone or a busy event loop loses quality, not responsiveness. `BOT_WORLDS` and
+`BOT_TIME_CAP_MS` override both from the environment.
 
-## Checks before calling it done
+## Known limits
 
-- `bun test`: every game with 2-10 seats, both modes and both difficulties finishes; no bot ever
-  returns an illegal move; the same seed gives the same decisions.
-- A strength match against the old bots over a few hundred games with rotating seats: the new hard
-  bot must clearly beat the old hard bot, and hard must beat normal.
-- Decision time percentiles from the same run.
+- **The solo mode runs the bots in the browser**, so their budget is capped tighter there.
+- **3 player tables are the most budget sensitive**: with a tenth of the budget the new hard bot
+  only breaks even with the old one, at full budget it wins 11 of 12.
+- **The opponent model inside simulations is a fixed "average player".** Against a table that
+  challenges far more or less than that model, the bot is not re-tuned.

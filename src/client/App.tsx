@@ -32,16 +32,6 @@ import {
   ROLES,
   TEXT,
   answerChallenge,
-  botChooseAction,
-  botChooseBlock,
-  botChooseEmbezzleResponse,
-  botChooseExchange,
-  botChooseExamine,
-  botChooseExamineCard,
-  botChooseStartingFaction,
-  botChooseLoss,
-  botChooseProof,
-  botShouldChallenge,
   chooseInfluence,
   chooseExamineCard,
   chooseStartingFaction,
@@ -63,6 +53,18 @@ import {
   type Lang,
   type RoleId,
 } from "../shared/engine";
+import {
+  botChooseAction,
+  botChooseBlock,
+  botChooseEmbezzleResponse,
+  botChooseExamine,
+  botChooseExamineCard,
+  botChooseExchange,
+  botChooseLoss,
+  botChooseProof,
+  botChooseStartingFaction,
+  botShouldChallenge,
+} from "../shared/bot";
 import { playCue, setBgmEnabled, setBgmTheme, setBgmVolume, setSfxVolume, type BgmTheme, type CueKind } from "./audio";
 import type { ThreeFxEngine, ScreenPoint } from "./fx3d";
 import type { LiveKitMedia, MediaSnapshot } from "./live-media";

@@ -1,16 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   answerChallenge,
-  botChooseAction,
-  botChooseBlock,
-  botChooseEmbezzleResponse,
-  botChooseExamine,
-  botChooseExamineCard,
-  botChooseExchange,
-  botChooseLoss,
-  botChooseProof,
-  botChooseStartingFaction,
-  botShouldChallenge,
   chooseExamineCard,
   chooseInfluence,
   chooseStartingFaction,
@@ -25,6 +15,18 @@ import {
   type GameState,
   type RoleId,
 } from "../src/shared/engine";
+import {
+  botChooseAction,
+  botChooseBlock,
+  botChooseEmbezzleResponse,
+  botChooseExamine,
+  botChooseExamineCard,
+  botChooseExchange,
+  botChooseLoss,
+  botChooseProof,
+  botChooseStartingFaction,
+  botShouldChallenge,
+} from "../src/shared/bot";
 import { createEmptyRoleClaims, createEmptyStats, recordFinishedMatch } from "../src/client/stats";
 import { computeReconnectDelayMs } from "../src/client/reconnect";
 
