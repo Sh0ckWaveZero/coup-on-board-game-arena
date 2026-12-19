@@ -1736,6 +1736,8 @@ body.reduce-motion .chat-topbar-btn.has-unread { animation: none; }
 
 /* Ambassador 4-card pool grid */
 .exchange-pool { display: grid; grid-template-columns: repeat(auto-fit, minmax(126px, 1fr)); gap: 10px; width: 100%; }
+/* Elsewhere .proof-choice takes half of a flex row; as a grid item it fills its track instead of half of it. */
+.exchange-pool > .proof-choice { width: 100%; }
 
 /* Lobby Host Controls, Online Bots, Scoreboard, Rematch & Reactions */
 .lobby-seat__actions { position: absolute; top: 8px; left: 8px; display: inline-flex; gap: 4px; z-index: 2; }
