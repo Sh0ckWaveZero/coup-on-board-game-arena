@@ -1,9 +1,8 @@
-import { ALL_ROLE_IDS, roleCopiesCount, type GameState, type PlayerState, type RoleId } from "../engine";
+import { ASSASSINATE_COST, ALL_ROLE_IDS, roleCopiesCount, type GameState, type PlayerState, type RoleId } from "../engine";
 import type { GameEvent } from "../events";
 
 export const ROLE_INDEX: Record<RoleId, number> = { duke: 0, assassin: 1, captain: 2, ambassador: 3, inquisitor: 4, contessa: 5 };
 export const ROLE_COUNT = ALL_ROLE_IDS.length;
-const MAX_WEIGHT = 40;
 const DUKE = 0;
 const ASSASSIN = 1;
 const CAPTAIN = 2;
@@ -11,10 +10,53 @@ const AMBASSADOR = 3;
 const INQUISITOR = 4;
 const CONTESSA = 5;
 
+/** Weight of a role nothing is known about: as likely as any random card. */
+export const UNKNOWN = 1;
+/** Weight of a role the player certainly does not hold. */
+const IMPOSSIBLE = 0;
+/** Upper bound on how sure the table can be of a hidden card. */
+const MAX_WEIGHT = 40;
+/** A share of evidence: none, and all of it. */
+const NO_EVIDENCE = 0;
+const ALL_EVIDENCE = 1;
+/** Probabilities: impossible and certain. */
+const NEVER = 0;
+const SURE = 1;
+/** A hand of a single hidden card needs no second draw. */
+const ONE_CARD = 1;
+/** Guard against dividing by zero when the pool of unseen cards holds a single kind of card. */
+const NEVER_ZERO = 1e-9;
+
+/** How many times more likely a player holds a role after claiming it. Blocks are stronger evidence than actions. */
+const CLAIM = {
+  action: 4,
+  captainOrInquisitor: 3,
+  /** Saying it again while the earlier claim still stands adds less than the first time. */
+  repeat: 2,
+  blockContessa: 2,
+  blockSteal: 5,
+  blockForeignAid: 9,
+} as const;
+
+/** Claiming Embezzle is a statement about not holding the Duke. */
+const EMBEZZLE_DUKE = 0.17;
+
+/** A player who stood aside makes the role that could have blocked less likely. */
+const STOOD_ASIDE = { foreignAidDuke: 0.3, stealBlocker: 0.35, assassinateContessa: 0.08 } as const;
+
+/** Taking a plain coin move instead of a role move says something about the roles not used. */
+const PLAIN_MOVE = { foreignAidDuke: 0.3, incomeDuke: 0.6, fundedAssassin: 0.6, captain: 0.65, exchangeRole: 0.7 } as const;
+
+/** The share of the evidence that one replaced card wipes out. */
+const DECAY_PER_REPLACED_CARD = 0.5;
+
+/** A card the Inquisitor looked at and left in place is less likely to be one of the strong roles. */
+const KEPT_BY_INQUISITOR = 0.7;
+
 /**
  * What the public history says about every player's hidden cards: one multiplier per player and
- * role (1 = nothing known, 0 = certainly not held, above 1 = more likely than a random card).
- * It is replayed from the event log, so it never needs to be stored.
+ * role (UNKNOWN = nothing known, IMPOSSIBLE = certainly not held, above UNKNOWN = more likely than a
+ * random card). It is replayed from the event log, so it never needs to be stored.
  */
 export class Belief {
   readonly weights: Float64Array;
@@ -22,7 +64,7 @@ export class Belief {
 
   constructor(playerIds: readonly string[]) {
     playerIds.forEach((id, index) => this.indexOf.set(id, index));
-    this.weights = new Float64Array(playerIds.length * ROLE_COUNT).fill(1);
+    this.weights = new Float64Array(playerIds.length * ROLE_COUNT).fill(UNKNOWN);
   }
 
   row(playerId: string): number {
@@ -30,19 +72,20 @@ export class Belief {
   }
 
   set(row: number, role: number, value: number): void {
-    if (row >= 0) this.weights[row * ROLE_COUNT + role] = Math.min(MAX_WEIGHT, Math.max(0, value));
+    if (row >= 0) this.weights[row * ROLE_COUNT + role] = Math.min(MAX_WEIGHT, Math.max(IMPOSSIBLE, value));
   }
 
   mul(row: number, role: number, factor: number): void {
     if (row >= 0) this.set(row, role, this.weights[row * ROLE_COUNT + role] * factor);
   }
 
-  /** Move every weight of a player toward 1: 0 keeps them, 1 means the hand is unknown again. */
-  decay(row: number, amount: number): void {
+  /** Move every weight of a player toward UNKNOWN: no share keeps them, all of it means the hand is unknown again. */
+  decay(row: number, share: number): void {
     if (row < 0) return;
+    const kept = ALL_EVIDENCE - share;
     for (let role = 0; role < ROLE_COUNT; role += 1) {
       const weight = this.weights[row * ROLE_COUNT + role];
-      this.set(row, role, weight <= 1 ? 1 - (1 - weight) * (1 - amount) : weight ** (1 - amount));
+      this.set(row, role, weight <= UNKNOWN ? UNKNOWN - (UNKNOWN - weight) * kept : weight ** kept);
     }
   }
 }
@@ -53,10 +96,9 @@ export function buildBelief(game: GameState): Belief {
   return belief;
 }
 
-/** How much more likely a player holds a role after claiming it. Blocks are stronger evidence than actions. */
 function claimLikelihood(role: number, kind: "action" | "block"): number {
-  if (kind === "block") return role === CONTESSA ? 2 : role === DUKE ? 9 : 5;
-  return role === CAPTAIN || role === INQUISITOR ? 3 : 4;
+  if (kind === "block") return role === CONTESSA ? CLAIM.blockContessa : role === DUKE ? CLAIM.blockForeignAid : CLAIM.blockSteal;
+  return role === CAPTAIN || role === INQUISITOR ? CLAIM.captainOrInquisitor : CLAIM.action;
 }
 
 export function applyEvent(belief: Belief, event: GameEvent): void {
@@ -64,53 +106,53 @@ export function applyEvent(belief: Belief, event: GameEvent): void {
     case "claim": {
       const row = belief.row(event.playerId);
       const role = ROLE_INDEX[event.role];
-      belief.mul(row, role, belief.weights[row * ROLE_COUNT + role] > 1 ? 2 : claimLikelihood(role, event.kind));
+      belief.mul(row, role, belief.weights[row * ROLE_COUNT + role] > UNKNOWN ? CLAIM.repeat : claimLikelihood(role, event.kind));
       break;
     }
     case "proved": // the card went back into the deck and was replaced by a random one
-      belief.set(belief.row(event.playerId), ROLE_INDEX[event.role], 1);
+      belief.set(belief.row(event.playerId), ROLE_INDEX[event.role], UNKNOWN);
       break;
     case "declined": // caught bluffing: they hold none of that role
-      belief.set(belief.row(event.playerId), ROLE_INDEX[event.role], 0);
+      belief.set(belief.row(event.playerId), ROLE_INDEX[event.role], IMPOSSIBLE);
       break;
     case "embezzleClaim":
-      belief.mul(belief.row(event.playerId), DUKE, 0.17);
+      belief.mul(belief.row(event.playerId), DUKE, EMBEZZLE_DUKE);
       break;
     case "embezzleHasDuke":
       belief.set(belief.row(event.playerId), DUKE, MAX_WEIGHT);
       break;
     case "embezzleConceded":
-      belief.set(belief.row(event.playerId), DUKE, 0);
+      belief.set(belief.row(event.playerId), DUKE, IMPOSSIBLE);
       break;
     case "handReplaced":
-      belief.decay(belief.row(event.playerId), 1);
+      belief.decay(belief.row(event.playerId), ALL_EVIDENCE);
       break;
     case "allow": {
       const row = belief.row(event.playerId);
-      if (event.action === "foreignAid") belief.mul(row, DUKE, 0.3);
+      if (event.action === "foreignAid") belief.mul(row, DUKE, STOOD_ASIDE.foreignAidDuke);
       else if (event.action === "steal" && event.targetCoins > 0) {
-        for (const role of [CAPTAIN, AMBASSADOR, INQUISITOR]) belief.mul(row, role, 0.35);
-      } else if (event.action === "assassinate") belief.mul(row, CONTESSA, 0.08);
+        for (const role of [CAPTAIN, AMBASSADOR, INQUISITOR]) belief.mul(row, role, STOOD_ASIDE.stealBlocker);
+      } else if (event.action === "assassinate") belief.mul(row, CONTESSA, STOOD_ASIDE.assassinateContessa);
       break;
     }
     case "openAction": {
       const row = belief.row(event.playerId);
-      belief.mul(row, DUKE, event.action === "foreignAid" ? 0.3 : 0.6);
-      if (event.coins >= 3) belief.mul(row, ASSASSIN, 0.6);
-      if (event.rivalWithCoins) belief.mul(row, CAPTAIN, 0.65);
+      belief.mul(row, DUKE, event.action === "foreignAid" ? PLAIN_MOVE.foreignAidDuke : PLAIN_MOVE.incomeDuke);
+      if (event.coins >= ASSASSINATE_COST) belief.mul(row, ASSASSIN, PLAIN_MOVE.fundedAssassin);
+      if (event.rivalWithCoins) belief.mul(row, CAPTAIN, PLAIN_MOVE.captain);
       if (event.rivalTargetable) {
-        belief.mul(row, AMBASSADOR, 0.7);
-        belief.mul(row, INQUISITOR, 0.7);
+        belief.mul(row, AMBASSADOR, PLAIN_MOVE.exchangeRole);
+        belief.mul(row, INQUISITOR, PLAIN_MOVE.exchangeRole);
       }
       break;
     }
     case "exchange":
-      belief.decay(belief.row(event.playerId), Math.min(1, event.swapped * 0.5));
+      belief.decay(belief.row(event.playerId), Math.min(ALL_EVIDENCE, event.swapped * DECAY_PER_REPLACED_CARD));
       break;
     case "examine": {
       const row = belief.row(event.targetId);
-      if (event.forcedSwap) belief.decay(row, 0.5);
-      else for (const role of [DUKE, ASSASSIN, CONTESSA]) belief.mul(row, role, 0.7);
+      if (event.forcedSwap) belief.decay(row, DECAY_PER_REPLACED_CARD);
+      else for (const role of [DUKE, ASSASSIN, CONTESSA]) belief.mul(row, role, KEPT_BY_INQUISITOR);
       break;
     }
   }
@@ -124,26 +166,26 @@ export function unseenCounts(game: GameState, viewer: PlayerState): number[] {
       if (card.faceUp || player.id === viewer.id) counts[ROLE_INDEX[card.role]] -= 1;
     }
   }
-  return counts.map((count) => Math.max(0, count));
+  return counts.map((count) => Math.max(NO_EVIDENCE, count));
 }
 
 /** Rough P(target holds at least one hidden copy of role), as seen by viewer. */
 export function hasRoleProb(game: GameState, viewer: PlayerState, target: PlayerState, role: RoleId, belief: Belief): number {
   const row = belief.row(target.id);
-  if (row < 0) return 0;
+  if (row < 0) return NEVER;
   const hidden = target.influence.filter((card) => !card.faceUp);
-  if (target.id === viewer.id) return hidden.some((card) => card.role === role) ? 1 : 0;
-  if (hidden.length === 0) return 0;
+  if (target.id === viewer.id) return hidden.some((card) => card.role === role) ? SURE : NEVER;
+  if (hidden.length === 0) return NEVER;
   const unseen = unseenCounts(game, viewer);
   let total = 0;
   for (let index = 0; index < ROLE_COUNT; index += 1) total += unseen[index] * belief.weights[row * ROLE_COUNT + index];
-  if (total <= 0) return 0;
+  if (total <= 0) return NEVER;
   const wanted = ROLE_INDEX[role];
   const weight = unseen[wanted] * belief.weights[row * ROLE_COUNT + wanted];
   const first = weight / total;
-  if (hidden.length === 1) return first;
-  const rest = unseen[wanted] > 1 ? (weight - belief.weights[row * ROLE_COUNT + wanted]) / Math.max(1e-9, total - belief.weights[row * ROLE_COUNT + wanted]) : 0;
-  return Math.min(1, 1 - (1 - first) * (1 - rest));
+  if (hidden.length === ONE_CARD) return first;
+  const second = unseen[wanted] > ONE_CARD ? (weight - belief.weights[row * ROLE_COUNT + wanted]) / Math.max(NEVER_ZERO, total - belief.weights[row * ROLE_COUNT + wanted]) : NEVER;
+  return Math.min(SURE, SURE - (SURE - first) * (SURE - second));
 }
 
 export interface KnownCard {

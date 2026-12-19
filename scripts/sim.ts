@@ -11,13 +11,19 @@ type Kind = "a" | "b";
 type Difficulty = "normal" | "hard";
 
 const args = Object.fromEntries(process.argv.slice(2).map((arg) => arg.replace(/^--/, "").split("=")));
-const players = Number(args.players ?? 4);
+const DEFAULTS = { players: 4, difficulty: "hard", games: 200, seed: 2026 } as const;
+const players = Number(args.players ?? DEFAULTS.players);
 const reformation = Boolean(args.reformation);
-const difficulty = (args.difficulty ?? "hard") as Difficulty;
-const games = Number(args.games ?? 200);
+const difficulty = (args.difficulty ?? DEFAULTS.difficulty) as Difficulty;
+const games = Number(args.games ?? DEFAULTS.games);
 
-let seed = Number(args.seed ?? 2026);
-Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483646;
+/** Park-Miller "minimal standard" generator: reproducible dice for every run. */
+const PARK_MILLER = { multiplier: 16807, modulus: 2147483647 } as const;
+const STEP_LIMIT = 8000;
+const SLOW_DECISION_PERCENTILE = 0.95;
+
+let seed = Number(args.seed ?? DEFAULTS.seed);
+Math.random = () => (seed = (seed * PARK_MILLER.multiplier) % PARK_MILLER.modulus) / (PARK_MILLER.modulus - 1);
 
 const definitions = Array.from({ length: players }, (_, index) => ({ id: `p${index}`, name: ["Morrow", "Vela", "Rook", "Sable", "Orrin", "Nyx", "Corvin", "Iris", "Vale", "Ash"][index], isBot: true }));
 
@@ -67,7 +73,7 @@ function match(label: string, bDifficulty: Difficulty, newVsLegacy: boolean): vo
     const game = Engine.createGame(rotated, rotated[gameIndex % players].id, Math.random, { reformation, botDifficulty: difficulty });
     seats += players % 2 === 0 ? players / 2 : Math.ceil(players / 2);
     let steps = 0;
-    while (game.phase !== "finished" && steps < 8000) {
+    while (game.phase !== "finished" && steps < STEP_LIMIT) {
       steps += 1;
       const mover = (game.phase === "action" ? game.players[game.turnIndex].id : game.currentResponderId)!;
       const isNew = Number(mover.slice(1)) % 2 === 0;
@@ -84,7 +90,7 @@ function match(label: string, bDifficulty: Difficulty, newVsLegacy: boolean): vo
   const mode = `${players}p ${reformation ? "Reformation" : "classic"}`;
   console.log(`${mode} · ${label} · ${games} games`);
   console.log(`  A wins ${(share * 100).toFixed(1)}% of games against a fair ${(fair * 100).toFixed(1)}% (${wins} wins${stuck ? `, ${stuck} games did not finish` : ""})`);
-  console.log(`  A decision time: avg ${(timings.reduce((sum, ms) => sum + ms, 0) / timings.length).toFixed(2)} ms, p95 ${timings[Math.floor(timings.length * 0.95)].toFixed(1)} ms, worst ${timings[timings.length - 1].toFixed(1)} ms`);
+  console.log(`  A decision time: avg ${(timings.reduce((sum, ms) => sum + ms, 0) / timings.length).toFixed(2)} ms, p95 ${timings[Math.floor(timings.length * SLOW_DECISION_PERCENTILE)].toFixed(1)} ms, worst ${timings[timings.length - 1].toFixed(1)} ms`);
 }
 
 console.log(`A = new ${difficulty} bot, B = the previous ${difficulty} bot`);

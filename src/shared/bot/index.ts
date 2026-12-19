@@ -1,4 +1,9 @@
 import {
+  ASSASSINATE_COST,
+  CONVERT_OTHER_COST,
+  CONVERT_SELF_COST,
+  COUP_COST,
+  MUST_COUP_COINS,
   ROLE_ID,
   canTargetPlayer,
   chooseInfluence,
@@ -15,30 +20,34 @@ import {
 } from "../engine";
 import { hasRoleProb, ROLE_INDEX, unseenCounts } from "./belief";
 import { chooseOption, type Option } from "./decide";
-import { alive, hidden, playerById, quickExamineCard, quickLoss, type Rng } from "./quick";
+import { EVEN_ODDS, alive, hidden, playerById, quickExamineCard, quickLoss, type Rng } from "./quick";
+
+/** How many rivals are weighed as targets: the richest, and those with the most influence left. */
+const COIN_TARGETS_CONSIDERED = 3;
+const INFLUENCE_TARGETS_CONSIDERED = 2;
 
 /** Every move a player may declare now, as (action, target) pairs. */
 function legalActions(game: GameState, actorId: string): ActionInput[] {
   const actor = playerById(game, actorId)!;
   const rivals = game.players.filter((player) => canTargetPlayer(game, actorId, player.id));
-  const byCoins = [...rivals].sort((a, b) => b.coins - a.coins).slice(0, 3);
-  const byInfluence = [...rivals].sort((a, b) => hidden(b).length - hidden(a).length || b.coins - a.coins).slice(0, 2);
+  const byCoins = [...rivals].sort((a, b) => b.coins - a.coins).slice(0, COIN_TARGETS_CONSIDERED);
+  const byInfluence = [...rivals].sort((a, b) => hidden(b).length - hidden(a).length || b.coins - a.coins).slice(0, INFLUENCE_TARGETS_CONSIDERED);
   const targets = [...new Set([...byCoins, ...byInfluence].map((player) => player.id))];
   const list: ActionInput[] = [];
-  if (actor.coins >= 10) return targets.map((targetId) => ({ id: "coup", targetId }));
+  if (actor.coins >= MUST_COUP_COINS) return targets.map((targetId) => ({ id: "coup", targetId }));
   list.push({ id: "income" }, { id: "foreignAid" }, { id: "taxes" }, { id: "exchange" });
   for (const targetId of targets) {
-    if (actor.coins >= 7) list.push({ id: "coup", targetId });
-    if (actor.coins >= 3) list.push({ id: "assassinate", targetId });
+    if (actor.coins >= COUP_COST) list.push({ id: "coup", targetId });
+    if (actor.coins >= ASSASSINATE_COST) list.push({ id: "assassinate", targetId });
     list.push({ id: "steal", targetId });
     if (game.reformation) {
       list.push({ id: "examine", targetId });
-      if (actor.coins >= 2) list.push({ id: "convertOther", targetId });
+      if (actor.coins >= CONVERT_OTHER_COST) list.push({ id: "convertOther", targetId });
     }
   }
   if (game.reformation) {
     list.push({ id: "embezzle" });
-    if (actor.coins >= 1) list.push({ id: "convertSelf" });
+    if (actor.coins >= CONVERT_SELF_COST) list.push({ id: "convertSelf" });
   }
   return list;
 }
@@ -82,8 +91,9 @@ export function botChooseBlock(game: GameState, blockerId: string): { choice: "b
   if (!me) return { choice: "allow" };
   const held = roles.find((role) => hidden(me).some((card) => card.role === role));
   if (held) return { choice: "block", role: held };
-  // With one card left, a Contessa bluff costs nothing the assassination would not take anyway.
-  if (game.pending?.action.id === "assassinate" && game.pending.action.targetId === blockerId && hidden(me).length === 1) {
+  const lastCard = hidden(me).length === 1;
+  // With the last card at stake, a Contessa bluff costs nothing the assassination would not take anyway.
+  if (game.pending?.action.id === "assassinate" && game.pending.action.targetId === blockerId && lastCard) {
     return { choice: "block", role: ROLE_ID.contessa };
   }
   type Decision = { choice: "block" | "allow"; role?: RoleId };
@@ -157,7 +167,7 @@ export function botChooseEmbezzleResponse(_game: GameState, _actorId: string): "
 
 /** Factions alternate from the chooser, so the label decides nothing; pick one at random. */
 export function botChooseStartingFaction(_game: GameState, _playerId: string): FactionId {
-  return rng() < 0.5 ? "loyalist" : "reformist";
+  return rng() < EVEN_ODDS ? "loyalist" : "reformist";
 }
 
 export { hasRoleProb, alive };

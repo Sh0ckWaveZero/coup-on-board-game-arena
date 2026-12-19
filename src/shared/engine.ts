@@ -14,6 +14,13 @@ export const ROLE_IDS = [ROLE_ID.duke, ROLE_ID.assassin, ROLE_ID.captain, ROLE_I
 export const REFORMATION_ROLE_IDS = [ROLE_ID.duke, ROLE_ID.assassin, ROLE_ID.captain, ROLE_ID.inquisitor, ROLE_ID.contessa] as const;
 export const ALL_ROLE_IDS = [ROLE_ID.duke, ROLE_ID.assassin, ROLE_ID.captain, ROLE_ID.ambassador, ROLE_ID.inquisitor, ROLE_ID.contessa] as const;
 export type RoleId = (typeof ALL_ROLE_IDS)[number];
+/** Coin amounts written in the rules. */
+export const COUP_COST = 7;
+export const MUST_COUP_COINS = 10;
+export const ASSASSINATE_COST = 3;
+export const STEAL_LIMIT = 2;
+export const CONVERT_SELF_COST = 1;
+export const CONVERT_OTHER_COST = 2;
 export type FactionId = "loyalist" | "reformist";
 export type Lang = "en" | "th";
 export type BotDifficulty = "normal" | "hard";
@@ -662,14 +669,14 @@ export function chooseExamineCard(game: GameState, targetId: string, slotIndex: 
 /** An unclaiming move still says a little about the roles the actor chose not to use. */
 function pushOpenAction(game: GameState, actor: PlayerState, action: "income" | "foreignAid", gained: number): void {
   const coins = actor.coins - gained;
-  if (coins >= 7) return;
+  if (coins >= COUP_COST) return;
   const rival = (player: PlayerState) => player.id !== actor.id && alive(player) && canTargetPlayer(game, actor.id, player.id);
   pushEvent(game, {
     type: "openAction",
     playerId: actor.id,
     action,
     coins,
-    rivalWithCoins: game.players.some((player) => rival(player) && player.coins >= 2),
+    rivalWithCoins: game.players.some((player) => rival(player) && player.coins >= STEAL_LIMIT),
     rivalTargetable: game.players.some(rival),
   });
 }
@@ -711,7 +718,7 @@ function resolveAction(game: GameState): void {
       finishTurn(game, actor.id);
       return;
     case "steal": {
-      const amount = target && alive(target) ? Math.min(2, target.coins) : 0;
+      const amount = target && alive(target) ? Math.min(STEAL_LIMIT, target.coins) : 0;
       if (target) target.coins -= amount;
       actor.coins += amount;
       addLog(game, `${actor.name} steals ${amount} coin${amount === 1 ? "" : "s"} from ${target?.name ?? "the target"}.`);
@@ -744,7 +751,7 @@ export function submitAction(game: GameState, actorId: string, action: ActionInp
   if (currentPlayer(game)?.id !== actorId) throw new Error("It is not this player's turn.");
   const actor = playerById(game, actorId);
   if (!actor) throw new Error("Player not found.");
-  const forced = actor.coins >= 10;
+  const forced = actor.coins >= MUST_COUP_COINS;
   if (forced && action.id !== "coup") throw new Error("A player with 10 or more coins must coup.");
   if (action.id === "income") {
     game.pending = { actorId, action: { id: "income" } };
@@ -755,27 +762,27 @@ export function submitAction(game: GameState, actorId: string, action: ActionInp
     return beginBlockWindow(game, "foreignAid", actorId, null, ["duke"]);
   }
   if (action.id === "coup") {
-    if (actor.coins < 7) throw new Error("A coup costs 7 coins.");
+    if (actor.coins < COUP_COST) throw new Error("A coup costs 7 coins.");
     if (!action.targetId || action.targetId === actorId || !alive(playerById(game, action.targetId))) {
       throw new Error("Choose an active rival to target.");
     }
     if (!canTargetPlayer(game, actorId, action.targetId)) {
       throw new Error("You cannot target a player of the same faction while both factions remain.");
     }
-    actor.coins -= 7;
+    actor.coins -= COUP_COST;
     game.pending = { actorId, action: { id: "coup", targetId: action.targetId } };
     addLog(game, `${actor.name} pays 7 coins to Coup ${playerById(game, action.targetId)?.name}.`);
     return resolveAction(game);
   }
   if (action.id === "assassinate") {
-    if (actor.coins < 3) throw new Error("Assassination costs 3 coins.");
+    if (actor.coins < ASSASSINATE_COST) throw new Error("Assassination costs 3 coins.");
     if (!action.targetId || action.targetId === actorId || !alive(playerById(game, action.targetId))) {
       throw new Error("Choose an active rival to target.");
     }
     if (!canTargetPlayer(game, actorId, action.targetId)) {
       throw new Error("You cannot target a player of the same faction while both factions remain.");
     }
-    actor.coins -= 3;
+    actor.coins -= ASSASSINATE_COST;
     return beginClaim(game, actorId, action, "assassin");
   }
   if (action.id === "taxes") return beginClaim(game, actorId, action, "duke");
@@ -801,22 +808,22 @@ export function submitAction(game: GameState, actorId: string, action: ActionInp
   }
   if (action.id === "convertSelf") {
     if (!game.reformation) throw new Error("Unknown action.");
-    if (actor.coins < 1) throw new Error("Converting yourself costs 1 coin.");
-    actor.coins -= 1;
-    game.treasuryReserve += 1;
+    if (actor.coins < CONVERT_SELF_COST) throw new Error("Converting yourself costs 1 coin.");
+    actor.coins -= CONVERT_SELF_COST;
+    game.treasuryReserve += CONVERT_SELF_COST;
     actor.faction = actor.faction === "loyalist" ? "reformist" : "loyalist";
     addLog(game, `${actor.name} converts to ${actor.faction === "loyalist" ? "Loyalist" : "Reformist"}.`);
     return finishTurn(game, actorId);
   }
   if (action.id === "convertOther") {
     if (!game.reformation) throw new Error("Unknown action.");
-    if (actor.coins < 2) throw new Error("Converting a rival costs 2 coins.");
+    if (actor.coins < CONVERT_OTHER_COST) throw new Error("Converting a rival costs 2 coins.");
     const target = action.targetId ? playerById(game, action.targetId) : null;
     if (!target || target.id === actorId || !alive(target)) {
       throw new Error("Choose an active rival to target.");
     }
-    actor.coins -= 2;
-    game.treasuryReserve += 2;
+    actor.coins -= CONVERT_OTHER_COST;
+    game.treasuryReserve += CONVERT_OTHER_COST;
     target.faction = target.faction === "loyalist" ? "reformist" : "loyalist";
     addLog(game, `${actor.name} converts ${target.name} to ${target.faction === "loyalist" ? "Loyalist" : "Reformist"}.`);
     return finishTurn(game, actorId);

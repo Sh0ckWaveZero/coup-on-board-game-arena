@@ -1,5 +1,7 @@
 import {
   ALL_ROLE_IDS,
+  COUP_COST,
+  MUST_COUP_COINS,
   answerChallenge,
   canTargetPlayer,
   chooseExamineCard,
@@ -15,10 +17,16 @@ import {
   type GameState,
   type RoleId,
 } from "../engine";
-import { applyEvent, unseenCounts, ROLE_COUNT, ROLE_INDEX, type Belief, type KnownCard } from "./belief";
-import { ROLE_VALUE, alive, hidden, playerById, quickAction, quickBlock, quickChallenge, quickExamine, quickExamineCard, quickExchange, quickLoss, type Rng } from "./quick";
+import { UNKNOWN, applyEvent, unseenCounts, ROLE_COUNT, ROLE_INDEX, type Belief, type KnownCard } from "./belief";
+import { EVEN_ODDS, ROLE_VALUE, alive, hidden, playerById, quickAction, quickBlock, quickChallenge, quickExamine, quickExamineCard, quickExchange, quickLoss, type Rng } from "./quick";
 
 type Phase = GameState["phase"];
+
+/** Evidence taken at face value when dealing a world. */
+const FULL_TRUST = 1;
+/** Rough strength of a card and of a coin when a cut-short simulation is scored by table strength. */
+const CARD_STRENGTH = 2;
+const COIN_STRENGTH = 0.25;
 
 /** Hand-made copy: a simulation forks a state hundreds of times per decision. */
 export function cloneGame(game: GameState): GameState {
@@ -62,7 +70,7 @@ export function cloneGame(game: GameState): GameState {
  * dealt from the copies nobody can see, more likely to give a player a role the more they seem
  * to hold it. Cards the viewer has seen privately are placed where they were seen.
  */
-export function determinize(game: GameState, viewerId: string, belief: Belief, known: KnownCard[], rng: Rng, sharpness = 1): GameState {
+export function determinize(game: GameState, viewerId: string, belief: Belief, known: KnownCard[], rng: Rng, sharpness = FULL_TRUST): GameState {
   const sim = cloneGame(game);
   const viewer = playerById(sim, viewerId)!;
   const unseen = unseenCounts(sim, viewer);
@@ -81,7 +89,7 @@ export function determinize(game: GameState, viewerId: string, belief: Belief, k
     const base = belief.row(player.id) * ROLE_COUNT;
     player.influence.forEach((card, slot) => {
       if (card.faceUp || known.some((item) => item.targetId === player.id && item.slotIndex === slot)) return;
-      const weights = pool.map((role) => (base >= 0 ? belief.weights[base + role] : 1) ** sharpness);
+      const weights = pool.map((role) => (base >= 0 ? belief.weights[base + role] : UNKNOWN) ** sharpness);
       const total = weights.reduce((sum, weight) => sum + weight, 0);
       let role = Math.floor(rng() * ROLE_COUNT);
       if (total > 0) {
@@ -110,7 +118,7 @@ function safeStep(game: GameState, id: string): void {
   switch (game.phase as Phase) {
     case "action": {
       const target = game.players.find((player) => canTargetPlayer(game, id, player.id));
-      if (me && me.coins >= 10 && target) submitAction(game, id, { id: "coup", targetId: target.id });
+      if (me && me.coins >= MUST_COUP_COINS && target) submitAction(game, id, { id: "coup", targetId: target.id });
       else submitAction(game, id, { id: "income" });
       break;
     }
@@ -153,7 +161,7 @@ function step(game: GameState, belief: Belief, rng: Rng): void {
   try {
     switch (game.phase as Phase) {
       case "chooseFaction":
-        chooseStartingFaction(game, id, rng() < 0.5 ? "loyalist" : "reformist");
+        chooseStartingFaction(game, id, rng() < EVEN_ODDS ? "loyalist" : "reformist");
         break;
       case "action":
         submitAction(game, id, quickAction(game, id, belief, rng));
@@ -197,21 +205,21 @@ function step(game: GameState, belief: Belief, rng: Rng): void {
 
 function strength(game: GameState, player: { id: string; coins: number; influence: { role: RoleId; faceUp: boolean }[] }): number {
   const cards = player.influence.filter((card) => !card.faceUp);
-  return cards.length * 2 + Math.min(player.coins, 7) * 0.25 + cards.reduce((sum, card) => sum + ROLE_VALUE[card.role], 0);
+  return cards.length * CARD_STRENGTH + Math.min(player.coins, COUP_COST) * COIN_STRENGTH + cards.reduce((sum, card) => sum + ROLE_VALUE[card.role], 0);
 }
 
-/** Share of the table's strength held by the viewer, used when a simulation is cut short. */
+const square = (value: number) => value * value;
+
+/** Share of the table's squared strength held by the viewer, used when a simulation is cut short. */
 function horizonValue(game: GameState, viewerId: string): number {
   const me = playerById(game, viewerId);
   if (!me || !alive(me)) return 0;
   let total = 0;
   for (const player of game.players) {
     if (!alive(player)) continue;
-    const power = strength(game, player);
-    total += power * power;
+    total += square(strength(game, player));
   }
-  const mine = strength(game, me);
-  return total > 0 ? (mine * mine) / total : 0;
+  return total > 0 ? square(strength(game, me)) / total : 0;
 }
 
 /**
