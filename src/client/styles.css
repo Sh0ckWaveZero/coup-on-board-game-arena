@@ -1736,8 +1736,23 @@ body.reduce-motion .chat-topbar-btn.has-unread { animation: none; }
 
 /* Ambassador 4-card pool grid */
 .exchange-pool { display: grid; grid-template-columns: repeat(auto-fit, minmax(126px, 1fr)); gap: 10px; width: 100%; }
-/* Elsewhere .proof-choice takes half of a flex row; as a grid item it fills its track instead of half of it. */
-.exchange-pool > .proof-choice { width: 100%; }
+/* Exchange pool: every card is as tall as the tallest, and cards dealt from the deck look different from those in hand.
+   .proof-choice is half of a flex row elsewhere; as a grid item it fills its track. */
+.exchange-pool > .proof-choice { width: 100%; border-radius: 8px; border-color: rgba(158, 173, 188, .38); }
+.exchange-pool > .proof-choice .role-card { flex: 1 1 auto; }
+.exchange-pool > .proof-choice > span:last-child {
+  display: block; max-width: 100%; margin: 0 auto; padding: 2px 8px; overflow: hidden; border: 1px solid rgba(158, 173, 188, .45); border-radius: 999px;
+  background: rgba(126, 142, 158, .14); color: #cfd8e1; font: 600 0.7rem/1.35 var(--sans); letter-spacing: .02em; text-align: center; white-space: nowrap; text-overflow: ellipsis;
+}
+/* Dealt from the deck: teal frame and teal tag. */
+.exchange-pool > .proof-choice.deal-flip-face-sm,
+.exchange-pool > .proof-choice--unflipped { border-color: rgba(112, 214, 178, .72); box-shadow: 0 0 20px rgba(112, 214, 178, .14); }
+.exchange-pool > .proof-choice.deal-flip-face-sm > span:last-child,
+.exchange-pool > .proof-choice--unflipped > span:last-child { border-color: rgba(196, 255, 230, .75); background: linear-gradient(135deg, #93e6c6, #5cc9a1); color: #0b1a14; }
+/* Chosen to keep: gold, whichever pile the card came from. */
+.exchange-pool > .proof-choice.is-picked { border-color: rgba(236, 213, 150, .9); box-shadow: 0 0 22px rgba(236, 213, 150, .26); }
+.exchange-pool > .proof-choice.is-picked > span:last-child { border-color: rgba(236, 213, 150, .8); background: rgba(218, 195, 130, .16); color: #f6ecc4; }
+.exchange-pool > .proof-choice:hover:not(:disabled) { transform: translateY(-2px); }
 
 /* Lobby Host Controls, Online Bots, Scoreboard, Rematch & Reactions */
 .lobby-seat__actions { position: absolute; top: 8px; left: 8px; display: inline-flex; gap: 4px; z-index: 2; }
