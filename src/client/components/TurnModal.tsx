@@ -196,7 +196,10 @@ export function TurnModal({
                   className="allegiance-choice-card allegiance-choice-card--loyalist holo-card"
                   style={{ "--role-color": "#d64a42" } as CSSProperties}
                   aria-label={lang === "th" ? "เลือกฝ่าย Loyalist" : "Choose the Loyalist faction"}
+                  onPointerDown={(e) => holoPointerMove(e, reduceMotion)}
                   onPointerMove={(e) => holoPointerMove(e, reduceMotion)}
+                  onPointerUp={holoPointerLeave}
+                  onPointerCancel={holoPointerLeave}
                   onPointerLeave={holoPointerLeave}
                   onClick={() => onChooseFaction("loyalist")}
                 >
@@ -213,7 +216,10 @@ export function TurnModal({
                   className="allegiance-choice-card allegiance-choice-card--reformist holo-card"
                   style={{ "--role-color": "#43bde3" } as CSSProperties}
                   aria-label={lang === "th" ? "เลือกฝ่าย Reformist" : "Choose the Reformist faction"}
+                  onPointerDown={(e) => holoPointerMove(e, reduceMotion)}
                   onPointerMove={(e) => holoPointerMove(e, reduceMotion)}
+                  onPointerUp={holoPointerLeave}
+                  onPointerCancel={holoPointerLeave}
                   onPointerLeave={holoPointerLeave}
                   onClick={() => onChooseFaction("reformist")}
                 >

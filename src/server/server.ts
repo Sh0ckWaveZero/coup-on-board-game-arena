@@ -25,6 +25,7 @@ import {
   respondEmbezzle,
   submitAction,
   viewGameForPlayer,
+  type BotDifficulty,
   type GameState,
 } from "../shared/engine";
 import { isLiveKitEnabled, RoomConference } from "./livekit";
@@ -32,6 +33,13 @@ import { isLiveKitEnabled, RoomConference } from "./livekit";
 interface SocketData {
   roomId: string | null;
   playerId: string | null;
+  isSpectator?: boolean;
+}
+
+interface SpectatorClient {
+  id: string;
+  name: string;
+  socket: ServerWebSocket<SocketData>;
 }
 
 interface RoomPlayer {
@@ -53,6 +61,7 @@ export interface ChatEntry {
   playerName: string;
   text: string;
   ts: number;
+  isSpectator?: boolean;
 }
 
 export interface MatchRecord {
@@ -67,7 +76,10 @@ export interface MatchRecord {
 interface RoomRecord {
   id: string;
   hostId: string;
+  isPublic: boolean;
+  botDifficulty: BotDifficulty;
   players: RoomPlayer[];
+  spectators: SpectatorClient[];
   game: GameState | null;
   conference: RoomConference;
   turnTimer: ReturnType<typeof setTimeout> | null;
@@ -136,11 +148,18 @@ function scoresMap(room: RoomRecord): Record<string, number> {
   return out;
 }
 
+function broadcastRoom(room: RoomRecord, message: unknown): void {
+  for (const player of room.players) safeSend(player.socket, message);
+  for (const spec of room.spectators) safeSend(spec.socket, message);
+}
+
 function emitLobby(room: RoomRecord): void {
   const message = {
     type: "lobby",
     roomId: room.id,
     hostId: room.hostId,
+    isPublic: room.isPublic,
+    botDifficulty: room.botDifficulty,
     livekitEnabled: isLiveKitEnabled(),
     turnTimeoutSec: room.turnTimeoutSec ?? 45,
     reformation: room.reformation,
@@ -148,6 +167,7 @@ function emitLobby(room: RoomRecord): void {
     scores: scoresMap(room),
     history: room.history,
     chat: room.chat,
+    spectators: room.spectators.map((s) => ({ id: s.id, name: s.name })),
     players: room.players.map((player) => ({
       id: player.id,
       name: player.name,
@@ -158,7 +178,7 @@ function emitLobby(room: RoomRecord): void {
       media: player.media,
     })),
   };
-  for (const player of room.players) safeSend(player.socket, message);
+  broadcastRoom(room, message);
 }
 
 function emitRoomRoster(room: RoomRecord): void {
@@ -167,6 +187,7 @@ function emitRoomRoster(room: RoomRecord): void {
     roomId: room.id,
     hostId: room.hostId,
     livekitEnabled: isLiveKitEnabled(),
+    spectators: room.spectators.map((s) => ({ id: s.id, name: s.name })),
     players: room.players.map((player) => ({
       id: player.id,
       name: player.name,
@@ -174,7 +195,7 @@ function emitRoomRoster(room: RoomRecord): void {
       media: player.media,
     })),
   };
-  for (const player of room.players) safeSend(player.socket, message);
+  broadcastRoom(room, message);
 }
 
 function clearDisconnectTimer(player: RoomPlayer): void {
@@ -187,6 +208,10 @@ function clearDisconnectTimer(player: RoomPlayer): void {
 function destroyRoom(room: RoomRecord): void {
   clearTurnTimer(room);
   for (const p of room.players) clearDisconnectTimer(p);
+  for (const s of room.spectators) {
+    try { s.socket.close(1000, "Room closed"); } catch {}
+  }
+  room.spectators = [];
   room.conference.close();
   rooms.delete(room.id);
 }
@@ -395,6 +420,7 @@ function emitGame(room: RoomRecord): void {
   const afkIds = afkIdList(room);
   const scores = scoresMap(room);
   const isFinished = room.game.phase === "finished";
+  const spectatorCount = room.spectators.length;
   for (const player of room.players) {
     const payload: Record<string, unknown> = {
       type: "state",
@@ -404,9 +430,24 @@ function emitGame(room: RoomRecord): void {
       scores,
       roundNumber: room.roundNumber,
       hostId: room.hostId,
+      spectatorCount,
     };
     if (isFinished) payload.history = room.history;
     safeSend(player.socket, payload);
+  }
+  for (const spec of room.spectators) {
+    const payload: Record<string, unknown> = {
+      type: "state",
+      state: viewGameForPlayer(room.game, spec.id),
+      turnDeadline: room.turnDeadline,
+      afkIds,
+      scores,
+      roundNumber: room.roundNumber,
+      hostId: room.hostId,
+      spectatorCount,
+    };
+    if (isFinished) payload.history = room.history;
+    safeSend(spec.socket, payload);
   }
 }
 
@@ -426,6 +467,7 @@ function attachPlayer(socket: ServerWebSocket<SocketData>, room: RoomRecord, pla
     roomId: room.id,
     playerId: player.id,
     isHost: player.id === room.hostId,
+    isSpectator: false,
     livekitEnabled: isLiveKitEnabled(),
   });
   if (room.game) {
@@ -437,6 +479,7 @@ function attachPlayer(socket: ServerWebSocket<SocketData>, room: RoomRecord, pla
       scores: scoresMap(room),
       roundNumber: room.roundNumber,
       hostId: room.hostId,
+      spectatorCount: room.spectators.length,
       history: room.history,
       chat: room.chat,
     });
@@ -458,6 +501,35 @@ function attachPlayer(socket: ServerWebSocket<SocketData>, room: RoomRecord, pla
   }
 }
 
+function attachSpectator(socket: ServerWebSocket<SocketData>, room: RoomRecord, spec: SpectatorClient): void {
+  socket.data.roomId = room.id;
+  socket.data.playerId = spec.id;
+  socket.data.isSpectator = true;
+  safeSend(socket, {
+    type: "joined",
+    roomId: room.id,
+    playerId: spec.id,
+    isHost: false,
+    isSpectator: true,
+    livekitEnabled: isLiveKitEnabled(),
+  });
+  if (room.game) {
+    safeSend(socket, {
+      type: "state",
+      state: viewGameForPlayer(room.game, spec.id),
+      turnDeadline: room.turnDeadline,
+      afkIds: afkIdList(room),
+      scores: scoresMap(room),
+      roundNumber: room.roundNumber,
+      hostId: room.hostId,
+      spectatorCount: room.spectators.length,
+      history: room.history,
+      chat: room.chat,
+    });
+  } else emitLobby(room);
+  emitRoomRoster(room);
+}
+
 function handleInitial(socket: ServerWebSocket<SocketData>, message: Record<string, unknown>): void {
   if (message.type === "create") {
     const id = generateRoomCode();
@@ -465,7 +537,10 @@ function handleInitial(socket: ServerWebSocket<SocketData>, message: Record<stri
     const room: RoomRecord = {
       id,
       hostId,
+      isPublic: Boolean(message.isPublic),
+      botDifficulty: message.botDifficulty === "hard" ? "hard" : "normal",
       players: [],
+      spectators: [],
       game: null,
       conference: new RoomConference(id),
       turnTimer: null,
@@ -514,6 +589,26 @@ function handleInitial(socket: ServerWebSocket<SocketData>, message: Record<stri
     attachPlayer(socket, room, player);
     return;
   }
+  if (message.type === "spectate") {
+    const room = rooms.get(String(message.roomId || "").toUpperCase());
+    if (!room) {
+      sendError(socket, "Room code not found or already closed.");
+      return;
+    }
+    if (room.spectators.length >= 30) {
+      sendError(socket, "Spectator capacity reached.");
+      return;
+    }
+    const spec: SpectatorClient = {
+      id: `spec-${crypto.randomUUID().slice(0, 8)}`,
+      name: String(message.name || "Spectator").trim().slice(0, 22) || "Spectator",
+      socket,
+    };
+    room.lastActivity = Date.now();
+    room.spectators.push(spec);
+    attachSpectator(socket, room, spec);
+    return;
+  }
   if (message.type === "resume") {
     const room = rooms.get(String(message.roomId || "").toUpperCase());
     const player = room?.players.find((item) => item.id === message.playerId);
@@ -538,10 +633,73 @@ function handleInitial(socket: ServerWebSocket<SocketData>, message: Record<stri
 
 function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<string, unknown>): void {
   const room = roomFor(socket);
-  const player = room?.players.find((item) => item.id === socket.data.playerId);
-  if (!room || !player || player.socket !== socket) return sendError(socket, "Room session not found.");
+  if (!room) return sendError(socket, "Room session not found.");
+  const spectator = socket.data.isSpectator
+    ? room.spectators.find((s) => s.id === socket.data.playerId && s.socket === socket)
+    : undefined;
+  const player = !spectator ? room.players.find((item) => item.id === socket.data.playerId) : undefined;
+  if (!spectator && (!player || player.socket !== socket)) return sendError(socket, "Room session not found.");
   try {
     room.lastActivity = Date.now();
+    if (spectator) {
+      if (message.type === "leave") {
+        room.spectators = room.spectators.filter((s) => s.id !== spectator.id);
+        socket.data.roomId = null;
+        socket.data.playerId = null;
+        socket.data.isSpectator = false;
+        if (!room.game) emitLobby(room);
+        else emitRoomRoster(room);
+        try { socket.close(1000, "Left room"); } catch {}
+        return;
+      }
+      if (message.type === "chat") {
+        const text = String(message.text || "").trim().slice(0, 140);
+        if (!text) return;
+        const entry: ChatEntry = {
+          id: crypto.randomUUID().slice(0, 8),
+          playerId: spectator.id,
+          playerName: spectator.name,
+          text,
+          ts: Date.now(),
+          isSpectator: true,
+        };
+        room.chat.push(entry);
+        if (room.chat.length > 40) room.chat.shift();
+        broadcastRoom(room, { type: "chat", entry });
+        return;
+      }
+      if (message.type === "reaction") {
+        const emoji = String(message.emoji || "");
+        if (!ALLOWED_REACTIONS.has(emoji)) return;
+        broadcastRoom(room, { type: "reaction", playerId: spectator.id, playerName: spectator.name, emoji, isSpectator: true });
+        return;
+      }
+      if (message.type === "join-as-player") {
+        if (room.game && room.game.phase !== "finished") throw new Error("Wait for the current round to finish before joining as a player.");
+        if (room.players.length >= 10) throw new Error("Room is full.");
+        room.spectators = room.spectators.filter((s) => s.id !== spectator.id);
+        socket.data.isSpectator = false;
+        const joinedPlayer: RoomPlayer = {
+          id: crypto.randomUUID(),
+          name: spectator.name,
+          isBot: false,
+          socket,
+          media: { audioOn: false, videoOn: false },
+          afkStrikes: 0,
+          autoBot: false,
+          wins: 0,
+        };
+        room.players.push(joinedPlayer);
+        if (room.game?.phase === "finished") {
+          room.game = null;
+          clearTurnTimer(room);
+        }
+        attachPlayer(socket, room, joinedPlayer);
+        return;
+      }
+      throw new Error("Spectators cannot perform player actions.");
+    }
+    if (!player) return;
     if (message.type === "leave") {
       departPlayer(room, player, true);
       try { socket.close(1000, "Left room"); } catch {}
@@ -559,15 +717,13 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
       };
       room.chat.push(entry);
       if (room.chat.length > 40) room.chat.shift();
-      const payload = { type: "chat", entry };
-      for (const p of room.players) safeSend(p.socket, payload);
+      broadcastRoom(room, { type: "chat", entry });
       return;
     }
     if (message.type === "reaction") {
       const emoji = String(message.emoji || "");
       if (!ALLOWED_REACTIONS.has(emoji)) return;
-      const payload = { type: "reaction", playerId: player.id, playerName: player.name, emoji };
-      for (const p of room.players) safeSend(p.socket, payload);
+      broadcastRoom(room, { type: "reaction", playerId: player.id, playerName: player.name, emoji });
       return;
     }
     if (message.type === "add-bot") {
@@ -627,6 +783,12 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
       if (typeof message.reformation === "boolean") {
         room.reformation = message.reformation;
       }
+      if (typeof message.isPublic === "boolean") {
+        room.isPublic = message.isPublic;
+      }
+      if (message.botDifficulty === "normal" || message.botDifficulty === "hard") {
+        room.botDifficulty = message.botDifficulty;
+      }
       emitLobby(room);
       return;
     }
@@ -648,6 +810,9 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
       if (typeof message.reformation === "boolean") {
         room.reformation = message.reformation;
       }
+      if (message.botDifficulty === "normal" || message.botDifficulty === "hard") {
+        room.botDifficulty = message.botDifficulty;
+      }
       if (message.type === "rematch") room.roundNumber += 1;
       room.scoredRound = false;
       const requestedFirst = typeof message.firstPlayerId === "string" ? message.firstPlayerId : "random";
@@ -663,7 +828,7 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
         room.players.map((item) => ({ id: item.id, name: item.name, isBot: item.isBot })),
         firstPlayerId,
         Math.random,
-        { reformation: room.reformation },
+        { reformation: room.reformation, botDifficulty: room.botDifficulty },
       );
       emitGame(room);
       emitRoomRoster(room);
@@ -790,6 +955,23 @@ const server = Bun.serve<SocketData>({
       ? url.pathname.slice(basePath.length)
       : url.pathname;
     if (routePath === "/health") return Response.json({ ok: true, rooms: rooms.size, livekit: isLiveKitEnabled(), basePath: basePath || "/" });
+    if (routePath === "/api/rooms") {
+      const list = [...rooms.values()]
+        .filter((room) => room.isPublic && room.players.some((p) => !p.isBot && (Boolean(p.socket) || Boolean(p.disconnectTimer))))
+        .map((room) => ({
+          roomId: room.id,
+          hostName: room.players.find((p) => p.id === room.hostId)?.name ?? "Host",
+          playerCount: room.players.length,
+          maxPlayers: 10,
+          spectatorCount: room.spectators.length,
+          reformation: room.reformation,
+          botDifficulty: room.botDifficulty,
+          status: room.game ? (room.game.phase === "finished" ? "finished" : "playing") : "lobby",
+          turnNumber: room.game?.turnNumber ?? 0,
+        }))
+        .sort((a, b) => (a.status === "lobby" ? 0 : 1) - (b.status === "lobby" ? 0 : 1));
+      return Response.json({ rooms: list }, { headers: { "cache-control": "no-store" } });
+    }
     if (routePath === "/ws") {
       if (serverInstance.upgrade(request, { data: { roomId: null, playerId: null } })) return undefined;
       return new Response("WebSocket upgrade required", { status: 426 });
@@ -831,7 +1013,16 @@ const server = Bun.serve<SocketData>({
     },
     close(socket) {
       const room = roomFor(socket);
-      const player = room?.players.find((item) => item.id === socket.data.playerId);
+      if (!room) return;
+      if (socket.data.isSpectator) {
+        room.spectators = room.spectators.filter((s) => !(s.id === socket.data.playerId && s.socket === socket));
+        if (rooms.has(room.id)) {
+          if (!room.game) emitLobby(room);
+          else emitRoomRoster(room);
+        }
+        return;
+      }
+      const player = room.players.find((item) => item.id === socket.data.playerId);
       if (player?.socket === socket) {
         player.socket = null;
         player.media = { audioOn: false, videoOn: false };

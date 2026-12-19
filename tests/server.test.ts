@@ -308,3 +308,77 @@ test("leaving or disconnecting removes dangling players and promotes the next co
     await child.exited;
   }
 });
+
+test("public rooms listing and spectator mode keep hands private and forward state/chat", async () => {
+  const port = 45000 + Math.floor(Math.random() * 12000);
+  const base = `http://127.0.0.1:${port}`;
+  const child = Bun.spawn(["bun", "src/server/server.ts"], {
+    cwd: process.cwd(),
+    env: { ...process.env, PORT: String(port), LIVEKIT_URL: "", LIVEKIT_API_KEY: "", LIVEKIT_API_SECRET: "" },
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  const clients: ReturnType<typeof roomClient>[] = [];
+  try {
+    await waitForServer(base, child);
+
+    // Private room is NOT listed in /api/rooms
+    const priv = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(priv);
+    await priv.opened;
+    priv.send({ type: "create", name: "SecretHost", isPublic: false });
+    const privJoined = await priv.wait("joined");
+
+    // Public room IS listed in /api/rooms
+    const host = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(host);
+    await host.opened;
+    host.send({ type: "create", name: "PubHost", isPublic: true, botDifficulty: "hard" });
+    const pubJoined = await host.wait("joined");
+    await host.wait("lobby");
+
+    const listRes = await fetch(`${base}/coup/api/rooms`);
+    expect(listRes.ok).toBe(true);
+    const listJson = (await listRes.json()) as { rooms: { roomId: string; status: string; botDifficulty: string }[] };
+    expect(listJson.rooms.some((r) => r.roomId === privJoined.roomId)).toBe(false);
+    const pubInfo = listJson.rooms.find((r) => r.roomId === pubJoined.roomId);
+    expect(pubInfo).toBeDefined();
+    expect(pubInfo?.status).toBe("lobby");
+    expect(pubInfo?.botDifficulty).toBe("hard");
+
+    // Add bot and start game
+    host.send({ type: "add-bot" });
+    await host.wait("lobby", (m) => Array.isArray(m.players) && m.players.length === 2);
+    host.send({ type: "start", firstPlayerId: pubJoined.playerId });
+    await host.wait("state");
+
+    // Spectator joins live game
+    const spec = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(spec);
+    await spec.opened;
+    spec.send({ type: "spectate", roomId: pubJoined.roomId, name: "Watcher" });
+    const specJoined = await spec.wait("joined");
+    expect(specJoined.isSpectator).toBe(true);
+    const specState = await spec.wait("state");
+    const gv = specState.state as GameView;
+    expect(gv.botDifficulty).toBe("hard");
+    // Every player's face-down card must remain hidden (role: null) from the spectator
+    for (const p of gv.players) {
+      expect(p.influence.every((c) => c.faceUp || c.role === null)).toBe(true);
+    }
+
+    // Spectator cannot perform player actions
+    spec.send({ type: "action", action: { id: "income" } });
+    const specErr = await spec.wait("error");
+    expect(String(specErr.message)).toContain("Spectators cannot");
+
+    // Spectator chat reaches host with isSpectator flag
+    spec.send({ type: "chat", text: "Good luck!" });
+    const chatMsg = await host.wait("chat");
+    expect((chatMsg.entry as { text: string; isSpectator?: boolean }).text).toBe("Good luck!");
+    expect((chatMsg.entry as { isSpectator?: boolean }).isSpectator).toBe(true);
+  } finally {
+    for (const client of clients) {
+      try { client.socket.close(); } catch {}
+    }
+    child.kill();
+    await child.exited;
+  }
+});
