@@ -1,3 +1,5 @@
+import { pushEvent, type GameEvent } from "./events";
+
 export const ROLE_IDS = ["duke", "assassin", "captain", "ambassador", "contessa"] as const;
 export const REFORMATION_ROLE_IDS = ["duke", "assassin", "captain", "inquisitor", "contessa"] as const;
 export const ALL_ROLE_IDS = ["duke", "assassin", "captain", "ambassador", "inquisitor", "contessa"] as const;
@@ -142,6 +144,8 @@ export interface GameState {
   loss: LossState | null;
   winnerId: string | null;
   claimHistory: Record<string, RoleId[]>;
+  /** Structured history the bots reason with; absent in games saved before it existed. */
+  events?: GameEvent[];
   log: string[];
 }
 
@@ -504,6 +508,7 @@ export function createGame(
     loss: null,
     winnerId: null,
     claimHistory,
+    events: [],
     log: [`${starterName} starts the first turn.`],
   };
 }
@@ -534,6 +539,7 @@ export function chooseStartingFaction(game: GameState, playerId: string, faction
 
 function beginClaim(game: GameState, actorId: string, action: ActionInput, role: RoleId): void {
   recordClaim(game, actorId, role);
+  pushEvent(game, { type: "claim", playerId: actorId, role, kind: "action", action: action.id });
   game.pending = { actorId, action: clone(action), role, blockerId: null, blockRole: null, draw: null };
   game.challengeContext = "action";
   game.challengeRole = role;
@@ -584,6 +590,7 @@ function beginBlockWindow(game: GameState, actionId: ActionId, actorId: string, 
 function beginBlockChallenge(game: GameState, blockerId: string, role: RoleId): void {
   if (!game.pending) return;
   recordClaim(game, blockerId, role);
+  pushEvent(game, { type: "claim", playerId: blockerId, role, kind: "block", action: game.pending.action.id });
   game.pending.blockerId = blockerId;
   game.pending.blockRole = role;
   game.challengeContext = "block";
@@ -642,6 +649,21 @@ export function chooseExamineCard(game: GameState, targetId: string, slotIndex: 
   addLog(game, `${target.name} shows one card to the Inquisitor.`);
 }
 
+/** An unclaiming move still says a little about the roles the actor chose not to use. */
+function pushOpenAction(game: GameState, actor: PlayerState, action: "income" | "foreignAid", gained: number): void {
+  const coins = actor.coins - gained;
+  if (coins >= 7) return;
+  const rival = (player: PlayerState) => player.id !== actor.id && alive(player) && canTargetPlayer(game, actor.id, player.id);
+  pushEvent(game, {
+    type: "openAction",
+    playerId: actor.id,
+    action,
+    coins,
+    rivalWithCoins: game.players.some((player) => rival(player) && player.coins >= 2),
+    rivalTargetable: game.players.some(rival),
+  });
+}
+
 function resolveAction(game: GameState): void {
   const pending = game.pending;
   if (!pending) return;
@@ -652,11 +674,13 @@ function resolveAction(game: GameState): void {
     case "income":
       actor.coins += 1;
       addLog(game, `${actor.name} takes 1 coin as Income.`);
+      pushOpenAction(game, actor, "income", 1);
       finishTurn(game, actor.id);
       return;
     case "foreignAid":
       actor.coins += 2;
       addLog(game, `${actor.name} receives 2 coins in Foreign Aid.`);
+      pushOpenAction(game, actor, "foreignAid", 2);
       finishTurn(game, actor.id);
       return;
     case "coup":
@@ -790,6 +814,7 @@ export function submitAction(game: GameState, actorId: string, action: ActionInp
   if (action.id === "embezzle") {
     if (!game.reformation) throw new Error("Unknown action.");
     game.pending = { actorId, action: { id: "embezzle" } };
+    pushEvent(game, { type: "embezzleClaim", playerId: actorId });
     game.challengeContext = "embezzle";
     game.challengeRole = "duke";
     game.challengeQueue = activeAfter(game, actorId);
@@ -818,6 +843,7 @@ export function respondBlock(game: GameState, playerId: string, choice: "block" 
   }
   if (choice !== "allow") throw new Error("Choose whether to block or allow the action.");
   addLog(game, `${playerById(game, playerId)?.name} allows the action.`);
+  pushEvent(game, { type: "allow", playerId, action: game.pending.action.id, targetCoins: playerById(game, playerId)?.coins ?? 0 });
   game.blockCursor += 1;
   if (game.blockCursor < game.blockQueue.length) {
     game.currentResponderId = game.blockQueue[game.blockCursor];
@@ -847,6 +873,7 @@ export function respondChallenge(game: GameState, playerId: string, decision: "c
         .map((card, index) => ({ card, index }))
         .filter((entry) => !entry.card.faceUp);
       if (hiddenSlots.some((entry) => entry.card.role === "duke")) {
+        pushEvent(game, { type: "embezzleHasDuke", playerId: actor.id, challengerId: playerId });
         addLog(game, `${actor.name} has the Duke. The Reserve remains untouched, and ${actor.name} loses the challenge.`);
         game.loss = { playerId: actor.id, actorId: actor.id, outcome: "embezzleHasDuke", context: "embezzle" };
         game.phase = "loseInfluence";
@@ -898,6 +925,7 @@ export function respondEmbezzle(game: GameState, actorId: string, decision: "con
   }
   if (decision === "concede") {
     addLog(game, `${actor.name} concedes the Embezzle challenge. The Reserve remains untouched.`);
+    pushEvent(game, { type: "embezzleConceded", playerId: actor.id, challengerId: challenge.challengerId });
     game.loss = { playerId: actor.id, actorId: actor.id, outcome: "embezzleConceded", context: "embezzle" };
     game.currentChallenge = null;
     game.phase = "loseInfluence";
@@ -909,6 +937,7 @@ export function respondEmbezzle(game: GameState, actorId: string, decision: "con
   game.deck.push(...shownRoles);
   shuffle(game.deck);
   for (const entry of hiddenSlots) actor.influence[entry.index] = { role: drawCard(game), faceUp: false };
+  pushEvent(game, { type: "handReplaced", playerId: actor.id, reason: "embezzleShow" });
   addLog(game, `${actor.name} shows ${shownRoles.map((role) => ROLES[role].name).join(" and ")} and has no Duke. Their cards are shuffled and replaced.`);
   const amount = game.treasuryReserve;
   game.treasuryReserve = 0;
@@ -935,10 +964,12 @@ export function answerChallenge(game: GameState, claimantId: string, decision: "
     game.deck.push(role);
     shuffle(game.deck);
     claimant.influence[slotIndex] = { role: drawCard(game), faceUp: false };
+    pushEvent(game, { type: "proved", playerId: claimantId, role, challengerId: game.currentChallenge.challengerId });
     addLog(game, `${claimant.name} proves the ${ROLES[role].name}. Their card returns to the deck and is replaced.`);
     game.loss = { playerId: game.currentChallenge.challengerId, outcome: "challengerLost", context: game.currentChallenge.context, actorId: game.pending.actorId };
   } else if (decision === "decline") {
     addLog(game, `${claimant.name} declines proof of the ${ROLES[game.currentChallenge.role].name}.`);
+    pushEvent(game, { type: "declined", playerId: claimantId, role: game.currentChallenge.role, challengerId: game.currentChallenge.challengerId });
     game.loss = { playerId: claimantId, outcome: "claimantLost", context: game.currentChallenge.context, actorId: game.pending.actorId };
   } else {
     throw new Error("Choose a proof card or decline.");
@@ -1020,6 +1051,7 @@ export function completeExchange(game: GameState, actorId: string, selection: Ex
       actor.influence[entry.index] = { role: keep[i], faceUp: false };
     });
     game.deck.push(...remaining);
+    pushEvent(game, { type: "exchange", playerId: actorId, swapped });
     shuffle(game.deck);
     addLog(
       game,
@@ -1044,6 +1076,7 @@ export function completeExchange(game: GameState, actorId: string, selection: Ex
   }
   game.deck.push(...drawn.filter((_, index) => !selection || !("drawnIndex" in selection) || index !== selection.drawnIndex));
   if (replacedCard) game.deck.push(replacedCard);
+  pushEvent(game, { type: "exchange", playerId: actorId, swapped: replacedCard ? 1 : 0 });
   shuffle(game.deck);
   addLog(game, selection ? `${actor.name} exchanges one hidden influence.` : `${actor.name} keeps their current influence.`);
   finishTurn(game, actorId);
@@ -1058,6 +1091,7 @@ export function completeExamine(game: GameState, actorId: string, decision: "for
   const target = playerById(game, targetId);
   if (!actor || !target || slotIndex === null) throw new Error("Player not found.");
   const card = target.influence[slotIndex];
+  pushEvent(game, { type: "examine", actorId, targetId, slotIndex, role: card?.role ?? "ambassador", forcedSwap: decision === "forceSwap" && Boolean(card) && !card.faceUp });
   if (decision === "forceSwap" && card && !card.faceUp) {
     const replacement = drawCard(game);
     game.deck.push(card.role);
