@@ -1179,9 +1179,6 @@ svg { display: block; }
   50% { transform: translateX(4px); }
 }
 
-html:has(.turn-modal-backdrop), body:has(.turn-modal-backdrop) { overflow: hidden; overscroll-behavior: none; }
-.turn-modal-backdrop { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); background: rgba(5, 7, 8, .72); backdrop-filter: blur(6px); overscroll-behavior: contain; touch-action: none; }
-.turn-modal-backdrop.is-entering { animation: turn-modal-fade .18s ease-out both; }
 .turn-modal { width: min(740px, 100%); max-height: min(90dvh, 780px); display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line-bright); background: linear-gradient(155deg, rgba(28, 31, 29, .98), rgba(18, 20, 19, .99)); box-shadow: 0 28px 80px rgba(0, 0, 0, .75), 0 0 0 1px rgba(235, 213, 150, .08); }
 .turn-modal.is-entering { animation: turn-modal-pop .22s cubic-bezier(.16,.84,.44,1) both; }
 .turn-modal__bar { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid rgba(235, 213, 150, .24); background: linear-gradient(90deg, rgba(44, 38, 26, .62), rgba(18, 21, 20, .86) 55%, rgba(30, 34, 32, .72)); box-shadow: inset 0 1px 0 rgba(255, 236, 178, .18); }
@@ -1189,9 +1186,8 @@ html:has(.turn-modal-backdrop), body:has(.turn-modal-backdrop) { overflow: hidde
 .turn-modal__bar .hand-coins { height: 38px; padding: 0 12px 0 8px; gap: 6px; border: 1px solid rgba(242, 220, 154, .7); background: linear-gradient(135deg, rgba(216, 184, 108, .28), rgba(124, 96, 42, .22)); color: #fff6d6; font: 700 1rem/1 var(--mono); box-shadow: 0 0 16px rgba(235, 213, 150, .24); }
 .coin-3d-host { display: inline-grid; place-items: center; flex: 0 0 auto; filter: drop-shadow(0 2px 6px rgba(235, 213, 150, .38)); }
 .turn-modal__pills { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.turn-modal-backdrop--top { z-index: 55; }
 
-/* Native <dialog> shells (ModalDialog) - replace the .turn-modal-backdrop wrapper */
+/* Native <dialog> shells (ModalDialog) */
 dialog.modal-dialog { position: fixed; inset: 0; margin: auto; max-width: none; color: inherit; touch-action: none; overscroll-behavior: contain; }
 dialog.modal-dialog::backdrop { background: rgba(5, 7, 8, .72); backdrop-filter: blur(6px); }
 dialog.modal-dialog.is-entering::backdrop { animation: turn-modal-fade .18s ease-out both; }
@@ -1254,7 +1250,6 @@ html:has(dialog.modal-dialog[open]) .table-live-banner__dot { animation-play-sta
   .play-dock__hud:not(:has(.turn-status-bar)) ~ .chronicle { grid-column: auto; grid-row: auto; }
 }
 @media (max-width: 620px) {
-  .turn-modal-backdrop { align-items: end; padding: 0; }
   .turn-modal { max-height: 92dvh; border-left: 0; border-right: 0; border-bottom: 0; }
   .turn-modal__bar { padding: 8px 10px; gap: 5px; }
   .turn-modal__summary { gap: 5px; flex-wrap: nowrap; }
@@ -1307,7 +1302,6 @@ html:has(dialog.modal-dialog[open]) .table-live-banner__dot { animation-play-sta
 .target-pill small svg { width: 12px; height: 12px; color: var(--gold-hi); }
 .target-pill.is-selected small { color: #ffd9d2; }
 
-.turn-modal-backdrop--danger { background: radial-gradient(ellipse at 50% 45%, rgba(156, 26, 26, .42), rgba(6, 5, 7, .86) 72%); }
 .turn-modal--assassinate { position: relative; border-color: rgba(239, 92, 82, .85); background: radial-gradient(ellipse at 18% 0%, rgba(190, 38, 38, .26), transparent 56%), linear-gradient(155deg, rgba(34, 20, 22, .98), rgba(16, 12, 14, .99)); box-shadow: 0 28px 80px rgba(0, 0, 0, .82), 0 0 44px rgba(224, 64, 58, .32), inset 0 0 0 1px rgba(255, 130, 120, .2); animation: turn-modal-danger-pulse 1.9s ease-in-out infinite; }
 .turn-modal--assassinate.is-entering { animation: turn-modal-pop .24s cubic-bezier(.16,.84,.44,1) both, turn-modal-danger-pulse 1.9s ease-in-out .25s infinite; }
 .turn-modal--coup { border-color: rgba(242, 180, 92, .88); background: radial-gradient(ellipse at 18% 0%, rgba(206, 98, 42, .25), transparent 56%), linear-gradient(155deg, rgba(36, 25, 18, .98), rgba(18, 14, 12, .99)); box-shadow: 0 28px 80px rgba(0, 0, 0, .82), 0 0 42px rgba(236, 138, 66, .3); }
@@ -1619,8 +1613,6 @@ body.reduce-motion .chat-topbar-btn.has-unread { animation: none; }
   .rules-dialog::backdrop { backdrop-filter: none; background: rgba(5, 7, 7, .88); }
   .card-dialog::backdrop { backdrop-filter: none; background: rgba(5, 7, 7, .92); }
   .deal-dialog::backdrop { backdrop-filter: none; background: rgba(5, 7, 8, .94); }
-  .turn-modal-backdrop { backdrop-filter: none; background: rgba(5, 7, 8, .86); }
-  .turn-modal-backdrop--danger { background: radial-gradient(ellipse at 50% 45%, rgba(145, 22, 22, .48), rgba(6, 5, 7, .92) 72%); }
   .turn-modal__body .action-confirm { backdrop-filter: none; background: rgba(18, 21, 19, .99); }
   .audio-settings__panel, .chat-drawer[data-open="true"] { backdrop-filter: none; background: rgba(16, 20, 18, .99); }
 
@@ -1666,11 +1658,6 @@ body.reduce-motion .chat-topbar-btn.has-unread { animation: none; }
   }
 }
 
-html:has(.turn-modal-backdrop) .seat-card.is-waiting-action,
-html:has(.turn-modal-backdrop) .seat-waiting-scan,
-html:has(.turn-modal-backdrop) .table-live-banner__dot {
-  animation-play-state: paused;
-}
 
 /* React Overlay & Modal helpers */
 .deal-overlay { position: fixed; inset: 0; z-index: 50; overflow: hidden; }
