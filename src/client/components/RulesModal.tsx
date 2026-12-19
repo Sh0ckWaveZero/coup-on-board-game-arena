@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Pause, Play, RotateCcw, Volume2, X } from "lucide-react";
 import { setBgmDuck, unlockAudio } from "../audio";
 import type { Lang } from "../../shared/engine";
+import { ModalDialog } from "./ModalDialog";
 
 import rulesEnAudioAsset from "../assets/rules-en.mp3";
 import rulesThAudioAsset from "../assets/rules-th.mp3";
@@ -170,19 +171,6 @@ export function RulesModal({ lang, showReformationRules, closeLabel, onClose }: 
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
-    audio.pause();
-    audio.src = audioUrl;
-    audio.load();
-    setPlaying(false);
-    setLoading(false);
-    setCurrentTime(0);
-    setAudioError(false);
-    setBgmDuck(false);
-  }, [audioUrl]);
-
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
     audio.playbackRate = playbackRate;
   }, [playbackRate]);
 
@@ -329,8 +317,7 @@ export function RulesModal({ lang, showReformationRules, closeLabel, onClose }: 
   const activeRuleNums = new Set(activeChapter?.ruleNumbers ?? []);
 
   return (
-    <div className="turn-modal-backdrop is-entering" onClick={(e) => { if (e.target === e.currentTarget) handleClose(); }}>
-      <div className="card-dialog-modal rules-modal" role="dialog" aria-modal="true" aria-labelledby="rules-modal-title">
+    <ModalDialog className="card-dialog-modal rules-modal is-entering" labelledBy="rules-modal-title" onDismiss={handleClose}>
         <button type="button" className="card-viewer__close" onClick={handleClose} aria-label={closeLabel}>
           <X size={20} />
         </button>
@@ -458,7 +445,6 @@ export function RulesModal({ lang, showReformationRules, closeLabel, onClose }: 
             })}
           </div>
         </section>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

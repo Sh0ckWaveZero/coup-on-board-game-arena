@@ -13,6 +13,7 @@ import {
 } from "../../shared/engine";
 import { playCue, startHeartbeat, stopHeartbeat } from "../audio";
 import { Coin3D } from "./Coin3D";
+import { ModalDialog } from "./ModalDialog";
 import { holoPointerLeave, holoPointerMove, RoleCard, RoleInsignia } from "./RoleCard";
 import { TurnTimerBadge } from "./TurnCountdown";
 
@@ -67,13 +68,7 @@ export function TurnModal({
   const [hasDrawnExchange, setHasDrawnExchange] = useState(false);
   const [revealedDraws, setRevealedDraws] = useState<Record<number, boolean>>({});
 
-  useEffect(() => {
-    if (game.phase === "exchange") {
-      setKeptPoolIndices([]);
-      setHasDrawnExchange(false);
-      setRevealedDraws({});
-    }
-  }, [game.phase, game.turnNumber]);
+  // No reset effect for exchange state: this modal is unmounted between exchanges, so the state is always fresh on mount.
 
   const t = (key: string) => TEXT[lang][key] ?? TEXT.en[key] ?? key;
   const hand = game.players.find((p) => p.id === viewerId);
@@ -139,11 +134,12 @@ export function TurnModal({
   const blockRoles = new Set(pending?.blockRoles ?? []);
 
   return (
-    <div
-      className={`turn-modal-backdrop is-entering${isAssassinateThreat || isCoupThreat ? " turn-modal-backdrop--danger" : ""}`}
-      onClick={(e) => { if (e.target === e.currentTarget) onMinimize(); }}
+    <ModalDialog
+      className={`turn-modal is-entering ${threatClass}`}
+      label={isMyAction ? t("chooseAction") : t("yourTurn")}
+      backdrop={isAssassinateThreat || isCoupThreat ? "danger" : "default"}
+      onDismiss={onMinimize}
     >
-      <div className={`turn-modal is-entering ${threatClass}`} role="dialog" aria-modal="true" aria-label={isMyAction ? t("chooseAction") : t("yourTurn")}>
         {isAssassinateThreat && <div className="turn-modal__slash" aria-hidden="true" />}
         <div className="turn-modal__bar">
           <div className="turn-modal__summary">
@@ -826,7 +822,6 @@ export function TurnModal({
             </div>
           )}
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

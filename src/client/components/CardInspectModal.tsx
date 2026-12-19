@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ChevronLeft, ChevronRight, Smartphone, X } from "lucide-react";
 import { ROLES, type Lang, type RoleId } from "../../shared/engine";
 import { applyHoloAtPoint, clearHoloTilt, isGyroGranted, isGyroSecure, isGyroSupported, needsGyroPermission, requestGyroPermission, subscribeGyroTilt } from "../gyro";
+import { ModalDialog } from "./ModalDialog";
 import { RoleCard, RoleInsignia } from "./RoleCard";
 
 interface RoleSpecText {
@@ -190,19 +191,13 @@ export function CardInspectModal({
   const showGyroUnlock = !reduceMotion && isGyroSupported() && needsGyroPermission() && !effectiveGyroGranted && isGyroSecure();
 
   return (
-    <div
-      className="turn-modal-backdrop turn-modal-backdrop--top is-entering"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <ModalDialog
+      className="card-dialog-modal is-entering"
+      labelledBy="card-inspect-title"
+      layer="top"
+      onDismiss={onClose}
+      style={{ "--role-color": info.color } as CSSProperties}
     >
-      <div
-        className="card-dialog-modal is-entering"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="card-inspect-title"
-        style={{ "--role-color": info.color } as CSSProperties}
-      >
         <button type="button" className="card-viewer__close" onClick={onClose} aria-label={closeLabel}>
           <X size={20} />
         </button>
@@ -293,7 +288,6 @@ export function CardInspectModal({
             )}
           </section>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

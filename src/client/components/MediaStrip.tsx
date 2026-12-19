@@ -28,7 +28,7 @@ function StreamElement({ stream, self }: { stream: MediaStream; self: boolean })
   return (
     <>
       {hasVideo && <video ref={videoRef} autoPlay playsInline muted disablePictureInPicture />}
-      {!self && <audio ref={audioRef} autoPlay />}
+      {!self && <audio ref={audioRef} />}
     </>
   );
 }

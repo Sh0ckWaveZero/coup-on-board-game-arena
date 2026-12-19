@@ -1192,11 +1192,12 @@ html:has(.turn-modal-backdrop), body:has(.turn-modal-backdrop) { overflow: hidde
 .turn-modal-backdrop--top { z-index: 55; }
 
 /* Native <dialog> shells (ModalDialog) - replace the .turn-modal-backdrop wrapper */
-dialog.modal-dialog { position: fixed; inset: 0; margin: auto; max-width: none; max-height: none; color: inherit; touch-action: none; overscroll-behavior: contain; }
+dialog.modal-dialog { position: fixed; inset: 0; margin: auto; max-width: none; color: inherit; touch-action: none; overscroll-behavior: contain; }
 dialog.modal-dialog::backdrop { background: rgba(5, 7, 8, .72); backdrop-filter: blur(6px); }
 dialog.modal-dialog.is-entering::backdrop { animation: turn-modal-fade .18s ease-out both; }
 dialog.modal-dialog[data-backdrop="danger"]::backdrop { background: radial-gradient(ellipse at 50% 45%, rgba(156, 26, 26, .42), rgba(6, 5, 7, .86) 72%); }
 dialog.turn-modal { width: min(740px, calc(100% - 32px)); }
+dialog.turn-modal:not(.draw-ritual-modal) { padding: 0; }
 dialog.draw-ritual-modal { width: min(440px, calc(100% - 32px)); }
 dialog.card-dialog-modal { width: min(660px, calc(100% - 56px)); }
 dialog.reference-modal { width: min(460px, calc(100% - 56px)); }

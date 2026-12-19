@@ -71,6 +71,7 @@ import { CardTrackerBar } from "./components/CardTrackerBar";
 import { Coin3D } from "./components/Coin3D";
 import { DealOverlay } from "./components/DealOverlay";
 import { MediaStrip, type MediaPlayerInfo } from "./components/MediaStrip";
+import { ModalDialog } from "./components/ModalDialog";
 import { ProfileModal } from "./components/ProfileModal";
 import { CardBack, FactionCard, holoPointerLeave, holoPointerMove, RoleCard, RoleInsignia, TreasuryReserveCard } from "./components/RoleCard";
 import { RoleCarousel } from "./components/RoleCarousel";
@@ -1425,7 +1426,8 @@ export function App() {
     restartGame();
   }, [screen, game?.phase, lang, roomId, restartGame, isSpectator]);
 
-  // Close open modals with Escape and close audio dropdown on outside click / Escape
+  // Close the chat drawer with Escape and close the audio dropdown on outside click / Escape.
+  // Modals handle their own Escape (see ModalDialog), which also picks the top one of a stack.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -1433,17 +1435,7 @@ export function App() {
         audioMenuRef.current.open = false;
         return;
       }
-      if (chatOpen) {
-        setChatOpen(false);
-      } else if (inspectRole) {
-        setInspectRole(null);
-      } else if (showReference) {
-        setShowReference(false);
-      } else if (showRules) {
-        setShowRules(false);
-      } else if (showTurnModal) {
-        setTurnModalHidden(true);
-      }
+      if (chatOpen) setChatOpen(false);
     };
     const onPointerDown = (event: PointerEvent) => {
       const details = audioMenuRef.current;
@@ -1457,7 +1449,7 @@ export function App() {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("pointerdown", onPointerDown);
     };
-  }, [chatOpen, inspectRole, showReference, showRules, showTurnModal]);
+  }, [chatOpen]);
 
   const handleToggleCamera = useCallback(async () => {
     const client = liveMediaRef.current ?? (await ensureLiveMedia());
@@ -2805,8 +2797,7 @@ export function App() {
             )}
 
             {replacementDraw && !dealActive && !isWinner && (
-              <div className="turn-modal-backdrop turn-modal-backdrop--top is-entering">
-                <div className="turn-modal draw-ritual-modal is-entering" role="dialog" aria-modal="true" aria-labelledby="draw-ritual-modal-title">
+              <ModalDialog className="turn-modal draw-ritual-modal is-entering" labelledBy="draw-ritual-modal-title" layer="top">
                   <div className="draw-ritual-modal__head">
                     <span id="draw-ritual-modal-title" className="eyebrow">
                       {lang === "th" ? "ไพ่ทดแทน · จั่วใบใหม่" : "REPLACEMENT CARD · DRAW NEW CARD"}
@@ -2884,8 +2875,7 @@ export function App() {
                       {lang === "th" ? "เก็บไพ่เข้ามือ" : "Keep in hand"} <ArrowRight size={16} />
                     </button>
                   )}
-                </div>
-              </div>
+              </ModalDialog>
             )}
 
             {dealActive && (
@@ -2939,8 +2929,7 @@ export function App() {
       )}
 
       {showReference && (
-        <div className="turn-modal-backdrop is-entering" onClick={(e) => { if (e.target === e.currentTarget) setShowReference(false); }}>
-          <div className="card-dialog-modal reference-modal" role="dialog" aria-modal="true" aria-labelledby="reference-modal-title">
+        <ModalDialog className="card-dialog-modal reference-modal is-entering" labelledBy="reference-modal-title" onDismiss={() => setShowReference(false)}>
             <button type="button" className="card-viewer__close" onClick={() => setShowReference(false)} aria-label={t("close")}>
               <X size={20} />
             </button>
@@ -2962,12 +2951,12 @@ export function App() {
                 </article>
               ))}
             </div>
-          </div>
-        </div>
+        </ModalDialog>
       )}
 
       {showRules && (
         <RulesModal
+          key={lang}
           lang={lang}
           showReformationRules={showReformationRules}
           closeLabel={t("closeDialog")}

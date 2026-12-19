@@ -30,7 +30,7 @@ export function ProfileModal({
     .slice(0, 5);
 
   return (
-    <ModalDialog className="card-dialog-modal profile-modal is-entering" labelledBy="profile-modal-title" onDismiss={onClose}>
+    <ModalDialog className="card-dialog-modal profile-modal is-entering" labelledBy="profile-modal-title" layer="top" onDismiss={onClose}>
       <button type="button" className="card-viewer__close" onClick={onClose} aria-label={th ? "ปิดหน้าสถิติ" : "Close stats"}>
         <X size={20} />
       </button>
