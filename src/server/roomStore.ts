@@ -11,6 +11,7 @@ export interface PersistedPlayer {
   autoBot: boolean;
   wins: number;
   left?: boolean;
+  sessionToken?: string;
 }
 
 export interface PersistedRoomSnapshot {
@@ -49,10 +50,15 @@ function resolveDbPath(): string | null {
   const configured = process.env.ROOMS_DB_PATH?.trim();
   if (configured === "off" || configured === "disabled") return null;
   if (configured) {
-    if (configured !== ":memory:") {
+    if (configured === ":memory:") return configured;
+    try {
       mkdirSync(resolve(configured, ".."), { recursive: true });
+      return configured;
+    } catch (err) {
+      // An explicit path is the operator's choice, so do not silently move rooms elsewhere; run without persistence.
+      console.warn(`Room persistence disabled (cannot create the folder for ROOMS_DB_PATH=${configured}):`, err instanceof Error ? err.message : err);
+      return null;
     }
-    return configured;
   }
   const defaultDir = process.env.DATA_DIR?.trim()
     ? resolve(process.env.DATA_DIR.trim())

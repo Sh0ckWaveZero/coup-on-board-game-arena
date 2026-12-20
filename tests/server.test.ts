@@ -330,6 +330,13 @@ test("public rooms listing and spectator mode keep hands private and forward sta
     priv.send({ type: "create", name: "SecretHost", isPublic: false });
     const privJoined = await priv.wait("joined");
 
+    // A private room cannot be watched, even with its code
+    const peeker = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(peeker);
+    await peeker.opened;
+    peeker.send({ type: "spectate", roomId: privJoined.roomId, name: "Peeker" });
+    const peekRefused = await peeker.wait("error");
+    expect(String(peekRefused.message)).toContain("private");
+
     // Public room IS listed in /api/rooms
     const host = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(host);
     await host.opened;
@@ -437,7 +444,7 @@ test("room persistence restores active rooms and ongoing games across server res
     // Host resumes seamlessly with identical room, game state, and chat history
     const host2 = roomClient(`ws://127.0.0.1:${port2}/coup/ws`); clients.push(host2);
     await host2.opened;
-    host2.send({ type: "resume", roomId: joined1.roomId, playerId: joined1.playerId });
+    host2.send({ type: "resume", roomId: joined1.roomId, sessionToken: joined1.sessionToken });
     const resumed = await host2.wait("joined");
     expect(resumed.roomId).toBe(joined1.roomId);
     expect(resumed.playerId).toBe(joined1.playerId);
@@ -454,5 +461,149 @@ test("room persistence restores active rooms and ongoing games across server res
     if (server1) await server1.exited;
     if (server2) await server2.exited;
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("resume requires the private session token, so a spectator cannot take over a seat by its public id", async () => {
+  const port = 45000 + Math.floor(Math.random() * 12000);
+  const base = `http://127.0.0.1:${port}`;
+  const child = Bun.spawn(["bun", "src/server/server.ts"], {
+    cwd: process.cwd(),
+    env: { ...process.env, PORT: String(port), ROOMS_DB_PATH: ":memory:", LIVEKIT_URL: "", LIVEKIT_API_KEY: "", LIVEKIT_API_SECRET: "" },
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  const clients: ReturnType<typeof roomClient>[] = [];
+  try {
+    await waitForServer(base, child);
+    const host = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(host);
+    await host.opened;
+    host.send({ type: "create", name: "Host", isPublic: true });
+    const joined = await host.wait("joined");
+    expect(typeof joined.sessionToken).toBe("string");
+    expect(joined.sessionToken).not.toBe(joined.playerId);
+
+    const spy = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(spy);
+    await spy.opened;
+    spy.send({ type: "spectate", roomId: joined.roomId, name: "Spy" });
+    const spyJoined = await spy.wait("joined");
+    expect(spyJoined.sessionToken).toBeUndefined();
+    const lobby = await spy.wait("lobby");
+    expect(JSON.stringify(lobby)).not.toContain(String(joined.sessionToken));
+
+    const thief = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(thief);
+    await thief.opened;
+    thief.send({ type: "resume", roomId: joined.roomId, playerId: joined.playerId });
+    const refused = await thief.wait("error");
+    expect(String(refused.message)).toContain("expired");
+    thief.send({ type: "resume", roomId: joined.roomId, sessionToken: "not-the-token" });
+    await thief.wait("error");
+
+    const again = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(again);
+    await again.opened;
+    again.send({ type: "resume", roomId: joined.roomId, sessionToken: joined.sessionToken });
+    const resumed = await again.wait("joined");
+    expect(resumed.playerId).toBe(joined.playerId);
+    expect(resumed.sessionToken).toBe(joined.sessionToken);
+  } finally {
+    for (const client of clients) {
+      try { client.socket.close(); } catch {}
+    }
+    child.kill();
+    await child.exited;
+  }
+});
+
+test("a spectator who joins after the round ends keeps everyone on the match summary and is seated by the rematch", async () => {
+  const port = 45000 + Math.floor(Math.random() * 12000);
+  const base = `http://127.0.0.1:${port}`;
+  const child = Bun.spawn(["bun", "src/server/server.ts"], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      PORT: String(port),
+      ROOMS_DB_PATH: ":memory:",
+      LIVEKIT_URL: "",
+      LIVEKIT_API_KEY: "",
+      LIVEKIT_API_SECRET: "",
+      AFK_ACTION_MS: "20",
+      AFK_RESPONSE_MS: "20",
+      AFK_CHOICE_MS: "20",
+      AFK_MAX_STRIKES: "1",
+      AFK_AUTOBOT_DELAY_MS: "1",
+    },
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  const clients: ReturnType<typeof roomClient>[] = [];
+  try {
+    await waitForServer(base, child);
+    const host = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(host);
+    await host.opened;
+    host.send({ type: "create", name: "Host", isPublic: true });
+    const joined = await host.wait("joined");
+    host.send({ type: "add-bot" });
+    await host.wait("lobby", (m) => Array.isArray(m.players) && m.players.length === 2);
+    host.send({ type: "start", firstPlayerId: joined.playerId });
+
+    // The idle host becomes an Auto-Bot after one timeout, so the round plays itself out.
+    let finished: Msg | null = null;
+    const deadline = Date.now() + 40_000;
+    while (!finished && Date.now() < deadline) {
+      finished = await host.wait("state", (m) => (m.state as GameView).phase === "finished").catch(() => null);
+    }
+    expect(finished).not.toBeNull();
+
+    const guest = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(guest);
+    await guest.opened;
+    guest.send({ type: "spectate", roomId: joined.roomId, name: "Latecomer" });
+    await guest.wait("joined", (m) => m.isSpectator === true);
+    guest.send({ type: "join-as-player" });
+    const seated = await guest.wait("joined", (m) => m.isSpectator === false);
+    expect(typeof seated.sessionToken).toBe("string");
+    const guestView = await guest.wait("state");
+    expect((guestView.state as GameView).phase).toBe("finished");
+
+    const hostGotLobby = await Promise.race([
+      host.wait("lobby", (m) => (m.players as { name: string }[]).some((p) => p.name === "Latecomer")).then(() => true, () => false),
+      Bun.sleep(700).then(() => false),
+    ]);
+    expect(hostGotLobby).toBe(false);
+
+    host.send({ type: "rematch", firstPlayerId: joined.playerId, turnTimeoutSec: 0 });
+    const rematch = await guest.wait("state", (m) => (m.state as GameView).phase !== "finished");
+    expect((rematch.state as GameView).players.map((p) => p.id)).toContain(String(seated.playerId));
+  } finally {
+    for (const client of clients) {
+      try { client.socket.close(); } catch {}
+    }
+    child.kill();
+    await child.exited;
+  }
+}, 60_000);
+
+test("an unusable ROOMS_DB_PATH starts the server without persistence instead of crashing", async () => {
+  const port = 45000 + Math.floor(Math.random() * 12000);
+  const base = `http://127.0.0.1:${port}`;
+  const child = Bun.spawn(["bun", "src/server/server.ts"], {
+    cwd: process.cwd(),
+    env: { ...process.env, PORT: String(port), ROOMS_DB_PATH: "/dev/null/nested/rooms.sqlite", LIVEKIT_URL: "", LIVEKIT_API_KEY: "", LIVEKIT_API_SECRET: "" },
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  const clients: ReturnType<typeof roomClient>[] = [];
+  try {
+    await waitForServer(base, child);
+    const host = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(host);
+    await host.opened;
+    host.send({ type: "create", name: "NoDisk" });
+    const joined = await host.wait("joined");
+    expect(typeof joined.roomId).toBe("string");
+  } finally {
+    for (const client of clients) {
+      try { client.socket.close(); } catch {}
+    }
+    child.kill();
+    await child.exited;
   }
 });

@@ -991,9 +991,13 @@ function useAppViewModel() {
   const clearRoomSession = useCallback((code?: string | null) => {
     const id = code || roomId || sessionStorage.getItem("court-room-id");
     sessionStorage.removeItem("court-player-id");
+    sessionStorage.removeItem("court-session-token");
     sessionStorage.removeItem("court-room-id");
     if (id) {
-      try { localStorage.removeItem(`court-room-player:${id.toUpperCase()}`); } catch {}
+      try {
+        localStorage.removeItem(`court-room-player:${id.toUpperCase()}`);
+        localStorage.removeItem(`court-room-token:${id.toUpperCase()}`);
+      } catch {}
     }
   }, [roomId]);
 
@@ -1022,7 +1026,7 @@ function useAppViewModel() {
     }, 2200);
   }, [roomId, sendRoom, myId]);
 
-  const connectRoom = useCallback((mode: "create" | "join" | "spectate" | "resume", args: { name?: string; roomCode?: string; roomId?: string; playerId?: string; soft?: boolean; isPublic?: boolean; botDifficulty?: BotDifficulty }) => {
+  const connectRoom = useCallback((mode: "create" | "join" | "spectate" | "resume", args: { name?: string; roomCode?: string; roomId?: string; sessionToken?: string; soft?: boolean; isPublic?: boolean; botDifficulty?: BotDifficulty }) => {
     sessionStorage.removeItem("court-solo-state");
     suppressReconnectRef.current = false;
     window.clearTimeout(reconnectTimerRef.current);
@@ -1064,10 +1068,11 @@ function useAppViewModel() {
         }
       }, 25_000);
       pingTimerRef.current = pingTimer;
-      const existingId = args.playerId || sessionStorage.getItem("court-player-id");
+      const existingToken = args.sessionToken || sessionStorage.getItem("court-session-token");
       const existingRoom = args.roomId || sessionStorage.getItem("court-room-id");
-      if (mode !== "spectate" && existingId && existingRoom && (mode === "resume" || args.roomCode === existingRoom)) {
-        socket.send(JSON.stringify({ type: "resume", playerId: existingId, roomId: existingRoom, soft: Boolean(args.soft) }));
+      // A resume without a token still goes out so the server answers "expired" and the session is cleared.
+      if (mode === "resume" || (mode !== "spectate" && existingToken && existingRoom && args.roomCode === existingRoom)) {
+        socket.send(JSON.stringify({ type: "resume", sessionToken: existingToken ?? "", roomId: existingRoom ?? "", soft: Boolean(args.soft) }));
       } else if (mode === "create") {
         socket.send(JSON.stringify({ type: "create", name: args.name, isPublic: Boolean(args.isPublic), botDifficulty: args.botDifficulty ?? "normal" }));
       } else if (mode === "join") {
@@ -1094,9 +1099,17 @@ function useAppViewModel() {
         setIsHost(Boolean(data.isHost));
         setLivekitEnabled(Boolean(data.livekitEnabled));
         if (!spec) {
+          const token = typeof data.sessionToken === "string" ? data.sessionToken : "";
           sessionStorage.setItem("court-player-id", pId);
           sessionStorage.setItem("court-room-id", rId);
-          try { localStorage.setItem(`court-room-player:${rId.toUpperCase()}`, pId); } catch {}
+          // The resume token only reclaims a seat in one short-lived room (no account). An XSS could read it from the
+          // `joined` socket message anyway, and an HttpOnly cookie would merge per-tab seats, so web storage is kept.
+          // react-doctor-disable-next-line react-doctor/auth-token-in-web-storage
+          if (token) sessionStorage.setItem("court-session-token", token);
+          try {
+            localStorage.setItem(`court-room-player:${rId.toUpperCase()}`, pId);
+            if (token) localStorage.setItem(`court-room-token:${rId.toUpperCase()}`, token);
+          } catch {}
         } else {
           setDealActive(false);
         }
@@ -1252,24 +1265,38 @@ function useAppViewModel() {
     };
   }, []);
 
-  // Restore session on reload (Online Room OR Solo Game)
+  // Restore session on reload (Online Room OR Solo Game). Runs once per mount: connectRoom changes identity
+  // whenever roomId changes, and re-running this after a declined resume would reconnect in a tight loop.
+  // A remount (React StrictMode in development) runs it again, which is needed because the unmount cleanup
+  // above disposes the socket the first run opened.
+  const connectRoomRef = useRef(connectRoom);
+  connectRoomRef.current = connectRoom;
+  const saveSoloStateRef = useRef(saveSoloState);
+  saveSoloStateRef.current = saveSoloState;
   useEffect(() => {
+    const connectRoom = connectRoomRef.current;
+    const saveSoloState = saveSoloStateRef.current;
     const urlRoom = (new URL(location.href).searchParams.get("room") || "").trim().toUpperCase();
     const sessionRoom = (sessionStorage.getItem("court-room-id") || "").trim().toUpperCase();
     const sessionPlayer = sessionStorage.getItem("court-player-id");
-    if (sessionRoom && sessionPlayer && /^[a-z0-9]+$/i.test(sessionRoom) && (!urlRoom || urlRoom === sessionRoom)) {
+    const sessionToken = sessionStorage.getItem("court-session-token");
+    if (sessionRoom && sessionPlayer && sessionToken && /^[a-z0-9]+$/i.test(sessionRoom) && (!urlRoom || urlRoom === sessionRoom)) {
       setRoomId(sessionRoom);
       setMyId(sessionPlayer);
-      connectRoom("resume", { roomId: sessionRoom, playerId: sessionPlayer });
+      connectRoom("resume", { roomId: sessionRoom, sessionToken });
       return;
     }
     if (urlRoom && /^[a-z0-9]+$/i.test(urlRoom)) {
       let savedPlayer: string | null = null;
-      try { savedPlayer = localStorage.getItem(`court-room-player:${urlRoom}`); } catch {}
-      if (savedPlayer) {
+      let savedToken: string | null = null;
+      try {
+        savedPlayer = localStorage.getItem(`court-room-player:${urlRoom}`);
+        savedToken = localStorage.getItem(`court-room-token:${urlRoom}`);
+      } catch {}
+      if (savedPlayer && savedToken) {
         setRoomId(urlRoom);
         setMyId(savedPlayer);
-        connectRoom("resume", { roomId: urlRoom, playerId: savedPlayer, soft: true });
+        connectRoom("resume", { roomId: urlRoom, sessionToken: savedToken, soft: true });
         return;
       }
     }
@@ -1302,7 +1329,7 @@ function useAppViewModel() {
         sessionStorage.removeItem("court-solo-state");
       }
     }
-  }, [connectRoom, saveSoloState]);
+  }, []);
 
   const restartGame = useCallback(() => {
     window.clearTimeout(botTimerRef.current);
@@ -1435,7 +1462,8 @@ function useAppViewModel() {
         activeChallengeRef.current = false;
       }
     }
-    if (game.phase === "finished" && game.winnerId) {
+    // A player who joined after the round ended still sees its summary, but it was not their match to record.
+    if (game.phase === "finished" && game.winnerId && game.players.some((p) => p.id === myId)) {
       const key = roomId
         ? `room:${roomId}:r${roundNumber}:t${game.turnNumber}:w${game.winnerId}`
         : (soloMatchIdRef.current || `solo:t${game.turnNumber}:w${game.winnerId}`);
