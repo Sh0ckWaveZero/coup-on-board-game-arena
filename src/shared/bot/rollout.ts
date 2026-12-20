@@ -28,6 +28,25 @@ const FULL_TRUST = 1;
 const CARD_STRENGTH = 2;
 const COIN_STRENGTH = 0.25;
 
+function takePoolRole(pool: number[], weightFor: (role: number) => number, rng: Rng): number | null {
+  if (pool.length === 0) return null;
+  const weights = pool.map(weightFor);
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  let index: number;
+  if (total > 0 && Number.isFinite(total)) {
+    let roll = rng() * total;
+    index = 0;
+    while (index < weights.length - 1 && roll >= weights[index]) {
+      roll -= weights[index];
+      index += 1;
+    }
+  } else {
+    const sample = Math.floor(rng() * pool.length);
+    index = Number.isFinite(sample) ? Math.max(0, Math.min(pool.length - 1, sample)) : 0;
+  }
+  return pool.splice(index, 1)[0] ?? null;
+}
+
 /** Hand-made copy: a simulation forks a state hundreds of times per decision. */
 export function cloneGame(game: GameState): GameState {
   const pending = game.pending;
@@ -84,23 +103,38 @@ export function determinize(game: GameState, viewerId: string, belief: Belief, k
       target.influence[card.slotIndex] = { role: card.role, faceUp: false };
     }
   }
+
+  const drawCount = sim.phase === "exchange" && sim.pending ? (sim.reformation ? 1 : 2) : 0;
+  let unknownDrawCount = 0;
+  if (drawCount > 0 && sim.pending) {
+    const viewerDraw = sim.pending.draw;
+    if (sim.pending.actorId === viewerId && Array.isArray(viewerDraw) && viewerDraw.length === drawCount) {
+      sim.pending.draw = viewerDraw.slice();
+      for (const role of viewerDraw) {
+        const index = pool.indexOf(ROLE_INDEX[role]);
+        if (index >= 0) pool.splice(index, 1);
+      }
+    } else {
+      unknownDrawCount = drawCount;
+    }
+  }
+
   for (const player of sim.players) {
     if (player.id === viewerId) continue;
     const base = belief.row(player.id) * ROLE_COUNT;
     player.influence.forEach((card, slot) => {
       if (card.faceUp || known.some((item) => item.targetId === player.id && item.slotIndex === slot)) return;
-      const weights = pool.map((role) => (base >= 0 ? belief.weights[base + role] : UNKNOWN) ** sharpness);
-      const total = weights.reduce((sum, weight) => sum + weight, 0);
-      let role = Math.floor(rng() * ROLE_COUNT);
-      if (total > 0) {
-        let roll = rng() * total;
-        let index = 0;
-        while (index < weights.length - 1 && roll > weights[index]) roll -= weights[index++];
-        role = pool[index];
-        pool.splice(index, 1);
-      }
-      player.influence[slot] = { role: ALL_ROLE_IDS[role], faceUp: false };
+      const role = takePoolRole(pool, (candidate) => (base >= 0 ? belief.weights[base + candidate] : UNKNOWN) ** sharpness, rng);
+      if (role !== null) player.influence[slot] = { role: ALL_ROLE_IDS[role], faceUp: false };
     });
+  }
+  if (unknownDrawCount > 0 && sim.pending) {
+    const sampledDraw: RoleId[] = [];
+    for (let copy = 0; copy < unknownDrawCount; copy += 1) {
+      const role = takePoolRole(pool, () => UNKNOWN, rng);
+      if (role !== null) sampledDraw.push(ALL_ROLE_IDS[role]);
+    }
+    sim.pending.draw = sampledDraw;
   }
   const deck = pool.map((role) => ALL_ROLE_IDS[role]);
   for (let i = deck.length - 1; i > 0; i -= 1) {

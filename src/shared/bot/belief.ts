@@ -1,4 +1,13 @@
-import { ASSASSINATE_COST, ALL_ROLE_IDS, roleCopiesCount, type GameState, type PlayerState, type RoleId } from "../engine";
+import {
+  ASSASSINATE_COST,
+  ALL_ROLE_IDS,
+  REFORMATION_ROLE_IDS,
+  ROLE_IDS,
+  roleCopiesCount,
+  type GameState,
+  type PlayerState,
+  type RoleId,
+} from "../engine";
 import type { GameEvent } from "../events";
 
 export const ROLE_INDEX: Record<RoleId, number> = { duke: 0, assassin: 1, captain: 2, ambassador: 3, inquisitor: 4, contessa: 5 };
@@ -24,9 +33,6 @@ const NEVER = 0;
 const SURE = 1;
 /** A hand of a single hidden card needs no second draw. */
 const ONE_CARD = 1;
-/** Guard against dividing by zero when the pool of unseen cards holds a single kind of card. */
-const NEVER_ZERO = 1e-9;
-
 /** How many times more likely a player holds a role after claiming it. Blocks are stronger evidence than actions. */
 const CLAIM = {
   action: 4,
@@ -158,9 +164,11 @@ export function applyEvent(belief: Belief, event: GameEvent): void {
   }
 }
 
-/** Copies of each role that the viewer cannot see: in other players' hands or in the deck. */
+/** Copies of each active role that the viewer cannot see in other hands, the deck, or a pending private draw. */
 export function unseenCounts(game: GameState, viewer: PlayerState): number[] {
-  const counts = new Array<number>(ROLE_COUNT).fill(roleCopiesCount(game.players.length));
+  const counts = new Array<number>(ROLE_COUNT).fill(NO_EVIDENCE);
+  const activeRoles = game.reformation ? REFORMATION_ROLE_IDS : ROLE_IDS;
+  for (const role of activeRoles) counts[ROLE_INDEX[role]] = roleCopiesCount(game.players.length);
   for (const player of game.players) {
     for (const card of player.influence) {
       if (card.faceUp || player.id === viewer.id) counts[ROLE_INDEX[card.role]] -= 1;
@@ -182,10 +190,19 @@ export function hasRoleProb(game: GameState, viewer: PlayerState, target: Player
   if (total <= 0) return NEVER;
   const wanted = ROLE_INDEX[role];
   const weight = unseen[wanted] * belief.weights[row * ROLE_COUNT + wanted];
-  const first = weight / total;
-  if (hidden.length === ONE_CARD) return first;
-  const second = unseen[wanted] > ONE_CARD ? (weight - belief.weights[row * ROLE_COUNT + wanted]) / Math.max(NEVER_ZERO, total - belief.weights[row * ROLE_COUNT + wanted]) : NEVER;
-  return Math.min(SURE, SURE - (SURE - first) * (SURE - second));
+  const firstHit = weight / total;
+  if (hidden.length === ONE_CARD) return firstHit;
+
+  let probability = firstHit;
+  for (let index = 0; index < ROLE_COUNT; index += 1) {
+    if (index === wanted || unseen[index] <= NO_EVIDENCE) continue;
+    const otherWeight = belief.weights[row * ROLE_COUNT + index];
+    const firstMissWithOtherRole = unseen[index] * otherWeight / total;
+    const remainingTotal = total - otherWeight;
+    if (firstMissWithOtherRole <= NEVER || remainingTotal <= NEVER) continue;
+    probability += firstMissWithOtherRole * (weight / remainingTotal);
+  }
+  return Math.min(SURE, Math.max(NEVER, probability));
 }
 
 export interface KnownCard {
