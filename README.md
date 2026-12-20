@@ -8,6 +8,7 @@
   - **Reformation (ภาคเสริม — เลือกเปิด/ปิดได้)**: ระบบแบ่งฝ่ายพร้อมการ์ด **Loyalist / Reformist** ประจำตัวผู้เล่น, คลังกลาง (Treasury Reserve), ท่าเปลี่ยนฝ่าย (`Convert`), ยักยอกคลังกลาง (`Embezzle`), และบทบาท **Inquisitor** พร้อมท่าตรวจสอบไพ่คู่แข่ง (`Examine`)
     - ผู้เล่นเริ่มก่อนเลือกฝ่าย จากนั้นแจกฝ่ายสลับกันตามลำดับ; ใช้ Inquisitor แทน Ambassador
     - หากถูกท้า Embezzle ผู้มี Duke ต้องเสียไพ่; ผู้ไม่มี Duke เลือกยอมเสียไพ่ หรือเปิดไพ่คว่ำทั้งหมดให้สับและจั่วทดแทน
+- **บอทที่อ่านเกมได้**: บอทติดตามบทบาทที่แต่ละคนอ้าง ไพ่ที่ถูกจับได้ว่าโกหก และไพ่ที่ยังไม่ปรากฏ แล้วตัดสินใจด้วยการจำลองเกมล่วงหน้า ระดับ Hard ชนะบอทรุ่นเดิมราว 80% ในโต๊ะ 4 คน (วัดด้วย `bun run sim` ดูแนวคิดที่ `docs/ai-bots.md`)
 - **3D Visuals & Audio**:
   - เหรียญทอง 3D แปดเหลี่ยม (Shared WebGL Renderer), พิธีแจกไพ่ 3D, เอฟเฟกต์โจมตี/ขโมย/ท้าทาย/บล็อก/ชนะด้วย Three.js
   - เสียงเหรียญและเพลงบรรยากาศ (**Ambient BGM**) จาก Pixabay ผสมเสียงประกอบสังเคราะห์สำหรับเอฟเฟกต์อื่น ๆ ปรับระดับเสียงแยก BGM / SFX ได้
@@ -61,5 +62,6 @@ docker compose up -d --build
 bun run dev     # Build แล้วเปิด Bun server ที่พอร์ต 3211
 bun run check   # TypeScript typecheck
 bun test        # รัน unit & WebSocket integration tests
+bun run sim     # วัดฝีมือบอทใหม่เทียบกับบอทรุ่นเดิม (--players=5 --reformation --difficulty=normal --games=200)
 bun run build   # Build production bundle ลง dist/
 ```

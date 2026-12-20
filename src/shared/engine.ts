@@ -1,7 +1,26 @@
-export const ROLE_IDS = ["duke", "assassin", "captain", "ambassador", "contessa"] as const;
-export const REFORMATION_ROLE_IDS = ["duke", "assassin", "captain", "inquisitor", "contessa"] as const;
-export const ALL_ROLE_IDS = ["duke", "assassin", "captain", "ambassador", "inquisitor", "contessa"] as const;
+import { pushEvent, type GameEvent } from "./events";
+
+/** The id of every role, so that comparing or passing one never relies on a typed string. */
+export const ROLE_ID = {
+  duke: "duke",
+  assassin: "assassin",
+  captain: "captain",
+  ambassador: "ambassador",
+  inquisitor: "inquisitor",
+  contessa: "contessa",
+} as const;
+
+export const ROLE_IDS = [ROLE_ID.duke, ROLE_ID.assassin, ROLE_ID.captain, ROLE_ID.ambassador, ROLE_ID.contessa] as const;
+export const REFORMATION_ROLE_IDS = [ROLE_ID.duke, ROLE_ID.assassin, ROLE_ID.captain, ROLE_ID.inquisitor, ROLE_ID.contessa] as const;
+export const ALL_ROLE_IDS = [ROLE_ID.duke, ROLE_ID.assassin, ROLE_ID.captain, ROLE_ID.ambassador, ROLE_ID.inquisitor, ROLE_ID.contessa] as const;
 export type RoleId = (typeof ALL_ROLE_IDS)[number];
+/** Coin amounts written in the rules. */
+export const COUP_COST = 7;
+export const MUST_COUP_COINS = 10;
+export const ASSASSINATE_COST = 3;
+export const STEAL_LIMIT = 2;
+export const CONVERT_SELF_COST = 1;
+export const CONVERT_OTHER_COST = 2;
 export type FactionId = "loyalist" | "reformist";
 export type Lang = "en" | "th";
 export type BotDifficulty = "normal" | "hard";
@@ -142,6 +161,8 @@ export interface GameState {
   loss: LossState | null;
   winnerId: string | null;
   claimHistory: Record<string, RoleId[]>;
+  /** Structured history the bots reason with; absent in games saved before it existed. */
+  events?: GameEvent[];
   log: string[];
 }
 
@@ -504,6 +525,7 @@ export function createGame(
     loss: null,
     winnerId: null,
     claimHistory,
+    events: [],
     log: [`${starterName} starts the first turn.`],
   };
 }
@@ -534,6 +556,7 @@ export function chooseStartingFaction(game: GameState, playerId: string, faction
 
 function beginClaim(game: GameState, actorId: string, action: ActionInput, role: RoleId): void {
   recordClaim(game, actorId, role);
+  pushEvent(game, { type: "claim", playerId: actorId, role, kind: "action", action: action.id });
   game.pending = { actorId, action: clone(action), role, blockerId: null, blockRole: null, draw: null };
   game.challengeContext = "action";
   game.challengeRole = role;
@@ -584,6 +607,7 @@ function beginBlockWindow(game: GameState, actionId: ActionId, actorId: string, 
 function beginBlockChallenge(game: GameState, blockerId: string, role: RoleId): void {
   if (!game.pending) return;
   recordClaim(game, blockerId, role);
+  pushEvent(game, { type: "claim", playerId: blockerId, role, kind: "block", action: game.pending.action.id });
   game.pending.blockerId = blockerId;
   game.pending.blockRole = role;
   game.challengeContext = "block";
@@ -642,6 +666,21 @@ export function chooseExamineCard(game: GameState, targetId: string, slotIndex: 
   addLog(game, `${target.name} shows one card to the Inquisitor.`);
 }
 
+/** An unclaiming move still says a little about the roles the actor chose not to use. */
+function pushOpenAction(game: GameState, actor: PlayerState, action: "income" | "foreignAid", gained: number): void {
+  const coins = actor.coins - gained;
+  if (coins >= COUP_COST) return;
+  const rival = (player: PlayerState) => player.id !== actor.id && alive(player) && canTargetPlayer(game, actor.id, player.id);
+  pushEvent(game, {
+    type: "openAction",
+    playerId: actor.id,
+    action,
+    coins,
+    rivalWithCoins: game.players.some((player) => rival(player) && player.coins >= STEAL_LIMIT),
+    rivalTargetable: game.players.some(rival),
+  });
+}
+
 function resolveAction(game: GameState): void {
   const pending = game.pending;
   if (!pending) return;
@@ -652,11 +691,13 @@ function resolveAction(game: GameState): void {
     case "income":
       actor.coins += 1;
       addLog(game, `${actor.name} takes 1 coin as Income.`);
+      pushOpenAction(game, actor, "income", 1);
       finishTurn(game, actor.id);
       return;
     case "foreignAid":
       actor.coins += 2;
       addLog(game, `${actor.name} receives 2 coins in Foreign Aid.`);
+      pushOpenAction(game, actor, "foreignAid", 2);
       finishTurn(game, actor.id);
       return;
     case "coup":
@@ -677,7 +718,7 @@ function resolveAction(game: GameState): void {
       finishTurn(game, actor.id);
       return;
     case "steal": {
-      const amount = target && alive(target) ? Math.min(2, target.coins) : 0;
+      const amount = target && alive(target) ? Math.min(STEAL_LIMIT, target.coins) : 0;
       if (target) target.coins -= amount;
       actor.coins += amount;
       addLog(game, `${actor.name} steals ${amount} coin${amount === 1 ? "" : "s"} from ${target?.name ?? "the target"}.`);
@@ -710,7 +751,7 @@ export function submitAction(game: GameState, actorId: string, action: ActionInp
   if (currentPlayer(game)?.id !== actorId) throw new Error("It is not this player's turn.");
   const actor = playerById(game, actorId);
   if (!actor) throw new Error("Player not found.");
-  const forced = actor.coins >= 10;
+  const forced = actor.coins >= MUST_COUP_COINS;
   if (forced && action.id !== "coup") throw new Error("A player with 10 or more coins must coup.");
   if (action.id === "income") {
     game.pending = { actorId, action: { id: "income" } };
@@ -721,27 +762,27 @@ export function submitAction(game: GameState, actorId: string, action: ActionInp
     return beginBlockWindow(game, "foreignAid", actorId, null, ["duke"]);
   }
   if (action.id === "coup") {
-    if (actor.coins < 7) throw new Error("A coup costs 7 coins.");
+    if (actor.coins < COUP_COST) throw new Error("A coup costs 7 coins.");
     if (!action.targetId || action.targetId === actorId || !alive(playerById(game, action.targetId))) {
       throw new Error("Choose an active rival to target.");
     }
     if (!canTargetPlayer(game, actorId, action.targetId)) {
       throw new Error("You cannot target a player of the same faction while both factions remain.");
     }
-    actor.coins -= 7;
+    actor.coins -= COUP_COST;
     game.pending = { actorId, action: { id: "coup", targetId: action.targetId } };
     addLog(game, `${actor.name} pays 7 coins to Coup ${playerById(game, action.targetId)?.name}.`);
     return resolveAction(game);
   }
   if (action.id === "assassinate") {
-    if (actor.coins < 3) throw new Error("Assassination costs 3 coins.");
+    if (actor.coins < ASSASSINATE_COST) throw new Error("Assassination costs 3 coins.");
     if (!action.targetId || action.targetId === actorId || !alive(playerById(game, action.targetId))) {
       throw new Error("Choose an active rival to target.");
     }
     if (!canTargetPlayer(game, actorId, action.targetId)) {
       throw new Error("You cannot target a player of the same faction while both factions remain.");
     }
-    actor.coins -= 3;
+    actor.coins -= ASSASSINATE_COST;
     return beginClaim(game, actorId, action, "assassin");
   }
   if (action.id === "taxes") return beginClaim(game, actorId, action, "duke");
@@ -767,22 +808,22 @@ export function submitAction(game: GameState, actorId: string, action: ActionInp
   }
   if (action.id === "convertSelf") {
     if (!game.reformation) throw new Error("Unknown action.");
-    if (actor.coins < 1) throw new Error("Converting yourself costs 1 coin.");
-    actor.coins -= 1;
-    game.treasuryReserve += 1;
+    if (actor.coins < CONVERT_SELF_COST) throw new Error("Converting yourself costs 1 coin.");
+    actor.coins -= CONVERT_SELF_COST;
+    game.treasuryReserve += CONVERT_SELF_COST;
     actor.faction = actor.faction === "loyalist" ? "reformist" : "loyalist";
     addLog(game, `${actor.name} converts to ${actor.faction === "loyalist" ? "Loyalist" : "Reformist"}.`);
     return finishTurn(game, actorId);
   }
   if (action.id === "convertOther") {
     if (!game.reformation) throw new Error("Unknown action.");
-    if (actor.coins < 2) throw new Error("Converting a rival costs 2 coins.");
+    if (actor.coins < CONVERT_OTHER_COST) throw new Error("Converting a rival costs 2 coins.");
     const target = action.targetId ? playerById(game, action.targetId) : null;
     if (!target || target.id === actorId || !alive(target)) {
       throw new Error("Choose an active rival to target.");
     }
-    actor.coins -= 2;
-    game.treasuryReserve += 2;
+    actor.coins -= CONVERT_OTHER_COST;
+    game.treasuryReserve += CONVERT_OTHER_COST;
     target.faction = target.faction === "loyalist" ? "reformist" : "loyalist";
     addLog(game, `${actor.name} converts ${target.name} to ${target.faction === "loyalist" ? "Loyalist" : "Reformist"}.`);
     return finishTurn(game, actorId);
@@ -790,6 +831,7 @@ export function submitAction(game: GameState, actorId: string, action: ActionInp
   if (action.id === "embezzle") {
     if (!game.reformation) throw new Error("Unknown action.");
     game.pending = { actorId, action: { id: "embezzle" } };
+    pushEvent(game, { type: "embezzleClaim", playerId: actorId });
     game.challengeContext = "embezzle";
     game.challengeRole = "duke";
     game.challengeQueue = activeAfter(game, actorId);
@@ -818,6 +860,7 @@ export function respondBlock(game: GameState, playerId: string, choice: "block" 
   }
   if (choice !== "allow") throw new Error("Choose whether to block or allow the action.");
   addLog(game, `${playerById(game, playerId)?.name} allows the action.`);
+  pushEvent(game, { type: "allow", playerId, action: game.pending.action.id, targetCoins: playerById(game, playerId)?.coins ?? 0 });
   game.blockCursor += 1;
   if (game.blockCursor < game.blockQueue.length) {
     game.currentResponderId = game.blockQueue[game.blockCursor];
@@ -846,7 +889,8 @@ export function respondChallenge(game: GameState, playerId: string, decision: "c
       const hiddenSlots = actor.influence
         .map((card, index) => ({ card, index }))
         .filter((entry) => !entry.card.faceUp);
-      if (hiddenSlots.some((entry) => entry.card.role === "duke")) {
+      if (hiddenSlots.some((entry) => entry.card.role === ROLE_ID.duke)) {
+        pushEvent(game, { type: "embezzleHasDuke", playerId: actor.id, challengerId: playerId });
         addLog(game, `${actor.name} has the Duke. The Reserve remains untouched, and ${actor.name} loses the challenge.`);
         game.loss = { playerId: actor.id, actorId: actor.id, outcome: "embezzleHasDuke", context: "embezzle" };
         game.phase = "loseInfluence";
@@ -893,11 +937,12 @@ export function respondEmbezzle(game: GameState, actorId: string, decision: "con
   const hiddenSlots = actor.influence
     .map((card, index) => ({ card, index }))
     .filter((entry) => !entry.card.faceUp);
-  if (hiddenSlots.some((entry) => entry.card.role === "duke")) {
+  if (hiddenSlots.some((entry) => entry.card.role === ROLE_ID.duke)) {
     throw new Error("A player with the Duke must concede the Embezzle challenge.");
   }
   if (decision === "concede") {
     addLog(game, `${actor.name} concedes the Embezzle challenge. The Reserve remains untouched.`);
+    pushEvent(game, { type: "embezzleConceded", playerId: actor.id, challengerId: challenge.challengerId });
     game.loss = { playerId: actor.id, actorId: actor.id, outcome: "embezzleConceded", context: "embezzle" };
     game.currentChallenge = null;
     game.phase = "loseInfluence";
@@ -909,6 +954,7 @@ export function respondEmbezzle(game: GameState, actorId: string, decision: "con
   game.deck.push(...shownRoles);
   shuffle(game.deck);
   for (const entry of hiddenSlots) actor.influence[entry.index] = { role: drawCard(game), faceUp: false };
+  pushEvent(game, { type: "handReplaced", playerId: actor.id, reason: "embezzleShow" });
   addLog(game, `${actor.name} shows ${shownRoles.map((role) => ROLES[role].name).join(" and ")} and has no Duke. Their cards are shuffled and replaced.`);
   const amount = game.treasuryReserve;
   game.treasuryReserve = 0;
@@ -935,10 +981,12 @@ export function answerChallenge(game: GameState, claimantId: string, decision: "
     game.deck.push(role);
     shuffle(game.deck);
     claimant.influence[slotIndex] = { role: drawCard(game), faceUp: false };
+    pushEvent(game, { type: "proved", playerId: claimantId, role, challengerId: game.currentChallenge.challengerId });
     addLog(game, `${claimant.name} proves the ${ROLES[role].name}. Their card returns to the deck and is replaced.`);
     game.loss = { playerId: game.currentChallenge.challengerId, outcome: "challengerLost", context: game.currentChallenge.context, actorId: game.pending.actorId };
   } else if (decision === "decline") {
     addLog(game, `${claimant.name} declines proof of the ${ROLES[game.currentChallenge.role].name}.`);
+    pushEvent(game, { type: "declined", playerId: claimantId, role: game.currentChallenge.role, challengerId: game.currentChallenge.challengerId });
     game.loss = { playerId: claimantId, outcome: "claimantLost", context: game.currentChallenge.context, actorId: game.pending.actorId };
   } else {
     throw new Error("Choose a proof card or decline.");
@@ -1020,6 +1068,7 @@ export function completeExchange(game: GameState, actorId: string, selection: Ex
       actor.influence[entry.index] = { role: keep[i], faceUp: false };
     });
     game.deck.push(...remaining);
+    pushEvent(game, { type: "exchange", playerId: actorId, swapped });
     shuffle(game.deck);
     addLog(
       game,
@@ -1044,6 +1093,7 @@ export function completeExchange(game: GameState, actorId: string, selection: Ex
   }
   game.deck.push(...drawn.filter((_, index) => !selection || !("drawnIndex" in selection) || index !== selection.drawnIndex));
   if (replacedCard) game.deck.push(replacedCard);
+  pushEvent(game, { type: "exchange", playerId: actorId, swapped: replacedCard ? 1 : 0 });
   shuffle(game.deck);
   addLog(game, selection ? `${actor.name} exchanges one hidden influence.` : `${actor.name} keeps their current influence.`);
   finishTurn(game, actorId);
@@ -1058,6 +1108,7 @@ export function completeExamine(game: GameState, actorId: string, decision: "for
   const target = playerById(game, targetId);
   if (!actor || !target || slotIndex === null) throw new Error("Player not found.");
   const card = target.influence[slotIndex];
+  pushEvent(game, { type: "examine", actorId, targetId, slotIndex, role: card?.role ?? ROLE_ID.ambassador, forcedSwap: decision === "forceSwap" && Boolean(card) && !card.faceUp });
   if (decision === "forceSwap" && card && !card.faceUp) {
     const replacement = drawCard(game);
     game.deck.push(card.role);
@@ -1123,275 +1174,4 @@ export function viewGameForPlayer(game: GameState, viewerId: string): GameView {
 
 export function roleCopiesCount(playerCount: number): number {
   return playerCount <= 6 ? 3 : playerCount <= 8 ? 4 : 5;
-}
-
-function unknownRoleCopies(game: GameState, observer: PlayerState, role: RoleId): number {
-  const totalCopies = roleCopiesCount(game.players.length);
-  let known = 0;
-  for (const player of game.players) {
-    for (const card of player.influence) {
-      if (card.role === role && (card.faceUp || player.id === observer.id)) known += 1;
-    }
-  }
-  return Math.max(0, totalCopies - known);
-}
-
-function publicDeadRoleCopies(game: GameState, role: RoleId): number {
-  let dead = 0;
-  for (const player of game.players) {
-    for (const card of player.influence) {
-      if (card.faceUp && card.role === role) dead += 1;
-    }
-  }
-  return dead;
-}
-
-function botPersonalityBias(name: string): { challenge: number; bluff: number } {
-  const key = name.toLowerCase();
-  if (key.includes("morrow") || key.includes("rook") || key.includes("corvin")) return { challenge: 0.08, bluff: -0.02 };
-  if (key.includes("vela") || key.includes("nyx") || key.includes("iris")) return { challenge: -0.02, bluff: 0.1 };
-  return { challenge: 0.03, bluff: 0.03 };
-}
-
-function scoreRoleUtility(game: GameState, ownerId: string, role: RoleId): number {
-  const rivalsThreat = game.players.some((p) => p.id !== ownerId && alive(p) && p.coins >= 3);
-  const aliveCount = game.players.filter(alive).length;
-  switch (role) {
-    case "duke":
-      return 92;
-    case "contessa":
-      return rivalsThreat ? 86 : 42;
-    case "captain":
-      return aliveCount <= 3 ? 82 : 76;
-    case "assassin":
-      return 74;
-    case "inquisitor":
-      return 70;
-    case "ambassador":
-      return aliveCount <= 2 ? 48 : 65;
-  }
-}
-
-function hardBotTarget(game: GameState, actorId: string, actionId: ActionId): string | null {
-  const candidates = game.players.filter((player) => canTargetPlayer(game, actorId, player.id));
-  if (!candidates.length) return null;
-  const claims = game.claimHistory ?? {};
-  const scored = candidates.map((player) => {
-    const cardsLeft = hiddenCards(player).length;
-    const rivalClaims = claims[player.id] ?? [];
-    let score = player.coins * 3 + (cardsLeft === 2 ? 8 : 14);
-    if (player.coins >= 7) score += 28;
-    if (actionId === "steal") {
-      score += Math.min(2, player.coins) * 20 + player.coins * 2;
-      if (player.coins === 0) score -= 60;
-      if (rivalClaims.includes("captain") || rivalClaims.includes("ambassador") || rivalClaims.includes("inquisitor")) {
-        score -= 14;
-      }
-    } else if (actionId === "assassinate") {
-      if (rivalClaims.includes("contessa") && candidates.length > 1) score -= 18;
-      if (cardsLeft === 1) score += 16;
-    } else if (actionId === "coup") {
-      if (player.coins >= 7) score += 24;
-      if (cardsLeft === 1) score += 10;
-    }
-    return { id: player.id, score };
-  });
-  scored.sort((a, b) => b.score - a.score);
-  const top = scored.slice(0, Math.min(2, scored.length));
-  return scored[0].score - (top[1]?.score ?? -999) > 16 ? scored[0].id : top[Math.floor(Math.random() * top.length)].id;
-}
-
-function botTarget(game: GameState, actorId: string, preference: "coins" | "influence" = "coins"): string | null {
-  const candidates = game.players.filter((player) => canTargetPlayer(game, actorId, player.id));
-  if (!candidates.length) return null;
-  candidates.sort((a, b) => (preference === "coins" ? b.coins - a.coins : hiddenCards(b).length - hiddenCards(a).length));
-  const top = candidates.slice(0, Math.min(2, candidates.length));
-  return top[Math.floor(Math.random() * top.length)].id;
-}
-
-export function botChooseAction(game: GameState, actorId: string): ActionInput {
-  const actor = playerById(game, actorId);
-  if (!actor) return { id: "income" };
-  const roles = hiddenCards(actor).map((card) => card.role);
-  const has = (role: RoleId) => roles.includes(role);
-  if (game.botDifficulty === "hard") {
-    const bias = botPersonalityBias(actor.name);
-    const coupTarget = hardBotTarget(game, actorId, "coup");
-    if (actor.coins >= 10 && coupTarget) return { id: "coup", targetId: coupTarget };
-    const topThreat = coupTarget ? playerById(game, coupTarget) : null;
-    if (actor.coins >= 7 && coupTarget && ((topThreat?.coins ?? 0) >= 7 || (topThreat && hiddenCards(topThreat).length === 1) || Math.random() < 0.86)) {
-      return { id: "coup", targetId: coupTarget };
-    }
-    if (game.reformation && game.treasuryReserve >= 2 && !has("duke") && Math.random() < 0.72) {
-      return { id: "embezzle" };
-    }
-    const assTarget = hardBotTarget(game, actorId, "assassinate");
-    if (actor.coins >= 3 && assTarget && (has("assassin") || Math.random() < 0.16 + bias.bluff)) {
-      return { id: "assassinate", targetId: assTarget };
-    }
-    if (has("duke")) return { id: "taxes" };
-    const stealTarget = hardBotTarget(game, actorId, "steal");
-    const stealTargetPlayer = stealTarget ? playerById(game, stealTarget) : null;
-    if (stealTarget && (stealTargetPlayer?.coins ?? 0) >= 2 && (has("captain") || Math.random() < 0.24 + bias.bluff)) {
-      return { id: "steal", targetId: stealTarget };
-    }
-    if (game.reformation && has("inquisitor")) {
-      const exTarget = hardBotTarget(game, actorId, "examine");
-      if (exTarget && Math.random() < 0.55) return { id: "examine", targetId: exTarget };
-      if (roles.length === 2 && roles[0] === roles[1]) return { id: "exchange" };
-    }
-    if (has("ambassador") && roles.length === 2 && roles[0] === roles[1]) return { id: "exchange" };
-    const claimedRoles = game.claimHistory?.[actorId] ?? [];
-    if (claimedRoles.includes("duke") && Math.random() < 0.45 + bias.bluff) return { id: "taxes" };
-    const totalCopies = roleCopiesCount(game.players.length);
-    const allDukesDead = publicDeadRoleCopies(game, "duke") >= totalCopies;
-    if (allDukesDead || (actor.coins < 3 && Math.random() < 0.48)) return { id: "foreignAid" };
-    if (has("ambassador") || has("inquisitor")) return { id: "exchange" };
-    if (!claimedRoles.length && Math.random() < 0.22 + bias.bluff) return { id: "taxes" };
-    return { id: "income" };
-  }
-  const target = botTarget(game, actorId, actor.coins < 4 ? "coins" : "influence");
-  if (actor.coins >= 10 && target) return { id: "coup", targetId: target };
-  if (actor.coins >= 7 && target && Math.random() < 0.65) return { id: "coup", targetId: target };
-  if (game.reformation && game.treasuryReserve > 0 && Math.random() < 0.45) return { id: "embezzle" };
-  if (actor.coins >= 3 && target && (has("assassin") || Math.random() < 0.23)) return { id: "assassinate", targetId: target };
-  if (game.reformation && target && has("inquisitor") && Math.random() < 0.35) return { id: "examine", targetId: target };
-  if (target && (has("captain") || Math.random() < 0.3)) return { id: "steal", targetId: target };
-  if (has("duke") || Math.random() < 0.24) return { id: "taxes" };
-  if ((has("ambassador") || has("inquisitor")) && Math.random() < 0.5) return { id: "exchange" };
-  if (game.reformation && actor.coins >= 1 && Math.random() < 0.12) return { id: "convertSelf" };
-  if (actor.coins < 2 && Math.random() < 0.55) return { id: "foreignAid" };
-  return { id: "income" };
-}
-
-export function botChooseStartingFaction(_game: GameState, _playerId: string): FactionId {
-  return Math.random() < 0.5 ? "loyalist" : "reformist";
-}
-
-export function botChooseExamine(game: GameState, _actorId: string): "forceSwap" | "keep" {
-  const role = game.pending?.examine?.role;
-  if (role === "duke" || role === "assassin" || role === "contessa") return "forceSwap";
-  if (game.botDifficulty === "hard" && role === "captain") return "forceSwap";
-  return Math.random() < 0.45 ? "forceSwap" : "keep";
-}
-
-export function botChooseExamineCard(game: GameState, targetId: string): number {
-  return playerById(game, targetId)?.influence.findIndex((card) => !card.faceUp) ?? -1;
-}
-
-export function botChooseEmbezzleResponse(_game: GameState, _actorId: string): "concede" | "show" {
-  return "show";
-}
-
-export function botShouldChallenge(game: GameState, responderId: string): boolean {
-  const responder = playerById(game, responderId);
-  if (!responder || game.phase === "prove") return false;
-  if (game.challengeContext === "block" && game.pending?.blockerId === responderId) return false;
-  if (game.pending?.action.id === "coup") return false;
-  const actorId = game.challengeContext === "block" ? game.pending?.blockerId : game.pending?.actorId;
-  const actor = playerById(game, actorId);
-  if (!actor || !game.challengeRole) return false;
-
-  if (game.botDifficulty === "hard") {
-    const unknown = unknownRoleCopies(game, responder, game.challengeRole);
-    // Card-counting guarantee: zero unseen copies exist outside our hand / revealed pile!
-    if (unknown <= 0) return true;
-    const bias = botPersonalityBias(responder.name);
-    const myCards = hiddenCards(responder).length;
-    const actorClaims = game.claimHistory?.[actor.id] ?? [];
-    let chance = game.challengeContext === "block" ? 0.14 : 0.16;
-    chance += bias.challenge;
-    if (unknown === 1) chance += 0.24;
-    if (actorClaims.length >= 3) chance += 0.18;
-    if (actor.influence.some((card) => card.faceUp && card.role === game.challengeRole)) chance += 0.12;
-    if (game.challengeContext === "block" && game.pending?.action.id === "assassinate" && game.pending.actorId === responderId) {
-      chance += hiddenCards(actor).length === 1 ? 0.2 : 0.08;
-    }
-    if (game.pending?.action.id === "assassinate" && game.pending.action.targetId === responderId) chance += 0.1;
-    if (myCards === 1 && !(game.challengeContext === "block" && game.pending?.actorId === responderId)) chance -= 0.09;
-    return Math.random() < Math.min(0.82, Math.max(0.05, chance));
-  }
-
-  let chance = game.challengeContext === "block" ? 0.16 : 0.18;
-  if (actor.influence.some((card) => card.faceUp && card.role === game.challengeRole)) chance += 0.1;
-  if (game.pending?.action.id === "assassinate") chance += 0.08;
-  if (game.pending?.action.id === "taxes" && actor.coins >= 6) chance += 0.06;
-  if (game.challengeContext === "block" && game.pending?.action.id === "foreignAid") chance += 0.05;
-  if (hiddenCards(responder).length === 1) chance -= 0.07;
-  return Math.random() < Math.max(0.04, chance);
-}
-
-export function botChooseBlock(game: GameState, blockerId: string): { choice: "block" | "allow"; role?: RoleId } {
-  const player = playerById(game, blockerId);
-  const blockRoles = game.pending?.blockRoles ?? [];
-  if (!player) return { choice: "allow" };
-  const matchingRole = blockRoles.find((role) => hiddenCards(player).some((card) => card.role === role));
-  if (matchingRole) return { choice: "block", role: matchingRole };
-  if (game.botDifficulty === "hard") {
-    const bias = botPersonalityBias(player.name);
-    // Survival bluff: if Assassinate targets our final hidden card, blocking with Contessa is always better than accepting death!
-    if (game.pending?.action.id === "assassinate" && game.pending.action.targetId === blockerId && hiddenCards(player).length === 1) {
-      return { choice: "block", role: "contessa" };
-    }
-    if (game.pending?.action.id === "steal" && hiddenCards(player).length === 2 && blockRoles.length > 0 && Math.random() < 0.16 + bias.bluff) {
-      return { choice: "block", role: blockRoles[blockRoles.length - 1] };
-    }
-    const dukeAlreadyClaimed = (game.claimHistory?.[blockerId] ?? []).includes("duke");
-    if (game.pending?.action.id === "foreignAid" && unknownRoleCopies(game, player, "duke") > 0) {
-      if (Math.random() < (dukeAlreadyClaimed ? 0.34 : 0.12) + bias.bluff) return { choice: "block", role: "duke" };
-    }
-    return { choice: "allow" };
-  }
-  if (game.pending?.action.id === "foreignAid" && Math.random() < 0.14) return { choice: "block", role: "duke" };
-  return { choice: "allow" };
-}
-
-export function botChooseProof(game: GameState, claimantId: string): { decision: "prove" | "decline"; slotIndex?: number } {
-  const claimant = playerById(game, claimantId);
-  if (!claimant || !game.currentChallenge) return { decision: "decline" };
-  const matchingIndex = claimant.influence.findIndex((card) => !card.faceUp && card.role === game.currentChallenge?.role);
-  if (matchingIndex >= 0) return { decision: "prove", slotIndex: matchingIndex };
-  return { decision: "decline" };
-}
-
-export function botChooseLoss(game: GameState, playerId: string): number {
-  const player = playerById(game, playerId);
-  if (!player) return -1;
-  const choices = player.influence.map((card, index) => ({ card, index })).filter(({ card }) => !card.faceUp);
-  if (game.botDifficulty === "hard" && choices.length > 1) {
-    choices.sort((a, b) => scoreRoleUtility(game, playerId, a.card.role) - scoreRoleUtility(game, playerId, b.card.role));
-    return choices[0].index;
-  }
-  return choices[Math.floor(Math.random() * choices.length)]?.index ?? -1;
-}
-
-export function botChooseExchange(game: GameState, actorId: string): ExchangeSelection | null {
-  const actor = playerById(game, actorId);
-  if (!actor) return null;
-  const hidden = actor.influence.map((card, index) => ({ card, index })).filter(({ card }) => !card.faceUp);
-  const drawn = game.pending?.draw ?? [];
-  if (!hidden.length || !drawn.length) return null;
-  if (game.botDifficulty === "hard") {
-    const pool: RoleId[] = [...hidden.map(({ card }) => card.role), ...drawn];
-    pool.sort((a, b) => scoreRoleUtility(game, actorId, b) - scoreRoleUtility(game, actorId, a));
-    const keepRoles: RoleId[] = [];
-    const seen = new Set<RoleId>();
-    for (const role of pool) {
-      if (keepRoles.length >= hidden.length) break;
-      if (!seen.has(role)) {
-        seen.add(role);
-        keepRoles.push(role);
-      }
-    }
-    for (const role of pool) {
-      if (keepRoles.length >= hidden.length) break;
-      if (!keepRoles.includes(role) || keepRoles.filter((r) => r === role).length < pool.filter((r) => r === role).length) {
-        keepRoles.push(role);
-      }
-    }
-    return { keepRoles };
-  }
-  const currentRoles = new Set(hidden.map(({ card }) => card.role));
-  const preferred = drawn.findIndex((role) => !currentRoles.has(role));
-  return preferred >= 0 ? { drawnIndex: preferred, replaceIndex: hidden[0].index } : null;
 }

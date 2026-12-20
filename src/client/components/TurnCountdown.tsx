@@ -11,19 +11,20 @@ function useDeadlineSeconds(deadline: number | null): number | null {
       setSecondsLeft(null);
       return;
     }
+    const activeDeadline = deadline;
     let timerId = 0;
-    const tick = () => {
-      const msLeft = Math.max(0, deadline - Date.now());
+    function tick() {
+      const msLeft = Math.max(0, activeDeadline - Date.now());
       const rem = Math.ceil(msLeft / 1000);
       setSecondsLeft(rem);
       if (msLeft <= 0 || document.hidden) return;
       const nextTickDelay = msLeft % 1000 || 1000;
       timerId = window.setTimeout(tick, Math.max(50, nextTickDelay));
-    };
-    const onVisibility = () => {
+    }
+    function onVisibility() {
       window.clearTimeout(timerId);
       if (!document.hidden) tick();
-    };
+    }
     tick();
     document.addEventListener("visibilitychange", onVisibility);
     return () => {

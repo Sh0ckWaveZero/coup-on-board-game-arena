@@ -7,10 +7,13 @@ import {
   Color,
   CylinderGeometry,
   DirectionalLight,
+  DynamicDrawUsage,
   Group,
+  InstancedMesh,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  Object3D,
   OctahedronGeometry,
   OrthographicCamera,
   PlaneGeometry,
@@ -18,7 +21,9 @@ import {
   Points,
   PointsMaterial,
   Scene,
+  Sphere,
   TorusGeometry,
+  Vector3,
   WebGLRenderer,
 } from "three";
 
@@ -30,6 +35,58 @@ export interface ScreenPoint {
 function smoothStep(value: number): number {
   const p = Math.max(0, Math.min(1, value));
   return p * p * (3 - 2 * p);
+}
+
+function makeRibbonGeometry(segments: number): BufferGeometry {
+  const positions = new Float32Array((segments + 1) * 2 * 3);
+  const indices: number[] = [];
+  for (let i = 0; i < segments; i += 1) {
+    const a = i * 2;
+    indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  const geometry = new BufferGeometry();
+  const position = new BufferAttribute(positions, 3);
+  position.setUsage(DynamicDrawUsage);
+  geometry.setAttribute("position", position);
+  geometry.setIndex(indices);
+  geometry.boundingSphere = new Sphere(new Vector3(), 2400);
+  return geometry;
+}
+
+function updateBezierRibbon(
+  geometry: BufferGeometry,
+  segments: number,
+  start: ScreenPoint,
+  control: ScreenPoint,
+  end: ScreenPoint,
+  progress: number,
+  maxWidth: number,
+): void {
+  const reveal = Math.max(0, Math.min(1, progress));
+  const envelope = smoothStep(reveal / 0.18);
+  const cx = control.x - start.x;
+  const cy = control.y - start.y;
+  const ex = end.x - start.x;
+  const ey = end.y - start.y;
+  const attr = geometry.getAttribute("position") as BufferAttribute;
+
+  for (let i = 0; i <= segments; i += 1) {
+    const along = i / segments;
+    const t = reveal * along;
+    const inv = 1 - t;
+    const x = 2 * inv * t * cx + t * t * ex;
+    const y = 2 * inv * t * cy + t * t * ey;
+    const tx = 2 * inv * cx + 2 * t * (ex - cx);
+    const ty = 2 * inv * cy + 2 * t * (ey - cy);
+    const length = Math.hypot(tx, ty) || 1;
+    const taper = Math.sin(along * Math.PI) ** 0.72;
+    const halfWidth = maxWidth * taper * envelope * 0.5;
+    const nx = -ty / length;
+    const ny = tx / length;
+    attr.setXYZ(i * 2, x + nx * halfWidth, y + ny * halfWidth, 0);
+    attr.setXYZ(i * 2 + 1, x - nx * halfWidth, y - ny * halfWidth, 0);
+  }
+  attr.needsUpdate = true;
 }
 
 interface ActiveAnim {
@@ -591,100 +648,132 @@ export class ThreeFxEngine {
     }
   }
 
-  /**
-   * COUP (รัฐประหาร) — Blazing Royal Gold-Crimson Lance arcing high -> Crown-Shatter Impact
-   */
+  /** A brief royal-gold charge releases a curved ribbon into a restrained impact. */
   spawnCoup(from: ScreenPoint, to: ScreenPoint): void {
     if (!this.renderer || this.reducedMotion) return;
     const start = this.toWorld(from);
     const end = this.toWorld(to);
-    const ctrlX = (start.x + end.x) / 2;
-    const ctrlY = Math.max(start.y, end.y) + 95;
-
-    // Origin charge flash
-    this.spawnFlash(from, 0xffc864, 110, 0.28, 86);
-
-    // Dual-layer blazing lance (outer crimson-gold aura + hot white core)
-    const auraMat = new MeshBasicMaterial({
-      color: 0xff5a36,
-      map: this.streakTex,
+    const control = { x: (start.x + end.x) / 2, y: Math.max(start.y, end.y) + 76 };
+    const segments = 22;
+    const outerGeo = makeRibbonGeometry(segments);
+    const coreGeo = makeRibbonGeometry(segments);
+    const outerMat = new MeshBasicMaterial({
+      color: 0xd98b2c,
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.88,
       blending: AdditiveBlending,
       depthWrite: false,
     });
     const coreMat = new MeshBasicMaterial({
-      color: 0xfff3d0,
-      map: this.streakTex,
+      color: 0xffedb1,
       transparent: true,
-      opacity: 1,
+      opacity: 0.96,
       blending: AdditiveBlending,
       depthWrite: false,
     });
-    const lanceGroup = new Group();
-    const aura = new Mesh(this.planeGeo, auraMat);
-    aura.scale.set(170, 38, 1);
-    const core = new Mesh(this.planeGeo, coreMat);
-    core.scale.set(145, 14, 1);
-    lanceGroup.add(aura, core);
-    lanceGroup.position.set(start.x, start.y, 95);
-    this.scene.add(lanceGroup);
+    const outer = new Mesh(outerGeo, outerMat);
+    const core = new Mesh(coreGeo, coreMat);
+    outer.position.set(start.x, start.y, 95);
+    core.position.set(start.x, start.y, 96);
+    this.scene.add(outer, core);
+
+    const chargeMat = new MeshBasicMaterial({
+      color: 0xffd77a,
+      map: this.glowTex,
+      transparent: true,
+      opacity: 0,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const charge = new Mesh(this.planeGeo, chargeMat);
+    charge.position.set(start.x, start.y, 98);
+    this.scene.add(charge);
+
+    const headHaloMat = new MeshBasicMaterial({
+      color: 0xffc657,
+      map: this.glowTex,
+      transparent: true,
+      opacity: 0.78,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const headCoreMat = new MeshBasicMaterial({
+      color: 0xfff3cf,
+      map: this.glowTex,
+      transparent: true,
+      opacity: 0.9,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const headHalo = new Mesh(this.planeGeo, headHaloMat);
+    const headCore = new Mesh(this.planeGeo, headCoreMat);
+    headHalo.position.set(start.x, start.y, 99);
+    headCore.position.set(start.x, start.y, 100);
+    headHalo.scale.set(28, 28, 1);
+    headCore.scale.set(11, 11, 1);
+    this.scene.add(headHalo, headCore);
 
     let time = 0;
-    const duration = 0.36;
+    const chargeDuration = 0.092;
+    const duration = 0.32;
+    const flightDuration = duration - chargeDuration;
     let trailTimer = 0;
 
     this.enqueueAnimation({
       update: (dt) => {
         time += dt;
-        const p = Math.min(1, time / duration);
-        // Ease-in acceleration for weighty impact
-        const t = p * p * (2 - p * 0.4);
-        const clamped = Math.min(1, t);
-        const inv = 1 - clamped;
-        const x = inv * inv * start.x + 2 * inv * clamped * ctrlX + clamped * clamped * end.x;
-        const y = inv * inv * start.y + 2 * inv * clamped * ctrlY + clamped * clamped * end.y;
+        const chargeP = Math.min(1, time / chargeDuration);
+        const chargeGlow = Math.sin(chargeP * Math.PI);
+        charge.scale.setScalar(8 + chargeGlow * 25);
+        chargeMat.opacity = chargeGlow * 0.76;
 
-        // Tangent angle along quadratic bezier
-        const tx = 2 * inv * (ctrlX - start.x) + 2 * clamped * (end.x - ctrlX);
-        const ty = 2 * inv * (ctrlY - start.y) + 2 * clamped * (end.y - ctrlY);
-        lanceGroup.position.set(x, y, 95);
-        lanceGroup.rotation.z = Math.atan2(ty, tx);
+        const flightP = Math.max(0, Math.min(1, (time - chargeDuration) / flightDuration));
+        const eased = smoothStep(flightP);
+        updateBezierRibbon(outerGeo, segments, start, control, end, eased, 42);
+        updateBezierRibbon(coreGeo, segments, start, control, end, eased, 11);
 
-        const stretch = 0.7 + Math.sin(p * Math.PI) * 0.65;
-        lanceGroup.scale.set(stretch, 1, 1);
+        const inv = 1 - eased;
+        const x = inv * inv * start.x + 2 * inv * eased * control.x + eased * eased * end.x;
+        const y = inv * inv * start.y + 2 * inv * eased * control.y + eased * eased * end.y;
+        const fade = 1 - smoothStep((flightP - 0.84) / 0.16);
+        outerMat.opacity = 0.82 * fade;
+        coreMat.opacity = 0.94 * fade;
+        headHalo.position.set(x, y, 99);
+        headCore.position.set(x, y, 100);
+        headHaloMat.opacity = 0.76 * fade;
+        headCoreMat.opacity = 0.9 * fade;
 
-        trailTimer += dt;
-        if (trailTimer > 0.025) {
-          trailTimer = 0;
-          this.spawnBurst(this.toScreen(x, y), 0xffb347, 5, 75, 11, 0.34);
+        if (time >= chargeDuration) {
+          trailTimer += dt;
+          if (trailTimer >= 0.062 && flightP < 0.94) {
+            trailTimer = 0;
+            this.spawnBurst(this.toScreen(x, y), 0xffd174, 2, 42, 5, 0.22);
+          }
         }
 
-        if (p >= 1) {
-          // Crown-shatter impact!
-          this.spawnFlash(to, 0xfff6dc, 220, 0.36, 108);
-          this.spawnFlash(to, 0xff5a36, 260, 0.48, 104);
-          this.spawnSigil(to, 0xffc65c, 210, 0.64, 2.2);
-          this.spawnShockwave(to, 0xff5436, 3.1, false, 0.56);
-          this.spawnShockwave(to, 0xffd578, 2.2, false, 0.44, 0.06);
-          this.spawnShards(to, 0xf7c35c, 12, 240);
-          this.spawnBurst(to, 0xff6b42, 42, 240, 12, 0.68);
-          this.spawnBurst(to, 0xffe49e, 24, 175, 9, 0.56);
+        if (time >= duration) {
+          this.spawnFlash(to, 0xffedc3, 126, 0.28, 108);
+          this.spawnShockwave(to, 0xffcb68, 2.8, false, 0.36);
+          this.spawnShards(to, 0xe8b853, 8, 168);
+          this.spawnBurst(to, 0xffd77a, 18, 142, 8, 0.42);
           return false;
         }
         return true;
       },
       dispose: () => {
-        this.scene.remove(lanceGroup);
-        auraMat.dispose();
+        this.scene.remove(outer, core, charge, headHalo, headCore);
+        outerGeo.dispose();
+        coreGeo.dispose();
+        outerMat.dispose();
         coreMat.dispose();
+        chargeMat.dispose();
+        headHaloMat.dispose();
+        headCoreMat.dispose();
       },
     });
   }
 
-  /**
-   * ASSASSINATE (ลอบสังหาร) — shadowed threat dash; confirmed loss triggers the slash effect
-   */
+  /** A silver edge cuts through a low crimson afterimage before the target warning. */
   spawnAssassinate(from: ScreenPoint, to: ScreenPoint): void {
     if (!this.renderer || this.reducedMotion) return;
     const start = this.toWorld(from);
@@ -693,27 +782,56 @@ export class ThreeFxEngine {
     const ctrlY = (start.y + end.y) / 2 - 48;
 
     const dashMat = new MeshBasicMaterial({
-      color: 0x70101a,
+      color: 0x79131e,
       map: this.streakTex,
       transparent: true,
-      opacity: 0.86,
+      opacity: 0.74,
       blending: AdditiveBlending,
       depthWrite: false,
     });
     const dashCoreMat = new MeshBasicMaterial({
-      color: 0xb43a3e,
+      color: 0xc7d1dc,
       map: this.streakTex,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.92,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const edgeMat = new MeshBasicMaterial({
+      color: 0xfff4e4,
+      map: this.streakTex,
+      transparent: true,
+      opacity: 0.82,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const afterimageMat = new MeshBasicMaterial({
+      color: 0x9d2632,
+      map: this.streakTex,
+      transparent: true,
+      opacity: 0.24,
       blending: AdditiveBlending,
       depthWrite: false,
     });
     const group = new Group();
     const outer = new Mesh(this.planeGeo, dashMat);
-    outer.scale.set(165, 24, 1);
+    outer.scale.set(170, 27, 1);
     const core = new Mesh(this.planeGeo, dashCoreMat);
-    core.scale.set(145, 7, 1);
-    group.add(outer, core);
+    core.scale.set(153, 9, 1);
+    core.position.z = 0.8;
+    const edge = new Mesh(this.planeGeo, edgeMat);
+    edge.scale.set(140, 3.2, 1);
+    edge.position.z = 1.2;
+    const afterimages = new InstancedMesh(this.planeGeo, afterimageMat, 3);
+    const afterimageTransform = new Object3D();
+    [-52, -91, -124].forEach((offset, index) => {
+      afterimageTransform.position.set(offset, 0, 0.35 + index * 0.1);
+      afterimageTransform.scale.set(115 - index * 18, 15 - index * 2.4, 1);
+      afterimageTransform.updateMatrix();
+      afterimages.setMatrixAt(index, afterimageTransform.matrix);
+    });
+    afterimages.instanceMatrix.needsUpdate = true;
+    group.add(outer, core, edge, afterimages);
     group.position.set(start.x, start.y, 96);
     this.scene.add(group);
 
@@ -732,9 +850,11 @@ export class ThreeFxEngine {
         group.position.set(x, y, 96);
         group.rotation.z = Math.atan2(ty, tx);
 
-        const fade = 1 - smoothStep((p - 0.72) / 0.28);
-        dashMat.opacity = 0.86 * fade;
-        dashCoreMat.opacity = 0.72 * fade;
+        const fade = 1 - smoothStep((p - 0.79) / 0.21);
+        dashMat.opacity = 0.72 * fade;
+        dashCoreMat.opacity = 0.92 * fade;
+        edgeMat.opacity = 0.82 * fade;
+        afterimageMat.opacity = 0.24 * fade;
 
         if (p >= 1) {
           this.spawnAssassinateThreat(to);
@@ -744,8 +864,11 @@ export class ThreeFxEngine {
       },
       dispose: () => {
         this.scene.remove(group);
+        afterimages.dispose();
         dashMat.dispose();
         dashCoreMat.dispose();
+        edgeMat.dispose();
+        afterimageMat.dispose();
       },
     });
   }
@@ -801,15 +924,17 @@ export class ThreeFxEngine {
     });
   }
 
-  /** Two deep crimson cuts and a muted red impact centered on the target. */
+  /** Confirmed hit: bright silver cuts, a compact flash, and red impact sparks. */
   spawnAssassinateSlash(targetPoint: ScreenPoint | null): void {
     if (!this.renderer || this.reducedMotion) return;
     const centerPt = targetPoint ?? { x: this.w / 2, y: this.h / 2 };
     const pos = this.toWorld(centerPt);
+    this.spawnFlash(centerPt, 0xe9edf2, 98, 0.24, 116);
+    this.spawnBurst(centerPt, 0xe3484d, 14, 126, 7, 0.38);
 
     const slashes = [
-      { delay: 0, startRot: 0.45, sweep: -1.1, color: 0x901522, coreColor: 0xd34a4d, size: 220, flipX: 1 },
-      { delay: 0.16, startRot: -0.35, sweep: 1.15, color: 0x681018, coreColor: 0xa92832, size: 205, flipX: -1 },
+      { delay: 0, startRot: 0.45, sweep: -1.1, color: 0x83131e, coreColor: 0xd8e2ec, size: 220, flipX: 1 },
+      { delay: 0.12, startRot: -0.35, sweep: 1.15, color: 0x681018, coreColor: 0xffe2dc, size: 205, flipX: -1 },
     ];
 
     slashes.forEach((cfg) => {
@@ -841,7 +966,7 @@ export class ThreeFxEngine {
 
       // Sharp crossing razor streak
       const glintMat = new MeshBasicMaterial({
-        color: cfg.coreColor,
+        color: 0xfff7ed,
         map: this.streakTex,
         transparent: true,
         opacity: 0,
@@ -854,7 +979,7 @@ export class ThreeFxEngine {
       this.scene.add(glint);
 
       let time = -cfg.delay;
-      const duration = 0.58;
+      const duration = 0.44;
 
       this.enqueueAnimation({
         update: (dt) => {
@@ -877,8 +1002,8 @@ export class ThreeFxEngine {
           outerMat.opacity = alpha * 0.78;
           innerMat.opacity = alpha * 0.5;
 
-          glint.scale.set(80 + eased * 260, Math.max(2, (1 - eased) * 18), 1);
-          glintMat.opacity = alpha * 0.42;
+          glint.scale.set(84 + eased * 286, Math.max(2, (1 - eased) * 10 + 2), 1);
+          glintMat.opacity = alpha * 0.76;
 
           return p < 1;
         },

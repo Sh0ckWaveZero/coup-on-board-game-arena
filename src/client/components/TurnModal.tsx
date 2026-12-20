@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
 import { ArrowRight, Crown, Eye, Zap } from "lucide-react";
 import {
   ACTIONS,
@@ -13,115 +13,68 @@ import {
 } from "../../shared/engine";
 import { playCue, startHeartbeat, stopHeartbeat } from "../audio";
 import { Coin3D } from "./Coin3D";
+import { ModalDialog } from "./ModalDialog";
 import { holoPointerLeave, holoPointerMove, RoleCard, RoleInsignia } from "./RoleCard";
 import { TurnTimerBadge } from "./TurnCountdown";
 
-export function TurnModal({
-  game,
-  viewerId,
-  lang,
-  reduceMotion,
-  selectedAction,
-  selectedTarget,
-  onSelectAction,
-  onSelectTarget,
-  onDeclare,
-  onBlock,
-  onChallenge,
-  onEmbezzleResponse,
-  onChooseFaction,
-  onProve,
-  onLoseInfluence,
-  onExchange,
-  onExamineSelect,
-  onExamine,
-  onMinimize,
-  onInspectRole,
-  turnDeadline = null,
-  muted = false,
-}: {
+function selectKeptRoles(indices: number[], pool: { key: number; role: RoleId }[], expectedCount: number): RoleId[] | null {
+  const roles = indices.map((key) => pool.find((card) => card.key === key)?.role).filter((role): role is RoleId => Boolean(role));
+  return roles.length === expectedCount ? roles : null;
+}
+
+type HiddenCard = { index: number; role: RoleId; faceUp: boolean };
+type TurnAvailableAction = (typeof ACTIONS)[number];
+
+function getActionCost(actionId: ActionId): number {
+  if (actionId === "coup") return 7;
+  if (actionId === "assassinate") return 3;
+  if (actionId === "convertOther") return 2;
+  return actionId === "convertSelf" ? 1 : 0;
+}
+
+function deriveTurnActions(game: GameView, viewerId: string, handFaction: FactionId | null | undefined, handCoins: number, isMyAction: boolean, selectedAction: ActionId, selectedTarget: string) {
+  const aliveFactions = new Set(game.players.filter((player) => player.alive && player.faction).map((player) => player.faction));
+  const availableActions = ACTIONS.filter((action) => !action.reformationOnly || game.reformation).map((action) =>
+    action.id === "exchange" && game.reformation
+      ? { ...action, role: "inquisitor" as RoleId, detail: "Claim the Inquisitor to draw 1 card and swap if desired.", detailTh: "อ้างว่าเป็น Inquisitor จั่ว 1 ใบ แล้วเลือกสลับหรือไม่ก็ได้" }
+      : action,
+  );
+  const getActionTargets = (actionId: ActionId) => {
+    const restrictFaction = game.reformation && aliveFactions.size > 1 && actionId !== "convertOther";
+    return game.players.filter((player) => player.id !== viewerId && player.alive && (!restrictFaction || player.faction !== handFaction));
+  };
+  const isActionUnavailable = (action: TurnAvailableAction) =>
+    getActionCost(action.id) > handCoins || (handCoins >= 10 && isMyAction && action.id !== "coup") ||
+    (action.kind.includes("target") && getActionTargets(action.id).length === 0);
+  const defaultAction = availableActions.find((action) => !isActionUnavailable(action)) ?? availableActions[0];
+  const forced = handCoins >= 10;
+  const effectiveAction = forced && isMyAction
+    ? availableActions.find((action) => action.id === "coup")!
+    : availableActions.find((action) => action.id === selectedAction && !isActionUnavailable(action)) ?? defaultAction;
+  const targetNeeded = effectiveAction.kind.includes("target");
+  const rivals = targetNeeded ? getActionTargets(effectiveAction.id) : [];
+  const validTarget = rivals.some((player) => player.id === selectedTarget) ? selectedTarget : rivals.length === 1 ? rivals[0].id : "";
+  return { availableActions, getActionTargets, getActionCost, isActionUnavailable, effectiveAction, targetNeeded, rivals, validTarget, forced };
+}
+
+function useTurnModel({ game, viewerId, lang, selectedAction, selectedTarget, muted }: {
   game: GameView;
   viewerId: string;
   lang: Lang;
-  reduceMotion: boolean;
   selectedAction: ActionId;
   selectedTarget: string;
-  onSelectAction: (id: ActionId) => void;
-  onSelectTarget: (id: string) => void;
-  onDeclare: (actionId: ActionId, targetId?: string) => void;
-  onBlock: (choice: "block" | "allow", role?: RoleId) => void;
-  onChallenge: (decision: "challenge" | "pass") => void;
-  onEmbezzleResponse: (decision: "concede" | "show") => void;
-  onChooseFaction: (faction: FactionId) => void;
-  onProve: (decision: "prove" | "decline", slotIndex?: number) => void;
-  onLoseInfluence: (slotIndex: number) => void;
-  onExchange: (selection: ExchangeSelection | null) => void;
-  onExamineSelect: (slotIndex: number) => void;
-  onExamine: (decision: "forceSwap" | "keep") => void;
-  onMinimize: () => void;
-  onInspectRole: (role: RoleId) => void;
-  turnDeadline?: number | null;
-  muted?: boolean;
+  muted: boolean;
 }) {
   const [keptPoolIndices, setKeptPoolIndices] = useState<number[]>([]);
   const [hasDrawnExchange, setHasDrawnExchange] = useState(false);
   const [revealedDraws, setRevealedDraws] = useState<Record<number, boolean>>({});
-
-  useEffect(() => {
-    if (game.phase === "exchange") {
-      setKeptPoolIndices([]);
-      setHasDrawnExchange(false);
-      setRevealedDraws({});
-    }
-  }, [game.phase, game.turnNumber]);
-
   const t = (key: string) => TEXT[lang][key] ?? TEXT.en[key] ?? key;
-  const hand = game.players.find((p) => p.id === viewerId);
+  const hand = game.players.find((player) => player.id === viewerId);
   const handCoins = hand?.coins ?? 0;
   const isMyAction = game.phase === "action" && game.currentPlayerId === viewerId;
-  const forced = handCoins >= 10;
-  const aliveFactions = new Set(game.players.filter((p) => p.alive && p.faction).map((p) => p.faction));
-  const availableActions = ACTIONS.filter((a) => !a.reformationOnly || game.reformation).map((a) =>
-    a.id === "exchange" && game.reformation
-      ? {
-          ...a,
-          role: "inquisitor" as RoleId,
-          detail: "Claim the Inquisitor to draw 1 card and swap if desired.",
-          detailTh: "อ้างว่าเป็น Inquisitor จั่ว 1 ใบ แล้วเลือกสลับหรือไม่ก็ได้",
-        }
-      : a,
-  );
-  const getActionTargets = (actionId: ActionId) => {
-    const restrictFaction = game.reformation && aliveFactions.size > 1 && actionId !== "convertOther";
-    return game.players.filter(
-      (p) => p.id !== viewerId && p.alive && (!restrictFaction || p.faction !== hand?.faction),
-    );
-  };
-  const getActionCost = (actionId: ActionId) =>
-    actionId === "coup" ? 7
-      : actionId === "assassinate" ? 3
-        : actionId === "convertOther" ? 2
-          : actionId === "convertSelf" ? 1
-            : 0;
-  const isActionUnavailable = (action: (typeof availableActions)[number]) =>
-    getActionCost(action.id) > handCoins ||
-    ((forced && isMyAction) && action.id !== "coup") ||
-    (action.kind.includes("target") && getActionTargets(action.id).length === 0);
-  const defaultAction = availableActions.find((action) => !isActionUnavailable(action)) ?? availableActions[0];
-  const effectiveAction = forced && isMyAction
-    ? availableActions.find((a) => a.id === "coup")!
-    : availableActions.find((a) => a.id === selectedAction && !isActionUnavailable(a)) ?? defaultAction;
-  const targetNeeded = effectiveAction.kind.includes("target");
-  const rivals = targetNeeded ? getActionTargets(effectiveAction.id) : [];
-  const validTarget = rivals.some((p) => p.id === selectedTarget)
-    ? selectedTarget
-    : rivals.length === 1
-      ? rivals[0].id
-      : "";
-
+  const actions = deriveTurnActions(game, viewerId, hand?.faction, handCoins, isMyAction, selectedAction, selectedTarget);
   const isAssassinateThreat = !isMyAction && (
-    (game.pending?.action.id === "assassinate" && game.pending.action.targetId === viewerId) ||
-    game.loss?.reason === "assassinate"
+    (game.pending?.action.id === "assassinate" && game.pending.action.targetId === viewerId) || game.loss?.reason === "assassinate"
   );
   const isCoupThreat = !isMyAction && game.loss?.reason === "coup";
   const threatClass = isAssassinateThreat ? "turn-modal--assassinate" : isCoupThreat ? "turn-modal--coup" : "";
@@ -135,105 +88,39 @@ export function TurnModal({
   }, [isAssassinateThreat, isCoupThreat, muted]);
 
   const pending = game.pending;
-  const hiddenCards = (hand?.influence ?? []).filter((c): c is { index: number; role: RoleId; faceUp: boolean } => !c.faceUp && Boolean(c.role));
+  const hiddenCards = (hand?.influence ?? []).filter((card): card is HiddenCard => !card.faceUp && Boolean(card.role));
+  const blockRoles = new Set(pending?.blockRoles ?? []);
 
+  return {
+    keptPoolIndices, setKeptPoolIndices, hasDrawnExchange, setHasDrawnExchange, revealedDraws, setRevealedDraws,
+    t, hand, handCoins, isMyAction, ...actions, isAssassinateThreat, isCoupThreat, threatClass, pending,
+    hiddenCards, blockRoles,
+  };
+}
+
+interface ActionPanelProps {
+  game: GameView;
+  lang: Lang;
+  reduceMotion: boolean;
+  forced: boolean;
+  handCoins: number;
+  availableActions: TurnAvailableAction[];
+  effectiveAction: TurnAvailableAction;
+  t: (key: string) => string;
+  getActionCost: (actionId: ActionId) => number;
+  isActionUnavailable: (action: TurnAvailableAction) => boolean;
+  getActionTargets: (actionId: ActionId) => GameView["players"];
+  validTarget: string;
+  targetNeeded: boolean;
+  rivals: GameView["players"];
+  hiddenCards: HiddenCard[];
+  onSelectAction: (id: ActionId) => void;
+  onSelectTarget: (id: string) => void;
+  onDeclare: (actionId: ActionId, targetId?: string) => void;
+}
+
+function ActionPanel({ game, lang, reduceMotion, forced, handCoins, availableActions, effectiveAction, t, getActionCost, isActionUnavailable, getActionTargets, validTarget, targetNeeded, rivals, hiddenCards, onSelectAction, onSelectTarget, onDeclare }: ActionPanelProps) {
   return (
-    <div
-      className={`turn-modal-backdrop is-entering${isAssassinateThreat || isCoupThreat ? " turn-modal-backdrop--danger" : ""}`}
-      onClick={(e) => { if (e.target === e.currentTarget) onMinimize(); }}
-    >
-      <div className={`turn-modal is-entering ${threatClass}`} role="dialog" aria-modal="true" aria-label={isMyAction ? t("chooseAction") : t("yourTurn")}>
-        {isAssassinateThreat && <div className="turn-modal__slash" aria-hidden="true" />}
-        <div className="turn-modal__bar">
-          <div className="turn-modal__summary">
-            <span className="hand-coins">
-              <Coin3D size={24} reduceMotion={reduceMotion} />
-              <b>{handCoins}</b>
-            </span>
-            <div className="turn-modal__pills">
-              {(hand?.influence ?? []).filter((c): c is { index: number; role: RoleId; faceUp: boolean } => Boolean(c.role)).map((c) => {
-                const isMatching = !c.faceUp && (
-                  (isMyAction && effectiveAction.role === c.role) ||
-                  (game.phase === "block" && game.pending?.blockRoles.includes(c.role)) ||
-                  (game.phase === "prove" && game.currentChallenge?.role === c.role)
-                );
-                return (
-                  <button
-                    key={c.index}
-                    type="button"
-                    className={`turn-modal__pill${c.faceUp ? " is-revealed" : ""}${isMatching ? " is-matching" : ""}`}
-                    style={{ "--role-color": ROLES[c.role].color } as CSSProperties}
-                    onClick={() => onInspectRole(c.role)}
-                    title={`${t("inspectCard")}: ${ROLES[c.role].name}`}
-                  >
-                    <img className="turn-modal__thumb" src={`assets/cards/${c.role === "inquisitor" ? "inquisitor-reformation" : c.role}.webp`} alt="" aria-hidden="true" />
-                    <RoleInsignia role={c.role} />
-                    <span>{ROLES[c.role].name}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          <div className="turn-modal__bar-right">
-            <TurnTimerBadge deadline={turnDeadline} />
-            <button type="button" className="button button--quiet turn-modal__peek" onClick={onMinimize}>
-              <Eye size={15} /> {t("viewTable")}
-            </button>
-          </div>
-        </div>
-
-        <div className="turn-modal__body">
-          {game.phase === "chooseFaction" && game.currentResponderId === viewerId ? (
-            <section className="decision-panel decision-panel--stack decision-panel--allegiance">
-              <div className="decision-copy">
-                <span className="decision-kicker" style={{ color: "#d5b46c" }}>REFORMATION · ALLEGIANCE</span>
-                <h2>{lang === "th" ? "เลือกฝ่ายเริ่มต้น" : "Choose your allegiance"}</h2>
-                <p>{lang === "th" ? "คุณเป็นผู้เล่นคนแรก เลือก Loyalist หรือ Reformist แล้วผู้เล่นที่เหลือจะสลับฝ่ายตามลำดับ" : "As the first player, choose Loyalist or Reformist. The remaining players will alternate factions in turn order."}</p>
-              </div>
-              <div className="decision-buttons allegiance-choice-grid">
-                <button
-                  type="button"
-                  className="allegiance-choice-card allegiance-choice-card--loyalist holo-card"
-                  style={{ "--role-color": "#d64a42" } as CSSProperties}
-                  aria-label={lang === "th" ? "เลือกฝ่าย Loyalist" : "Choose the Loyalist faction"}
-                  onPointerDown={(e) => holoPointerMove(e, reduceMotion)}
-                  onPointerMove={(e) => holoPointerMove(e, reduceMotion)}
-                  onPointerUp={holoPointerLeave}
-                  onPointerCancel={holoPointerLeave}
-                  onPointerLeave={holoPointerLeave}
-                  onClick={() => onChooseFaction("loyalist")}
-                >
-                  <img src="assets/cards/loyalist-faction.webp" alt="" aria-hidden="true" draggable={false} />
-                  <span className="holo-sheen" aria-hidden="true" />
-                  <span className="holo-glare" aria-hidden="true" />
-                  <span className="allegiance-choice-card__caption">
-                    <span className="allegiance-choice-card__title">Loyalist</span>
-                    {lang === "th" && <small>ฝ่ายผู้ภักดี</small>}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className="allegiance-choice-card allegiance-choice-card--reformist holo-card"
-                  style={{ "--role-color": "#43bde3" } as CSSProperties}
-                  aria-label={lang === "th" ? "เลือกฝ่าย Reformist" : "Choose the Reformist faction"}
-                  onPointerDown={(e) => holoPointerMove(e, reduceMotion)}
-                  onPointerMove={(e) => holoPointerMove(e, reduceMotion)}
-                  onPointerUp={holoPointerLeave}
-                  onPointerCancel={holoPointerLeave}
-                  onPointerLeave={holoPointerLeave}
-                  onClick={() => onChooseFaction("reformist")}
-                >
-                  <img src="assets/cards/reformist-faction.webp" alt="" aria-hidden="true" draggable={false} />
-                  <span className="holo-sheen" aria-hidden="true" />
-                  <span className="holo-glare" aria-hidden="true" />
-                  <span className="allegiance-choice-card__caption">
-                    <span className="allegiance-choice-card__title">Reformist</span>
-                    {lang === "th" && <small>ฝ่ายปฏิรูป</small>}
-                  </span>
-                </button>
-              </div>
-            </section>
-          ) : isMyAction ? (
             <section className="action-panel">
               <div className="action-panel__heading">
                 <div>
@@ -380,9 +267,53 @@ export function TurnModal({
                 </button>
               </div>
             </section>
-          ) : (
-            <div className="response-host response-host--modal">
-              {game.phase === "block" && pending && (() => {
+  );
+}
+
+interface TurnResponsePanelProps {
+  game: GameView;
+  viewerId: string;
+  lang: Lang;
+  reduceMotion: boolean;
+  muted: boolean;
+  hiddenCards: HiddenCard[];
+  t: (key: string) => string;
+  onBlock: (choice: "block" | "allow", role?: RoleId) => void;
+  onChallenge: (decision: "challenge" | "pass") => void;
+  onEmbezzleResponse: (decision: "concede" | "show") => void;
+  onProve: (decision: "prove" | "decline", slotIndex?: number) => void;
+  onLoseInfluence: (slotIndex: number) => void;
+  onExchange: (selection: ExchangeSelection | null) => void;
+  onExamineSelect: (slotIndex: number) => void;
+  onExamine: (decision: "forceSwap" | "keep") => void;
+  keptPoolIndices: number[];
+  setKeptPoolIndices: Dispatch<SetStateAction<number[]>>;
+  hasDrawnExchange: boolean;
+  setHasDrawnExchange: Dispatch<SetStateAction<boolean>>;
+  revealedDraws: Record<number, boolean>;
+  setRevealedDraws: Dispatch<SetStateAction<Record<number, boolean>>>;
+}
+
+function TurnResponsePanel(props: TurnResponsePanelProps) {
+  return (
+    <div className="response-host response-host--modal">
+      <BlockResponsePanel {...props} />
+      <ChallengeResponsePanel {...props} />
+      <EmbezzleResponsePanel {...props} />
+      <ProveResponsePanel {...props} />
+      <LoseInfluenceResponsePanel {...props} />
+      <ExamineSelectResponsePanel {...props} />
+      <ExamineResponsePanel {...props} />
+      <ExchangeResponsePanel {...props} />
+    </div>
+  );
+}
+
+function BlockResponsePanel({ game, viewerId, lang, hiddenCards, t, onBlock }: TurnResponsePanelProps) {
+  const pending = game.pending;
+  return (
+    <>
+{game.phase === "block" && pending && (() => {
                 const actor = game.players.find((p) => p.id === pending.actorId);
                 const actId = pending.action.id;
                 const isFA = actId === "foreignAid" || actId === "embezzle";
@@ -438,8 +369,15 @@ export function TurnModal({
                   </div>
                 );
               })()}
+    </>
+  );
+}
 
-              {game.phase === "challenge" && pending && game.challengeRole && (() => {
+function ChallengeResponsePanel({ game, viewerId, lang, t, onChallenge }: TurnResponsePanelProps) {
+  const pending = game.pending;
+  return (
+    <>
+{game.phase === "challenge" && pending && game.challengeRole && (() => {
                 const isBlock = game.challengeContext === "block";
                 const isEmbezzle = game.challengeContext === "embezzle";
                 const claimantId = isBlock ? pending.blockerId : pending.actorId;
@@ -533,8 +471,15 @@ export function TurnModal({
                   </div>
                 );
               })()}
+    </>
+  );
+}
 
-              {game.phase === "embezzleResponse" && game.currentChallenge?.context === "embezzle" && game.currentChallenge.claimantId === viewerId && (() => (
+function EmbezzleResponsePanel({ game, viewerId, lang, onEmbezzleResponse }: TurnResponsePanelProps) {
+  const pending = game.pending;
+  return (
+    <>
+{game.phase === "embezzleResponse" && game.currentChallenge?.context === "embezzle" && game.currentChallenge.claimantId === viewerId && (() => (
                 <div className="decision-panel decision-panel--stack">
                   <div className="decision-copy">
                     <span className="decision-kicker" style={{ color: "#d5b46c" }}>
@@ -557,8 +502,15 @@ export function TurnModal({
                   </div>
                 </div>
               ))()}
+    </>
+  );
+}
 
-              {game.phase === "prove" && game.currentChallenge && (() => {
+function ProveResponsePanel({ game, lang, reduceMotion, hiddenCards, t, onProve }: TurnResponsePanelProps) {
+  const pending = game.pending;
+  return (
+    <>
+{game.phase === "prove" && game.currentChallenge && (() => {
                 const matching = hiddenCards.filter((c) => c.role === game.currentChallenge?.role);
                 return (
                   <div className="decision-panel decision-panel--stack">
@@ -582,8 +534,15 @@ export function TurnModal({
                   </div>
                 );
               })()}
+    </>
+  );
+}
 
-              {game.phase === "loseInfluence" && (() => {
+function LoseInfluenceResponsePanel({ game, lang, reduceMotion, hiddenCards, onLoseInfluence }: TurnResponsePanelProps) {
+  const pending = game.pending;
+  return (
+    <>
+{game.phase === "loseInfluence" && (() => {
                 const loss = game.loss;
                 const actor = game.players.find((p) => p.id === loss?.actorId);
                 const reasonTitle = loss?.reason === "coup"
@@ -624,8 +583,15 @@ export function TurnModal({
                   </div>
                 );
               })()}
+    </>
+  );
+}
 
-              {game.phase === "examineSelect" && pending?.examine?.targetId === viewerId && (() => {
+function ExamineSelectResponsePanel({ game, viewerId, lang, reduceMotion, hiddenCards, onExamineSelect }: TurnResponsePanelProps) {
+  const pending = game.pending;
+  return (
+    <>
+{game.phase === "examineSelect" && pending?.examine?.targetId === viewerId && (() => {
                 const actor = game.players.find((p) => p.id === pending.actorId);
                 return (
                   <div className="decision-panel decision-panel--stack">
@@ -649,8 +615,15 @@ export function TurnModal({
                   </div>
                 );
               })()}
+    </>
+  );
+}
 
-              {game.phase === "examine" && pending?.examine?.role && (() => {
+function ExamineResponsePanel({ game, lang, reduceMotion, onExamine }: TurnResponsePanelProps) {
+  const pending = game.pending;
+  return (
+    <>
+{game.phase === "examine" && pending?.examine?.role && (() => {
                 const exTarget = game.players.find((p) => p.id === pending.examine!.targetId);
                 const exRole = pending.examine.role;
                 return (
@@ -684,8 +657,15 @@ export function TurnModal({
                   </div>
                 );
               })()}
+    </>
+  );
+}
 
-              {game.phase === "exchange" && pending?.draw && (() => {
+function ExchangeResponsePanel({ game, lang, reduceMotion, muted, hiddenCards, t, onExchange, keptPoolIndices, setKeptPoolIndices, hasDrawnExchange, setHasDrawnExchange, revealedDraws, setRevealedDraws }: TurnResponsePanelProps) {
+  const pending = game.pending;
+  return (
+    <>
+{game.phase === "exchange" && pending?.draw && (() => {
                 const needCount = hiddenCards.length;
                 const drawCount = pending.draw.length;
                 const exchangeRole = game.reformation ? ROLES.inquisitor : ROLES.ambassador;
@@ -693,6 +673,7 @@ export function TurnModal({
                   ...hiddenCards.map((c, i) => ({ key: i, role: c.role, isDrawn: false })),
                   ...pending.draw.map((role, i) => ({ key: hiddenCards.length + i, role, isDrawn: true, drawIdx: i })),
                 ];
+                const keptPoolSet = new Set(keptPoolIndices);
                 const allDrawsFlipped = pending.draw.every((_, i) => revealedDraws[i]);
                 const toggleKeep = (poolKey: number) => {
                   setKeptPoolIndices((cur) => {
@@ -778,7 +759,7 @@ export function TurnModal({
                               </button>
                             );
                           }
-                          const picked = keptPoolIndices.includes(item.key);
+                          const picked = keptPoolSet.has(item.key);
                           return (
                             <button
                               key={item.key}
@@ -809,10 +790,8 @@ export function TurnModal({
                         className="button button--primary"
                         disabled={!hasDrawnExchange || !allDrawsFlipped || keptPoolIndices.length !== needCount}
                         onClick={() => {
-                          const keepRoles = keptPoolIndices
-                            .map((k) => poolCards.find((c) => c.key === k)?.role)
-                            .filter((r): r is RoleId => Boolean(r));
-                          if (keepRoles.length === needCount) onExchange({ keepRoles });
+                          const keepRoles = selectKeptRoles(keptPoolIndices, poolCards, needCount);
+                          if (keepRoles) onExchange({ keepRoles });
                         }}
                       >
                         {t("finishSwap")} ({keptPoolIndices.length}/{needCount}) <ArrowRight size={16} />
@@ -821,10 +800,231 @@ export function TurnModal({
                   </div>
                 );
               })()}
-            </div>
-          )}
+    </>
+  );
+}
+
+type TurnInfluence = { index: number; role: RoleId; faceUp: boolean };
+
+function TurnHeader({ game, hand, handCoins, isMyAction, effectiveAction, blockRoles, t, reduceMotion, turnDeadline, onMinimize, onInspectRole, isAssassinateThreat }: {
+  game: GameView;
+  hand?: GameView["players"][number];
+  handCoins: number;
+  isMyAction: boolean;
+  effectiveAction: TurnAvailableAction;
+  blockRoles: Set<RoleId>;
+  t: (key: string) => string;
+  reduceMotion: boolean;
+  turnDeadline: number | null;
+  onMinimize: () => void;
+  onInspectRole: (role: RoleId) => void;
+  isAssassinateThreat: boolean;
+}) {
+  const influences = (hand?.influence ?? []).filter((card): card is TurnInfluence => Boolean(card.role));
+  return (
+    <>
+      {isAssassinateThreat && <div className="turn-modal__slash" aria-hidden="true" />}
+      <div className="turn-modal__bar">
+        <div className="turn-modal__summary">
+          <span className="hand-coins"><Coin3D size={24} reduceMotion={reduceMotion} /><b>{handCoins}</b></span>
+          <div className="turn-modal__pills">
+            {influences.map((card) => {
+              const isMatching = !card.faceUp && (
+                (isMyAction && effectiveAction.role === card.role) ||
+                (game.phase === "block" && blockRoles.has(card.role)) ||
+                (game.phase === "prove" && game.currentChallenge?.role === card.role)
+              );
+              return (
+                <button
+                  key={card.index}
+                  type="button"
+                  className={`turn-modal__pill${card.faceUp ? " is-revealed" : ""}${isMatching ? " is-matching" : ""}`}
+                  style={{ "--role-color": ROLES[card.role].color } as CSSProperties}
+                  onClick={() => onInspectRole(card.role)}
+                  title={`${t("inspectCard")}: ${ROLES[card.role].name}`}
+                >
+                  <img className="turn-modal__thumb" src={`assets/cards/${card.role === "inquisitor" ? "inquisitor-reformation" : card.role}.webp`} alt="" aria-hidden="true" />
+                  <RoleInsignia role={card.role} />
+                  <span>{ROLES[card.role].name}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div className="turn-modal__bar-right">
+          <TurnTimerBadge deadline={turnDeadline} />
+          <button type="button" className="button button--quiet turn-modal__peek" onClick={onMinimize}><Eye size={15} /> {t("viewTable")}</button>
         </div>
       </div>
-    </div>
+    </>
+  );
+}
+
+function FactionChoice({ lang, reduceMotion, onChooseFaction }: { lang: Lang; reduceMotion: boolean; onChooseFaction: (faction: FactionId) => void }) {
+  const th = lang === "th";
+  const card = (faction: FactionId, label: string, color: string, thLabel: string) => (
+    <button
+      type="button"
+      className={`allegiance-choice-card allegiance-choice-card--${faction === "loyalist" ? "loyalist" : "reformist"} holo-card`}
+      style={{ "--role-color": color } as CSSProperties}
+      aria-label={th ? `เลือกฝ่าย ${label}` : `Choose the ${label} faction`}
+      onPointerDown={(event) => holoPointerMove(event, reduceMotion)}
+      onPointerMove={(event) => holoPointerMove(event, reduceMotion)}
+      onPointerUp={holoPointerLeave}
+      onPointerCancel={holoPointerLeave}
+      onPointerLeave={holoPointerLeave}
+      onClick={() => onChooseFaction(faction)}
+    >
+      <img src={`assets/cards/${faction}-faction.webp`} alt="" aria-hidden="true" draggable={false} />
+      <span className="holo-sheen" aria-hidden="true" />
+      <span className="holo-glare" aria-hidden="true" />
+      <span className="allegiance-choice-card__caption">
+        <span className="allegiance-choice-card__title">{label}</span>
+        {th && <small>{thLabel}</small>}
+      </span>
+    </button>
+  );
+  return (
+    <section className="decision-panel decision-panel--stack decision-panel--allegiance">
+      <div className="decision-copy">
+        <span className="decision-kicker" style={{ color: "#d5b46c" }}>REFORMATION · ALLEGIANCE</span>
+        <h2>{th ? "เลือกฝ่ายเริ่มต้น" : "Choose your allegiance"}</h2>
+        <p>{th ? "คุณเป็นผู้เล่นคนแรก เลือก Loyalist หรือ Reformist แล้วผู้เล่นที่เหลือจะสลับฝ่ายตามลำดับ" : "As the first player, choose Loyalist or Reformist. The remaining players will alternate factions in turn order."}</p>
+      </div>
+      <div className="decision-buttons allegiance-choice-grid">
+        {card("loyalist", "Loyalist", "#d64a42", "ฝ่ายผู้ภักดี")}
+        {card("reformist", "Reformist", "#43bde3", "ฝ่ายปฏิรูป")}
+      </div>
+    </section>
+  );
+}
+
+export function TurnModal({
+  game,
+  viewerId,
+  lang,
+  reduceMotion,
+  selectedAction,
+  selectedTarget,
+  onSelectAction,
+  onSelectTarget,
+  onDeclare,
+  onBlock,
+  onChallenge,
+  onEmbezzleResponse,
+  onChooseFaction,
+  onProve,
+  onLoseInfluence,
+  onExchange,
+  onExamineSelect,
+  onExamine,
+  onMinimize,
+  onInspectRole,
+  turnDeadline = null,
+  muted = false,
+}: {
+  game: GameView;
+  viewerId: string;
+  lang: Lang;
+  reduceMotion: boolean;
+  selectedAction: ActionId;
+  selectedTarget: string;
+  onSelectAction: (id: ActionId) => void;
+  onSelectTarget: (id: string) => void;
+  onDeclare: (actionId: ActionId, targetId?: string) => void;
+  onBlock: (choice: "block" | "allow", role?: RoleId) => void;
+  onChallenge: (decision: "challenge" | "pass") => void;
+  onEmbezzleResponse: (decision: "concede" | "show") => void;
+  onChooseFaction: (faction: FactionId) => void;
+  onProve: (decision: "prove" | "decline", slotIndex?: number) => void;
+  onLoseInfluence: (slotIndex: number) => void;
+  onExchange: (selection: ExchangeSelection | null) => void;
+  onExamineSelect: (slotIndex: number) => void;
+  onExamine: (decision: "forceSwap" | "keep") => void;
+  onMinimize: () => void;
+  onInspectRole: (role: RoleId) => void;
+  turnDeadline?: number | null;
+  muted?: boolean;
+}) {
+  const {
+    keptPoolIndices, setKeptPoolIndices, hasDrawnExchange, setHasDrawnExchange, revealedDraws, setRevealedDraws,
+    t, hand, handCoins, isMyAction, forced, availableActions, getActionTargets, getActionCost, isActionUnavailable,
+    effectiveAction, targetNeeded, rivals, validTarget, isAssassinateThreat, isCoupThreat, threatClass, pending,
+    hiddenCards, blockRoles,
+  } = useTurnModel({ game, viewerId, lang, selectedAction, selectedTarget, muted });
+
+  return (
+    <ModalDialog
+      className={`turn-modal is-entering ${threatClass}`}
+      label={isMyAction ? t("chooseAction") : t("yourTurn")}
+      backdrop={isAssassinateThreat || isCoupThreat ? "danger" : "default"}
+      onDismiss={onMinimize}
+    >
+        <TurnHeader
+          game={game}
+          hand={hand}
+          handCoins={handCoins}
+          isMyAction={isMyAction}
+          effectiveAction={effectiveAction}
+          blockRoles={blockRoles}
+          t={t}
+          reduceMotion={reduceMotion}
+          turnDeadline={turnDeadline}
+          onMinimize={onMinimize}
+          onInspectRole={onInspectRole}
+          isAssassinateThreat={isAssassinateThreat}
+        />
+
+        <div className="turn-modal__body">
+          {game.phase === "chooseFaction" && game.currentResponderId === viewerId ? (
+            <FactionChoice lang={lang} reduceMotion={reduceMotion} onChooseFaction={onChooseFaction} />
+          ) : isMyAction ? (
+            <ActionPanel
+              game={game}
+              lang={lang}
+              reduceMotion={reduceMotion}
+              forced={forced}
+              handCoins={handCoins}
+              availableActions={availableActions}
+              effectiveAction={effectiveAction}
+              t={t}
+              getActionCost={getActionCost}
+              isActionUnavailable={isActionUnavailable}
+              getActionTargets={getActionTargets}
+              validTarget={validTarget}
+              targetNeeded={targetNeeded}
+              rivals={rivals}
+              hiddenCards={hiddenCards}
+              onSelectAction={onSelectAction}
+              onSelectTarget={onSelectTarget}
+              onDeclare={onDeclare}
+            />
+          ) : (
+            <TurnResponsePanel
+              game={game}
+              viewerId={viewerId}
+              lang={lang}
+              reduceMotion={reduceMotion}
+              muted={muted}
+              hiddenCards={hiddenCards}
+              t={t}
+              onBlock={onBlock}
+              onChallenge={onChallenge}
+              onEmbezzleResponse={onEmbezzleResponse}
+              onProve={onProve}
+              onLoseInfluence={onLoseInfluence}
+              onExchange={onExchange}
+              onExamineSelect={onExamineSelect}
+              onExamine={onExamine}
+              keptPoolIndices={keptPoolIndices}
+              setKeptPoolIndices={setKeptPoolIndices}
+              hasDrawnExchange={hasDrawnExchange}
+              setHasDrawnExchange={setHasDrawnExchange}
+              revealedDraws={revealedDraws}
+              setRevealedDraws={setRevealedDraws}
+            />
+          )}
+        </div>
+    </ModalDialog>
   );
 }
