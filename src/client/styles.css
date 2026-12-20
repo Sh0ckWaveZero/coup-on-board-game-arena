@@ -2159,3 +2159,17 @@ body.reduce-motion .chat-topbar-btn.has-unread { animation: none; }
   .quick-toggle-pill { font-size: 0.68rem; padding: 3px 8px; }
   .profile-kpis { grid-template-columns: 1fr; }
 }
+
+/* Forced Colors Mode drops box-shadows and gradients, which carry most selection and turn
+   states here. Give each state a system-colour border or outline instead. */
+@media (forced-colors: active) {
+  .button, .icon-button, .choice-pill, .target-pill, .action-card, .seat-card,
+  .rules-chapter-pill, .quick-toggle-pill, .gyro-pill, .media-toggle { border: 1px solid ButtonText; }
+  .action-card.is-selected, .choice-pill.is-selected, .target-pill.is-selected,
+  .rules-chapter-pill.is-active, .quick-toggle-pill.is-active, .gyro-pill.is-active,
+  .media-toggle.is-on, .chat-topbar-btn.is-open { outline: 3px solid Highlight; outline-offset: 2px; }
+  .seat-card.is-active, .seat-card.is-you { outline: 2px solid Highlight; outline-offset: 2px; }
+  .seat-card.is-targetable { outline: 2px dashed LinkText; outline-offset: 2px; }
+  .seat-card.is-targeted, .seat-card.is-winner { outline: 3px solid Highlight; outline-offset: 2px; }
+  .seat-card.is-out, .action-card.is-unavailable, .button:disabled { color: GrayText; border-color: GrayText; }
+}
