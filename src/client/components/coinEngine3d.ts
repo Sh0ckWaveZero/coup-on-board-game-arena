@@ -20,6 +20,8 @@ export interface CoinSubscriber {
 }
 
 const RENDER_SIZE = 96;
+/** Minimum time between coin frames. The coin turns slowly, so 30 fps reads the same as every display refresh. */
+const FRAME_INTERVAL_MS = 1000 / 30;
 
 class SharedCoinEngine {
   private renderer: WebGLRenderer | null = null;
@@ -169,7 +171,7 @@ class SharedCoinEngine {
       this.raf = 0;
       return;
     }
-    const minInterval = this.coarsePointer ? 1000 / 24 : 0;
+    const minInterval = this.coarsePointer ? 1000 / 24 : FRAME_INTERVAL_MS;
     if (!minInterval || now - this.lastDraw >= minInterval) {
       this.paintOnce(now);
     }

@@ -250,6 +250,9 @@ function makeBeamTexture(): CanvasTexture {
   return tex;
 }
 
+/** Frame interval of the ambient embers when nothing else animates: they drift slowly, so 30 fps looks the same at half the GPU work. */
+const AMBIENT_FRAME_MS = 1000 / 30;
+
 export class ThreeFxEngine {
   private renderer: WebGLRenderer | null = null;
   private scene = new Scene();
@@ -257,6 +260,7 @@ export class ThreeFxEngine {
   private animations: ActiveAnim[] = [];
   private raf = 0;
   private lastTime = 0;
+  private lastAmbientFrame = 0;
   private w = 1;
   private h = 1;
   private ambientEmbers: Points | null = null;
@@ -1566,8 +1570,15 @@ export class ThreeFxEngine {
       this.raf = 0;
       return;
     }
+    // Only the embers are moving: draw at most every AMBIENT_FRAME_MS. The skipped frames are not
+    // booked, so the next step moves the embers by the full elapsed time.
+    if (this.animations.length === 0 && now - this.lastAmbientFrame < AMBIENT_FRAME_MS) {
+      this.raf = requestAnimationFrame((t) => this.loop(t));
+      return;
+    }
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
+    this.lastAmbientFrame = now;
 
     if (this.ambientEmbers && this.shouldRunEmbers()) {
       const attr = this.ambientEmbers.geometry.getAttribute("position") as BufferAttribute;
