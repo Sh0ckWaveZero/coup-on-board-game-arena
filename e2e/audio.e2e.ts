@@ -18,6 +18,8 @@ const PORT = Number(process.env.E2E_PORT ?? 3299);
 const GAMES = Number(process.env.E2E_GAMES ?? 3);
 const PLAYERS = process.env.E2E_PLAYERS ?? "4";
 const GAME_TIMEOUT_MS = 150_000;
+// Bots act every few hundred ms, so a page that has not changed this long is stuck.
+const STALL_MS = 25_000;
 const ME = "Tester";
 const BASE = `http://localhost:${PORT}/`;
 
@@ -119,7 +121,7 @@ const ACTION_PRIORITY = [/^Coup/i, /Assassinate/i, /Steal/i, /Tax/i, /Foreign Ai
 type Step = "action" | "target" | null;
 
 async function takeStep(page: Page, last: Step): Promise<Step> {
-  for (const name of [/^(draw card|reveal card|flip card|continue)$/i, /enter table/i, /^Tap to flip$/]) {
+  for (const name of [/^(draw card|reveal card|flip card|keep in hand|continue)$/i, /enter table/i, /^Tap to flip$/]) {
     const button = page.getByRole("button", { name });
     if ((await button.count()) && (await button.first().isVisible())) {
       await button.first().click().catch(() => {});
@@ -175,6 +177,20 @@ async function takeStep(page: Page, last: Step): Promise<Step> {
   return next;
 }
 
+/** Leaves a screenshot and the visible controls behind when a game does not finish. */
+async function reportStuck(page: Page): Promise<void> {
+  const shot = join(tmpdir(), `court-e2e-stuck-${Date.now()}.png`);
+  await page.screenshot({ path: shot }).catch(() => {});
+  const visible = await page.evaluate(() =>
+    [...document.querySelectorAll("button, [role=button], summary")]
+      .filter((el) => (el as HTMLElement).offsetParent !== null)
+      .map((el) => `${(el as HTMLButtonElement).disabled ? "(disabled) " : ""}${(el.getAttribute("aria-label") ?? el.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 60)}`)
+      .filter(Boolean),
+  );
+  console.log(`      stuck: screenshot ${shot}`);
+  console.log(`      stuck: visible controls ${JSON.stringify(visible.slice(0, 40))}`);
+}
+
 interface GameRecord {
   winner: string | null;
   endCues: string[];
@@ -197,7 +213,9 @@ async function playGame(page: Page, first: boolean): Promise<GameRecord> {
   const deadline = Date.now() + GAME_TIMEOUT_MS;
   let step: Step = null;
   let winner: string | null = null;
-  while (Date.now() < deadline) {
+  let signature = "";
+  let changedAt = Date.now();
+  while (Date.now() < deadline && Date.now() - changedAt < STALL_MS) {
     step = await takeStep(page, step).catch(() => null);
     await page.waitForTimeout(350);
     const text = await page.locator("body").innerText().catch(() => "");
@@ -206,7 +224,13 @@ async function playGame(page: Page, first: boolean): Promise<GameRecord> {
       winner = match[1];
       break;
     }
+    const next = `${(await cueLog(page)).length}:${text}`;
+    if (next !== signature) {
+      signature = next;
+      changedAt = Date.now();
+    }
   }
+  if (!winner) await reportStuck(page);
   await page.waitForTimeout(800);
   const endCues = (await cueLog(page)).slice(startLen).filter((k) => k === "win" || k === "defeat");
   return { winner, endCues };
@@ -246,7 +270,7 @@ async function gameplaySuite(browser: Browser): Promise<void> {
   await context.close();
 
   const finished = games.filter((g) => g.winner);
-  check(finished.length > 0, `at least one game finished (${finished.length}/${games.length})`);
+  check(finished.length === GAMES, `all ${GAMES} games finished (${finished.length}/${GAMES})`);
   for (const [i, g] of finished.entries()) {
     const expected = g.winner === ME ? "win" : "defeat";
     check(g.endCues.length === 1 && g.endCues[0] === expected, `game ${i + 1}: ${g.winner} won, played ${expected} once (got ${g.endCues.join(",") || "none"})`);
