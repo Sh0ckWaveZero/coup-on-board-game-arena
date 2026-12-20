@@ -1743,7 +1743,34 @@ body.reduce-motion .chat-topbar-btn.has-unread { animation: none; }
 /* Self-flip newly drawn cards (Ambassador exchange & replacement draw) */
 .deck-back-card--inline { width: 100%; aspect-ratio: 2 / 3; min-height: 170px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--gold-hi) 58%, transparent); background: linear-gradient(180deg, color-mix(in srgb, var(--neutral-13) 2%, transparent) 42%, color-mix(in srgb, var(--neutral-13) 25%, transparent)), var(--bg-card-back) center / cover no-repeat; box-shadow: 0 0 22px color-mix(in srgb, var(--gold-hi) 20%, transparent); animation: cta-bar-glow 2s ease-in-out infinite; }
 .deck-back-card--hand { width: 100%; min-height: 220px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--gold-hi) 68%, transparent); box-shadow: 0 0 26px color-mix(in srgb, var(--gold-hi) 28%, transparent); animation: cta-bar-glow 1.9s ease-in-out infinite; }
-.deal-flip-face-sm { animation: deal-flip-in .48s cubic-bezier(.16,.84,.44,1) both; }
+/* Exchange pool: a drawn card is one card with two faces that share one box. Tapping turns it over
+   in place, and only transform animates, so the card reads as one stiff piece. Both faces sit in the
+   same grid cell: the box is as tall as the taller face, so nothing changes size when it turns. */
+.exchange-flip { position: relative; display: block; flex: 1 1 auto; min-height: 0; perspective: 1000px; }
+.exchange-flip__inner { position: relative; display: grid; height: 100%; transform-style: preserve-3d; will-change: transform; transition: transform .52s cubic-bezier(.45, .05, .25, 1); }
+.exchange-draw.is-flipped .exchange-flip__inner { transform: rotateY(180deg); }
+.exchange-flip__face { grid-area: 1 / 1; display: flex; min-height: 0; flex-direction: column; backface-visibility: hidden; }
+.exchange-flip__face--front { transform: rotateY(180deg); }
+.exchange-flip__face--front .role-card { width: 100%; height: 100%; }
+.exchange-flip__face--back { overflow: hidden; border: 1px solid color-mix(in srgb, var(--gold-hi) 58%, transparent); border-radius: 7px; background: var(--ink); animation: cta-bar-glow 2s ease-in-out infinite; }
+.exchange-flip__face--back .deck-back-card { flex: 0 0 auto; min-height: 0; border: 0; border-radius: 6px 6px 0 0; box-shadow: none; animation: none; }
+/* The plate under a face-down card: the room the name and ability take once it is turned over. */
+.exchange-flip__foot { flex: 1 1 auto; min-height: 62px; border-top: 1px solid color-mix(in srgb, var(--gold-80) 65%, #8b8b7b); background: linear-gradient(105deg, var(--ink-2) 4%, var(--panel) 56%, var(--ink)); }
+/* The tag names the card only once it has turned far enough to be read. Both labels share one pill, so it keeps its width. */
+.exchange-pool > .proof-choice.exchange-draw > span.exchange-tag { display: grid; justify-items: center; }
+.exchange-tag > span { grid-area: 1 / 1; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.exchange-tag__back { transition: opacity .12s ease; }
+.exchange-tag__front { opacity: 0; transition: opacity .2s ease .14s; }
+.is-flipped .exchange-tag__back { opacity: 0; }
+.is-flipped .exchange-tag__front { opacity: 1; }
+.reduce-motion .exchange-flip__inner,
+.reduce-motion .exchange-tag__back,
+.reduce-motion .exchange-tag__front { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .exchange-flip__inner,
+  .exchange-tag__back,
+  .exchange-tag__front { transition: none; }
+}
 
 /* Waiting-for-action seat highlight, top scan bar, and icon pill */
 .seat-card { overflow: hidden; }
@@ -1880,11 +1907,9 @@ body.reduce-motion .chat-topbar-btn.has-unread { animation: none; }
   display: block; max-width: 100%; margin: 0 auto; padding: 2px 8px; overflow: hidden; border: 1px solid rgba(158, 173, 188, .45); border-radius: 999px;
   background: rgba(126, 142, 158, .14); color: #cfd8e1; font: 600 0.7rem/1.35 var(--sans); letter-spacing: .02em; text-align: center; white-space: nowrap; text-overflow: ellipsis;
 }
-/* Dealt from the deck: teal frame and teal tag. */
-.exchange-pool > .proof-choice.deal-flip-face-sm,
-.exchange-pool > .proof-choice--unflipped { border-color: rgba(112, 214, 178, .72); box-shadow: 0 0 20px rgba(112, 214, 178, .14); }
-.exchange-pool > .proof-choice.deal-flip-face-sm > span:last-child,
-.exchange-pool > .proof-choice--unflipped > span:last-child { border-color: rgba(196, 255, 230, .75); background: linear-gradient(135deg, #93e6c6, #5cc9a1); color: #0b1a14; }
+/* Dealt from the deck: teal frame and teal tag, face down or face up. */
+.exchange-pool > .proof-choice.exchange-draw { border-color: rgba(112, 214, 178, .72); box-shadow: 0 0 20px rgba(112, 214, 178, .14); }
+.exchange-pool > .proof-choice.exchange-draw > span:last-child { border-color: rgba(196, 255, 230, .75); background: linear-gradient(135deg, #93e6c6, #5cc9a1); color: #0b1a14; }
 /* Chosen to keep: gold, whichever pile the card came from. */
 .exchange-pool > .proof-choice.is-picked { border-color: color-mix(in srgb, var(--gold-hi) 90%, transparent); box-shadow: 0 0 22px color-mix(in srgb, var(--gold-hi) 26%, transparent); }
 .exchange-pool > .proof-choice.is-picked > span:last-child { border-color: color-mix(in srgb, var(--gold-hi) 80%, transparent); background: color-mix(in srgb, var(--gold-80) 16%, transparent); color: #f6ecc4; }

@@ -664,6 +664,13 @@ function ExamineResponsePanel({ game, lang, reduceMotion, onExamine }: TurnRespo
 
 function ExchangeResponsePanel({ game, lang, reduceMotion, muted, hiddenCards, t, onExchange, keptPoolIndices, setKeptPoolIndices, hasDrawnExchange, setHasDrawnExchange, revealedDraws, setRevealedDraws }: TurnResponsePanelProps) {
   const pending = game.pending;
+  // The drawn cards wait face down until tapped. Decode their portraits up front, so the art is
+  // there on the first frame a card turns face up instead of popping in a few frames late.
+  useEffect(() => {
+    for (const image of document.querySelectorAll<HTMLImageElement>(".exchange-flip__face--front .role-card__portrait")) {
+      void image.decode?.().catch(() => {});
+    }
+  }, [hasDrawnExchange]);
   return (
     <>
 {game.phase === "exchange" && pending?.draw && (() => {
@@ -733,49 +740,63 @@ function ExchangeResponsePanel({ game, lang, reduceMotion, muted, hiddenCards, t
                     ) : (
                       <div className="exchange-pool">
                         {poolCards.map((item) => {
-                          if (item.isDrawn && item.drawIdx !== undefined && !revealedDraws[item.drawIdx]) {
-                            const dIdx = item.drawIdx;
+                          const picked = keptPoolSet.has(item.key);
+                          const label = picked
+                            ? (lang === "th" ? `เก็บไว้ ✓ · ${ROLES[item.role].name}` : `Keep ✓ · ${ROLES[item.role].name}`)
+                            : item.isDrawn
+                              ? (lang === "th" ? `จั่วใหม่ · ${ROLES[item.role].name}` : `New · ${ROLES[item.role].name}`)
+                              : (lang === "th" ? `ในมือ · ${ROLES[item.role].name}` : `In hand · ${ROLES[item.role].name}`);
+                          if (!item.isDrawn || item.drawIdx === undefined) {
                             return (
-                              <button
-                                key={item.key}
-                                type="button"
-                                className="proof-choice proof-choice--unflipped"
-                                data-no-tap
-                                onClick={() => {
-                                  playCue("reveal", muted);
-                                  setRevealedDraws((prev) => ({ ...prev, [dIdx]: true }));
-                                }}
-                              >
-                                <div
-                                  className="deck-back-card deck-back-card--inline holo-card"
-                                  onPointerMove={(e) => holoPointerMove(e, reduceMotion)}
-                                  onPointerLeave={holoPointerLeave}
-                                >
-                                  <span className="holo-sheen" aria-hidden="true" />
-                                  <span className="holo-glare" aria-hidden="true" />
-                                  <span className="deck-back-card__crest"><Crown size={20} /></span>
-                                  <span className="deck-back-card__label">{lang === "th" ? "แตะเพื่อพลิกไพ่" : "Tap to flip"}</span>
-                                </div>
-                                <span>{lang === "th" ? "ไพ่ที่จั่ว · แตะเปิด" : "Drawn · Tap to flip"}</span>
+                              <button key={item.key} type="button" className={`proof-choice${picked ? " is-picked" : ""}`} disabled={!allDrawsFlipped} onClick={() => toggleKeep(item.key)}>
+                                <RoleCard role={item.role} lang={lang} compact reduceMotion={reduceMotion} />
+                                <span>{label}</span>
                               </button>
                             );
                           }
-                          const picked = keptPoolSet.has(item.key);
+                          // A drawn card is one rigid card with two faces: tapping turns it over in place,
+                          // so its back and its face share the same box as the cards already in hand.
+                          const drawIndex = item.drawIdx;
+                          const revealed = Boolean(revealedDraws[drawIndex]);
                           return (
                             <button
                               key={item.key}
                               type="button"
-                              className={`proof-choice${item.isDrawn ? " deal-flip-face-sm" : ""}${picked ? " is-picked" : ""}`}
-                              disabled={!allDrawsFlipped}
-                              onClick={() => toggleKeep(item.key)}
+                              className={`proof-choice exchange-draw${revealed ? " is-flipped" : ""}${picked ? " is-picked" : ""}`}
+                              data-no-tap={revealed ? undefined : true}
+                              disabled={revealed && !allDrawsFlipped}
+                              onClick={() => {
+                                if (revealed) {
+                                  toggleKeep(item.key);
+                                  return;
+                                }
+                                playCue("reveal", muted);
+                                setRevealedDraws((prev) => ({ ...prev, [drawIndex]: true }));
+                              }}
                             >
-                              <RoleCard role={item.role} lang={lang} compact reduceMotion={reduceMotion} />
-                              <span>
-                                {picked
-                                  ? (lang === "th" ? `เก็บไว้ ✓ · ${ROLES[item.role].name}` : `Keep ✓ · ${ROLES[item.role].name}`)
-                                  : item.isDrawn
-                                    ? (lang === "th" ? `จั่วใหม่ · ${ROLES[item.role].name}` : `New · ${ROLES[item.role].name}`)
-                                    : (lang === "th" ? `ในมือ · ${ROLES[item.role].name}` : `In hand · ${ROLES[item.role].name}`)}
+                              <span className="exchange-flip">
+                                <span className="exchange-flip__inner">
+                                  <span className="exchange-flip__face exchange-flip__face--back" aria-hidden={revealed}>
+                                    <span
+                                      className="deck-back-card deck-back-card--inline holo-card"
+                                      onPointerMove={(e) => holoPointerMove(e, reduceMotion || revealed)}
+                                      onPointerLeave={holoPointerLeave}
+                                    >
+                                      <span className="holo-sheen" aria-hidden="true" />
+                                      <span className="holo-glare" aria-hidden="true" />
+                                      <span className="deck-back-card__crest"><Crown size={20} /></span>
+                                      <span className="deck-back-card__label">{lang === "th" ? "แตะเพื่อพลิกไพ่" : "Tap to flip"}</span>
+                                    </span>
+                                    <span className="exchange-flip__foot" aria-hidden="true" />
+                                  </span>
+                                  <span className="exchange-flip__face exchange-flip__face--front" aria-hidden={!revealed}>
+                                    <RoleCard role={item.role} lang={lang} compact reduceMotion={reduceMotion} />
+                                  </span>
+                                </span>
+                              </span>
+                              <span className="exchange-tag">
+                                <span className="exchange-tag__back" aria-hidden={revealed}>{lang === "th" ? "ไพ่ที่จั่ว · แตะเปิด" : "Drawn · Tap to flip"}</span>
+                                <span className="exchange-tag__front" aria-hidden={!revealed}>{label}</span>
                               </span>
                             </button>
                           );
