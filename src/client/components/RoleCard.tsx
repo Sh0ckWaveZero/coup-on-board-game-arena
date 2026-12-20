@@ -210,7 +210,7 @@ export const RoleCard = memo(function RoleCard({
       onPointerLeave={handleLeave}
     >
       <div className="role-card__art">
-        <img className="role-card__portrait" src={`assets/cards/${portrait}`} alt="" aria-hidden="true" loading="lazy" decoding="async" />
+        <img className="role-card__portrait" src={`assets/cards/${portrait}`} alt="" aria-hidden="true" draggable={false} loading="lazy" decoding="async" />
         <span className="role-card__stamp" aria-hidden="true">
           <RoleInsignia role={role} />
         </span>
