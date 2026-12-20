@@ -57,6 +57,8 @@ interface RoomPlayer {
   wins: number;
   left?: boolean;
   disconnectTimer?: ReturnType<typeof setTimeout> | null;
+  /** Secret that proves ownership of this seat on resume. Sent only to the seat's own socket; player ids are public. */
+  sessionToken?: string;
 }
 
 export interface ChatEntry {
@@ -184,6 +186,7 @@ function toSnapshot(room: RoomRecord): PersistedRoomSnapshot {
       autoBot: p.autoBot,
       wins: p.wins,
       left: p.left,
+      sessionToken: p.sessionToken,
     })),
     game: room.game,
     chat: room.chat,
@@ -216,6 +219,7 @@ function restorePersistedRooms(): void {
         wins: Number(p.wins || 0),
         left: Boolean(p.left),
         disconnectTimer: null,
+        sessionToken: typeof p.sessionToken === "string" ? p.sessionToken : undefined,
       })),
       spectators: [],
       game: snap.game ?? null,
@@ -571,6 +575,7 @@ function attachPlayer(socket: ServerWebSocket<SocketData>, room: RoomRecord, pla
     type: "joined",
     roomId: room.id,
     playerId: player.id,
+    sessionToken: player.sessionToken,
     isHost: player.id === room.hostId,
     isSpectator: false,
     livekitEnabled: isLiveKitEnabled(),
@@ -664,6 +669,7 @@ function handleInitial(socket: ServerWebSocket<SocketData>, message: Record<stri
       id: hostId,
       name: String(message.name || "Guest").trim().slice(0, 22) || "Guest",
       isBot: false,
+      sessionToken: crypto.randomUUID(),
       socket,
       media: { audioOn: false, videoOn: false },
       afkStrikes: 0,
@@ -685,6 +691,7 @@ function handleInitial(socket: ServerWebSocket<SocketData>, message: Record<stri
       id: crypto.randomUUID(),
       name: String(message.name || "Guest").trim().slice(0, 22) || "Guest",
       isBot: false,
+      sessionToken: crypto.randomUUID(),
       socket,
       media: { audioOn: false, videoOn: false },
       afkStrikes: 0,
@@ -718,7 +725,8 @@ function handleInitial(socket: ServerWebSocket<SocketData>, message: Record<stri
   }
   if (message.type === "resume") {
     const room = rooms.get(String(message.roomId || "").toUpperCase());
-    const player = room?.players.find((item) => item.id === message.playerId);
+    const token = typeof message.sessionToken === "string" ? message.sessionToken : "";
+    const player = token ? room?.players.find((item) => !item.isBot && item.sessionToken === token) : undefined;
     if (!room || !player) {
       sendError(socket, "This room session has expired. Create a new room.");
       return;
@@ -791,6 +799,7 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
           id: crypto.randomUUID(),
           name: spectator.name,
           isBot: false,
+          sessionToken: crypto.randomUUID(),
           socket,
           media: { audioOn: false, videoOn: false },
           afkStrikes: 0,

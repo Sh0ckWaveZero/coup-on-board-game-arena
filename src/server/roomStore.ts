@@ -11,6 +11,7 @@ export interface PersistedPlayer {
   autoBot: boolean;
   wins: number;
   left?: boolean;
+  sessionToken?: string;
 }
 
 export interface PersistedRoomSnapshot {

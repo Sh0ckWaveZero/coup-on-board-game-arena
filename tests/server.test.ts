@@ -437,7 +437,7 @@ test("room persistence restores active rooms and ongoing games across server res
     // Host resumes seamlessly with identical room, game state, and chat history
     const host2 = roomClient(`ws://127.0.0.1:${port2}/coup/ws`); clients.push(host2);
     await host2.opened;
-    host2.send({ type: "resume", roomId: joined1.roomId, playerId: joined1.playerId });
+    host2.send({ type: "resume", roomId: joined1.roomId, sessionToken: joined1.sessionToken });
     const resumed = await host2.wait("joined");
     expect(resumed.roomId).toBe(joined1.roomId);
     expect(resumed.playerId).toBe(joined1.playerId);
@@ -454,5 +454,55 @@ test("room persistence restores active rooms and ongoing games across server res
     if (server1) await server1.exited;
     if (server2) await server2.exited;
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("resume requires the private session token, so a spectator cannot take over a seat by its public id", async () => {
+  const port = 45000 + Math.floor(Math.random() * 12000);
+  const base = `http://127.0.0.1:${port}`;
+  const child = Bun.spawn(["bun", "src/server/server.ts"], {
+    cwd: process.cwd(),
+    env: { ...process.env, PORT: String(port), ROOMS_DB_PATH: ":memory:", LIVEKIT_URL: "", LIVEKIT_API_KEY: "", LIVEKIT_API_SECRET: "" },
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  const clients: ReturnType<typeof roomClient>[] = [];
+  try {
+    await waitForServer(base, child);
+    const host = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(host);
+    await host.opened;
+    host.send({ type: "create", name: "Host", isPublic: true });
+    const joined = await host.wait("joined");
+    expect(typeof joined.sessionToken).toBe("string");
+    expect(joined.sessionToken).not.toBe(joined.playerId);
+
+    const spy = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(spy);
+    await spy.opened;
+    spy.send({ type: "spectate", roomId: joined.roomId, name: "Spy" });
+    const spyJoined = await spy.wait("joined");
+    expect(spyJoined.sessionToken).toBeUndefined();
+    const lobby = await spy.wait("lobby");
+    expect(JSON.stringify(lobby)).not.toContain(String(joined.sessionToken));
+
+    const thief = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(thief);
+    await thief.opened;
+    thief.send({ type: "resume", roomId: joined.roomId, playerId: joined.playerId });
+    const refused = await thief.wait("error");
+    expect(String(refused.message)).toContain("expired");
+    thief.send({ type: "resume", roomId: joined.roomId, sessionToken: "not-the-token" });
+    await thief.wait("error");
+
+    const again = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(again);
+    await again.opened;
+    again.send({ type: "resume", roomId: joined.roomId, sessionToken: joined.sessionToken });
+    const resumed = await again.wait("joined");
+    expect(resumed.playerId).toBe(joined.playerId);
+    expect(resumed.sessionToken).toBe(joined.sessionToken);
+  } finally {
+    for (const client of clients) {
+      try { client.socket.close(); } catch {}
+    }
+    child.kill();
+    await child.exited;
   }
 });
