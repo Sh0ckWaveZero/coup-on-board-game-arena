@@ -691,7 +691,7 @@ function ExchangeResponsePanel({ game, lang, reduceMotion, muted, hiddenCards, t
                   });
                 };
                 return (
-                  <div className="decision-panel decision-panel--stack">
+                  <div className="decision-panel decision-panel--stack decision-panel--exchange">
                     <div className="decision-copy">
                       <span className="decision-kicker">{exchangeRole.name} · {t("chooseSwap")}</span>
                       <h3>{hasDrawnExchange

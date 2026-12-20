@@ -565,6 +565,8 @@ svg { display: block; }
 .decision-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .decision-buttons .button { min-height: 46px; padding: 8px 14px; font-size: var(--text-secondary); }
 .decision-panel--stack > .decision-buttons { justify-content: flex-start; }
+/* Exchange prompt: its actions sit flush with the panel's right edge, like View table in the header. */
+.decision-panel--exchange > .decision-buttons { justify-content: flex-end; }
 .decision-panel--allegiance { align-items: center; text-align: center; gap: 22px; padding: clamp(20px, 3vw, 28px) clamp(18px, 3vw, 28px) clamp(24px, 3.5vw, 32px); }
 .decision-panel--allegiance .decision-copy { max-width: 500px; }
 .decision-panel--allegiance .decision-copy h2 { margin: 8px 0 6px; color: var(--neutral-96); font: 600 clamp(1.35rem, 2.6vw, 1.7rem)/1.25 var(--serif); }
