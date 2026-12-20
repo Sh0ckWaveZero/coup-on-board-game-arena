@@ -708,6 +708,10 @@ function handleInitial(socket: ServerWebSocket<SocketData>, message: Record<stri
       sendError(socket, "Room code not found or already closed.");
       return;
     }
+    if (!room.isPublic) {
+      sendError(socket, "This room is private. Only public rooms can be watched.");
+      return;
+    }
     if (room.spectators.length >= 30) {
       sendError(socket, "Spectator capacity reached.");
       return;

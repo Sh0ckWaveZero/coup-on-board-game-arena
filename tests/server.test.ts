@@ -330,6 +330,13 @@ test("public rooms listing and spectator mode keep hands private and forward sta
     priv.send({ type: "create", name: "SecretHost", isPublic: false });
     const privJoined = await priv.wait("joined");
 
+    // A private room cannot be watched, even with its code
+    const peeker = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(peeker);
+    await peeker.opened;
+    peeker.send({ type: "spectate", roomId: privJoined.roomId, name: "Peeker" });
+    const peekRefused = await peeker.wait("error");
+    expect(String(peekRefused.message)).toContain("private");
+
     // Public room IS listed in /api/rooms
     const host = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(host);
     await host.opened;
@@ -533,7 +540,7 @@ test("a spectator who joins after the round ends keeps everyone on the match sum
     await waitForServer(base, child);
     const host = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(host);
     await host.opened;
-    host.send({ type: "create", name: "Host" });
+    host.send({ type: "create", name: "Host", isPublic: true });
     const joined = await host.wait("joined");
     host.send({ type: "add-bot" });
     await host.wait("lobby", (m) => Array.isArray(m.players) && m.players.length === 2);

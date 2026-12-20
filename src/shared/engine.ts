@@ -364,6 +364,7 @@ const TH_ERROR_MAP: Record<string, string> = {
   "Microphone is already in use by another app.": "ไมโครโฟนกำลังถูกใช้งานโดยแอปอื่น",
   "Room code not found or already closed.": "ไม่พบรหัสห้องหรือห้องปิดไปแล้ว",
   "Spectator capacity reached.": "มีผู้ชมเต็มจำนวนแล้ว",
+  "This room is private. Only public rooms can be watched.": "ห้องนี้เป็นห้องส่วนตัว ดูได้เฉพาะห้องสาธารณะ",
   "Spectators cannot perform player actions.": "ผู้ชมไม่สามารถสั่งการแทนผู้เล่นได้",
   "Wait for the current round to finish before joining as a player.": "กรุณารอจบรอบปัจจุบันก่อนเข้าร่วมเป็นผู้เล่น",
 };
