@@ -65,6 +65,7 @@ import {
   botChooseStartingFaction,
   botShouldChallenge,
 } from "../shared/bot";
+import { blockHeldOnTransition } from "./cues";
 import { playCue, setBgmEnabled, setBgmTheme, setBgmVolume, setSfxVolume, type BgmTheme, type CueKind } from "./audio";
 import type { ThreeFxEngine, ScreenPoint } from "./fx3d";
 import type { LiveKitMedia, MediaSnapshot } from "./live-media";
@@ -725,7 +726,7 @@ function useAppViewModel() {
     const justFinished = game.phase === "finished" && prev.phase !== "finished" && Boolean(game.winnerId);
     const challengeOutcome = game.loss?.outcome && game.loss.outcome !== prev.loss?.outcome ? game.loss.outcome : null;
     const iLost = !isSpectatorRef.current && game.winnerId !== myIdRef.current;
-    const blockHeld = Boolean(prev.pending?.blockerId) && prev.phase === "challenge" && game.turnNumber !== prev.turnNumber;
+    const blockHeld = blockHeldOnTransition(prev, game);
     const turnPassedToOther =
       game.phase === "action" && game.turnNumber !== prev.turnNumber && game.currentPlayerId !== null && game.currentPlayerId !== myIdRef.current && !blockHeld;
 
