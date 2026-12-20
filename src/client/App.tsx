@@ -1,4 +1,4 @@
-import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type RefObject } from "react";
 import {
   ArrowRight,
   BarChart3,
@@ -98,7 +98,8 @@ import {
 
 const LazyMatchSummary = lazy(() => import("./components/MatchSummary").then((m) => ({ default: m.MatchSummary })));
 
-const AppViewContext = createContext<ReturnType<typeof useAppViewModel> | null>(null);
+type AppViewModel = ReturnType<typeof useAppViewModel>;
+const AppViewContext = createContext<AppViewModel | null>(null);
 
 function useAppView() {
   const view = useContext(AppViewContext);
@@ -297,7 +298,7 @@ function useAppViewModel() {
   const [turnModalHidden, setTurnModalHidden] = useState(false);
   const [dealActive, setDealActive] = useState(false);
   const [unopenedSlots, setUnopenedSlots] = useState<number[]>([]);
-  const [replacementDraw, setReplacementDraw] = useState<{ slotIndex: number; role: RoleId; step: "draw" | "flip" | "done" } | null>(null);
+  const [replacementDraw, setReplacementDraw] = useState<{ id: number; slotIndex: number; role: RoleId } | null>(null);
   const [replacementQueue, setReplacementQueue] = useState<{ slotIndex: number; role: RoleId }[]>([]);
 
   const [toast, setToast] = useState<{ text: string; isError: boolean } | null>(null);
@@ -357,6 +358,7 @@ function useAppViewModel() {
   });
   const activeBluffRef = useRef(false);
   const activeChallengeRef = useRef(false);
+  const replacementDrawSequenceRef = useRef(0);
   // Mirror state into refs after every commit so callbacks, timers and socket
   // listeners always read the latest committed value (layout effects run before
   // passive effects and before control returns to the event loop).
@@ -919,7 +921,7 @@ function useAppViewModel() {
     if (dealActive || game?.phase === "finished" || replacementDraw || replacementQueue.length === 0) return;
     const [next, ...remaining] = replacementQueue;
     setReplacementQueue(remaining);
-    setReplacementDraw({ ...next, step: "draw" });
+    setReplacementDraw({ ...next, id: ++replacementDrawSequenceRef.current });
   }, [dealActive, game?.phase, replacementDraw, replacementQueue]);
 
   const saveSoloState = useCallback((eng: GameState, playerName: string, pCount: number, fSeat: number, matchId = soloMatchIdRef.current) => {
@@ -2087,6 +2089,344 @@ function LobbyScreen() {
   );
 }
 
+type ReplacementPhase = "draw" | "drawing" | "flip" | "revealing" | "revealed" | "done";
+
+const REPLACEMENT_STEP_COPY: Record<Lang, Record<ReplacementPhase, string>> = {
+  th: {
+    draw: "กดสุ่มจั่วไพ่ใบใหม่จากกองกลาง",
+    drawing: "ไพ่กำลังออกจากกอง…",
+    flip: "แตะที่หลังไพ่เพื่อพลิกเปิดดู",
+    revealing: "กำลังพลิกไพ่…",
+    revealed: "ไพ่ใบใหม่ของคุณ",
+    done: "ไพ่ใบใหม่ของคุณ",
+  },
+  en: {
+    draw: "Draw your replacement card",
+    drawing: "Drawing your replacement card…",
+    flip: "Tap the card back to flip it open",
+    revealing: "Turning over your card…",
+    revealed: "Your new influence card",
+    done: "Your new influence card",
+  },
+};
+
+function useSystemReduceMotion() {
+  const [reduced, setReduced] = useState(() =>
+    typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches),
+  );
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    if (!mediaQuery) return;
+    const syncPreference = () => setReduced(mediaQuery.matches);
+    syncPreference();
+    if (mediaQuery.addEventListener) mediaQuery.addEventListener("change", syncPreference);
+    else mediaQuery.addListener(syncPreference);
+    return () => {
+      if (mediaQuery.removeEventListener) mediaQuery.removeEventListener("change", syncPreference);
+      else mediaQuery.removeListener(syncPreference);
+    };
+  }, []);
+
+  return reduced;
+}
+
+type ReplacementMutableValue<T> = { current: T };
+
+function scheduleReplacementTimer(
+  timerIdsRef: ReplacementMutableValue<number[]>,
+  mountedRef: ReplacementMutableValue<boolean>,
+  callback: () => void,
+  delay: number,
+) {
+  let timerId = 0;
+  timerId = window.setTimeout(() => {
+    timerIdsRef.current = timerIdsRef.current.filter((id) => id !== timerId);
+    if (mountedRef.current) callback();
+  }, delay);
+  timerIdsRef.current.push(timerId);
+}
+
+type ReplacementRitualActionContext = {
+  slotIndex: number;
+  muted: boolean;
+  reduceMotion: boolean;
+  setPhase: (phase: ReplacementPhase) => void;
+  setRoleVisible: (visible: boolean) => void;
+  onReveal: (slotIndex: number) => void;
+  actionLockedRef: ReplacementMutableValue<boolean>;
+  scheduleTimer: (callback: () => void, delay: number) => void;
+};
+
+function startReplacementDraw(context: ReplacementRitualActionContext) {
+  if (context.actionLockedRef.current) return;
+  context.actionLockedRef.current = true;
+  playCue("shuffle", context.muted);
+  if (context.reduceMotion) {
+    context.setPhase("flip");
+    context.actionLockedRef.current = false;
+    return;
+  }
+  context.setPhase("drawing");
+  context.scheduleTimer(() => {
+    context.setPhase("flip");
+    context.actionLockedRef.current = false;
+  }, 440);
+}
+
+function startReplacementFlip(context: ReplacementRitualActionContext) {
+  if (context.actionLockedRef.current) return;
+  context.actionLockedRef.current = true;
+  if (context.reduceMotion) {
+    playCue("reveal", context.muted);
+    context.onReveal(context.slotIndex);
+    context.setRoleVisible(true);
+    context.setPhase("done");
+    return;
+  }
+  context.setPhase("revealing");
+  context.scheduleTimer(() => {
+    playCue("reveal", context.muted);
+    context.onReveal(context.slotIndex);
+    context.setRoleVisible(true);
+    context.setPhase("revealed");
+    context.scheduleTimer(() => context.setPhase("done"), 320);
+  }, 560);
+}
+
+function getReplacementFocusTarget(
+  phase: ReplacementPhase,
+  refs: { heading: HTMLElement | null; control: HTMLElement | null; keep: HTMLElement | null },
+) {
+  if (phase === "draw" || phase === "flip") return refs.control;
+  if (phase === "done") return refs.keep;
+  return refs.heading;
+}
+
+function useReplacementRitual(draw: { slotIndex: number; role: RoleId }, muted: boolean, reduceMotion: boolean, onReveal: (slotIndex: number) => void) {
+  const [phase, setPhase] = useState<ReplacementPhase>("draw");
+  const [roleVisible, setRoleVisible] = useState(false);
+  const systemReduceMotion = useSystemReduceMotion();
+  const timerIdsRef = useRef<number[]>([]);
+  const actionLockedRef = useRef(false);
+  const mountedRef = useRef(false);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const controlRef = useRef<HTMLButtonElement | null>(null);
+  const keepRef = useRef<HTMLButtonElement | null>(null);
+  const effectiveReduceMotion = reduceMotion || systemReduceMotion;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      for (const timerId of timerIdsRef.current) window.clearTimeout(timerId);
+      timerIdsRef.current = [];
+      actionLockedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    getReplacementFocusTarget(phase, {
+      heading: headingRef.current,
+      control: controlRef.current,
+      keep: keepRef.current,
+    })?.focus({ preventScroll: true });
+  }, [phase]);
+
+  const scheduleTimer = (callback: () => void, delay: number) => {
+    scheduleReplacementTimer(timerIdsRef, mountedRef, callback, delay);
+  };
+  const context = { slotIndex: draw.slotIndex, muted, reduceMotion: effectiveReduceMotion, setPhase, setRoleVisible, onReveal, actionLockedRef, scheduleTimer };
+
+  return {
+    phase,
+    roleVisible,
+    effectiveReduceMotion,
+    headingRef,
+    controlRef,
+    keepRef,
+    drawCard: () => startReplacementDraw(context),
+    flipCard: () => startReplacementFlip(context),
+  };
+}
+
+function ReplacementDrawStack({
+  lang,
+  phase,
+  reduceMotion,
+  buttonRef,
+  onDraw,
+}: {
+  lang: Lang;
+  phase: ReplacementPhase;
+  reduceMotion: boolean;
+  buttonRef: RefObject<HTMLButtonElement | null>;
+  onDraw: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      ref={buttonRef}
+      className={`deck-draw-stack holo-card${phase === "drawing" ? " is-drawing" : ""}`}
+      disabled={phase === "drawing"}
+      data-no-tap
+      onPointerMove={(event) => holoPointerMove(event, reduceMotion)}
+      onPointerLeave={holoPointerLeave}
+      onClick={onDraw}
+    >
+      <span className="deck-draw-stack__shadow" aria-hidden="true" />
+      <span className="deck-draw-stack__mid" aria-hidden="true" />
+      <span className="deck-draw-stack__top">
+        <span className="holo-sheen" aria-hidden="true" />
+        <span className="holo-glare" aria-hidden="true" />
+        <span className="replacement-gold-sweep" aria-hidden="true" />
+        <span className="deck-back-card__crest"><Crown size={24} /></span>
+        <strong>{lang === "th" ? "กดสุ่มจั่วไพ่" : "Draw card"}</strong>
+        <small>{lang === "th" ? "สับไพ่เดิมกลับกองแล้วจั่วใหม่" : "Shuffled back into deck"}</small>
+      </span>
+    </button>
+  );
+}
+
+function ReplacementFlipCard({
+  lang,
+  phase,
+  reduceMotion,
+  buttonRef,
+  onFlip,
+}: {
+  lang: Lang;
+  phase: ReplacementPhase;
+  reduceMotion: boolean;
+  buttonRef: RefObject<HTMLButtonElement | null>;
+  onFlip: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      ref={buttonRef}
+      className={`deck-back-card deck-back-card--modal holo-card replacement-card-back${phase === "revealing" ? " is-flipping" : ""}`}
+      disabled={phase === "revealing"}
+      aria-hidden={phase === "revealing" ? true : undefined}
+      data-no-tap
+      onPointerMove={(event) => holoPointerMove(event, reduceMotion)}
+      onPointerLeave={holoPointerLeave}
+      onClick={onFlip}
+    >
+      <span className="holo-sheen" aria-hidden="true" />
+      <span className="holo-glare" aria-hidden="true" />
+      <span className="replacement-gold-sweep" aria-hidden="true" />
+      <span className="deck-back-card__crest"><Crown size={26} /></span>
+      <span className="deck-back-card__label">{lang === "th" ? "แตะเพื่อพลิกดูไพ่" : "Tap to flip"}</span>
+    </button>
+  );
+}
+
+function ReplacementRoleFace({ role, lang, reduceMotion, isRevealing }: {
+  role: RoleId;
+  lang: Lang;
+  reduceMotion: boolean;
+  isRevealing: boolean;
+}) {
+  return (
+    <div className={`deal-flip-face draw-ritual-modal__revealed replacement-card-front${isRevealing ? " is-revealing" : ""}`}>
+      <RoleCard role={role} lang={lang} compact reduceMotion={reduceMotion} />
+      <div className="deal-aura replacement-draw-aura" style={{ "--role-color": ROLES[role].color } as CSSProperties} aria-hidden="true">
+        <i>✦</i><i>✦</i><i>•</i><i>✦</i><i>•</i><i>✦</i>
+      </div>
+    </div>
+  );
+}
+
+function ReplacementDrawStage({
+  draw,
+  lang,
+  phase,
+  roleVisible,
+  reduceMotion,
+  controlRef,
+  onDraw,
+  onFlip,
+}: {
+  draw: { role: RoleId };
+  lang: Lang;
+  phase: ReplacementPhase;
+  roleVisible: boolean;
+  reduceMotion: boolean;
+  controlRef: RefObject<HTMLButtonElement | null>;
+  onDraw: () => void;
+  onFlip: () => void;
+}) {
+  const showDrawStack = phase === "draw" || phase === "drawing";
+  const showFlipCard = phase === "flip" || phase === "revealing";
+  const showRoleFace = roleVisible && (phase === "revealed" || phase === "done");
+
+  return (
+    <div className="draw-ritual-modal__stage">
+      {showDrawStack && <ReplacementDrawStack lang={lang} phase={phase} reduceMotion={reduceMotion} buttonRef={controlRef} onDraw={onDraw} />}
+      {showFlipCard && <ReplacementFlipCard lang={lang} phase={phase} reduceMotion={reduceMotion} buttonRef={controlRef} onFlip={onFlip} />}
+      {showRoleFace && <ReplacementRoleFace role={draw.role} lang={lang} reduceMotion={reduceMotion} isRevealing={phase === "revealed"} />}
+    </div>
+  );
+}
+
+function ReplacementDrawModal({
+  draw,
+  lang,
+  muted,
+  reduceMotion,
+  onReveal,
+  onKeep,
+}: {
+  draw: { id: number; slotIndex: number; role: RoleId };
+  lang: Lang;
+  muted: boolean;
+  reduceMotion: boolean;
+  onReveal: (slotIndex: number) => void;
+  onKeep: () => void;
+}) {
+  const {
+    phase,
+    roleVisible,
+    effectiveReduceMotion,
+    headingRef,
+    controlRef,
+    keepRef,
+    drawCard,
+    flipCard,
+  } = useReplacementRitual(draw, muted, reduceMotion, onReveal);
+
+  return (
+    <ModalDialog className={`turn-modal draw-ritual-modal is-entering${effectiveReduceMotion ? " reduce-motion" : ""}`} labelledBy="draw-ritual-modal-title" layer="top">
+      <div className="draw-ritual-modal__head">
+        <span id="draw-ritual-modal-title" className="eyebrow">
+          {lang === "th" ? "ไพ่ทดแทน · จั่วใบใหม่" : "REPLACEMENT CARD · DRAW NEW CARD"}
+        </span>
+        <h3 ref={headingRef} tabIndex={-1} aria-live="polite" aria-atomic="true">
+          {REPLACEMENT_STEP_COPY[lang][phase]}
+        </h3>
+      </div>
+
+      <ReplacementDrawStage
+        draw={draw}
+        lang={lang}
+        phase={phase}
+        roleVisible={roleVisible}
+        reduceMotion={effectiveReduceMotion}
+        controlRef={controlRef}
+        onDraw={drawCard}
+        onFlip={flipCard}
+      />
+
+      {phase === "done" && (
+        <button type="button" ref={keepRef} className="button button--primary" onClick={onKeep}>
+          {lang === "th" ? "เก็บไพ่เข้ามือ" : "Keep in hand"} <ArrowRight size={16} />
+        </button>
+      )}
+    </ModalDialog>
+  );
+}
+
 function GameScreen() {
   const { lang, muted, reduceMotion, screen, soloFastBots, setSoloFastBots, autoPassChallenge, setAutoPassChallenge, name, roomId, myId, isHost, isSpectator, spectatorCount, livekitEnabled, lobby, lobbyFirstId, game, turnDeadline, afkIds, scores, roundNumber, seatReactions, setSeatReactions, selectedAction, setSelectedAction, selectedTarget, setSelectedTarget, setTurnModalHidden, dealActive, setDealActive, unopenedSlots, setUnopenedSlots, replacementDraw, setReplacementDraw, toast, setShowRules, setShowReference, media, matchDeltaRef, activeBluffRef, activeChallengeRef, t, handleInspectRole, chronicleItems, runSoloStep, sendRoom, restartGame, isWinner, myTurn, isMyAction, needsMyInput, showTurnModal, confirmLeaveAndRestart, handleToggleCamera, handleToggleMic, copyInviteLink, renderRoomUtilities } = useAppView();
   return (
@@ -2282,85 +2622,15 @@ function GameScreen() {
             )}
 
             {replacementDraw && !dealActive && !isWinner && (
-              <ModalDialog className="turn-modal draw-ritual-modal is-entering" labelledBy="draw-ritual-modal-title" layer="top">
-                  <div className="draw-ritual-modal__head">
-                    <span id="draw-ritual-modal-title" className="eyebrow">
-                      {lang === "th" ? "ไพ่ทดแทน · จั่วใบใหม่" : "REPLACEMENT CARD · DRAW NEW CARD"}
-                    </span>
-                    <h3>
-                      {replacementDraw.step === "draw"
-                        ? (lang === "th" ? "กดสุ่มจั่วไพ่ใบใหม่จากกองกลาง" : "Draw your replacement card")
-                        : replacementDraw.step === "flip"
-                          ? (lang === "th" ? "แตะที่หลังไพ่เพื่อพลิกเปิดดู" : "Tap the card back to flip it open")
-                          : (lang === "th" ? "ไพ่ใบใหม่ของคุณ" : "Your new influence card")}
-                    </h3>
-                  </div>
-
-                  <div className="draw-ritual-modal__stage">
-                    {replacementDraw.step === "draw" && (
-                      <button
-                        type="button"
-                        className="deck-draw-stack holo-card"
-                        data-no-tap
-                        onPointerMove={(e) => holoPointerMove(e, reduceMotion)}
-                        onPointerLeave={holoPointerLeave}
-                        onClick={() => {
-                          playCue("shuffle", muted);
-                          setReplacementDraw((cur) => (cur ? { ...cur, step: "flip" } : null));
-                        }}
-                      >
-                        <span className="deck-draw-stack__shadow" aria-hidden="true" />
-                        <span className="deck-draw-stack__mid" aria-hidden="true" />
-                        <span className="deck-draw-stack__top">
-                          <span className="holo-sheen" aria-hidden="true" />
-                          <span className="holo-glare" aria-hidden="true" />
-                          <span className="deck-back-card__crest"><Crown size={24} /></span>
-                          <strong>{lang === "th" ? "กดสุ่มจั่วไพ่" : "Draw card"}</strong>
-                          <small>{lang === "th" ? "สับไพ่เดิมกลับกองแล้วจั่วใหม่" : "Shuffled back into deck"}</small>
-                        </span>
-                      </button>
-                    )}
-
-                    {replacementDraw.step === "flip" && (
-                      <button
-                        type="button"
-                        className="deck-back-card deck-back-card--modal holo-card deal-flip-face-sm"
-                        data-no-tap
-                        onPointerMove={(e) => holoPointerMove(e, reduceMotion)}
-                        onPointerLeave={holoPointerLeave}
-                        onClick={() => {
-                          playCue("reveal", muted);
-                          setUnopenedSlots((cur) => cur.filter((i) => i !== replacementDraw.slotIndex));
-                          setReplacementDraw((cur) => (cur ? { ...cur, step: "done" } : null));
-                        }}
-                      >
-                        <span className="holo-sheen" aria-hidden="true" />
-                        <span className="holo-glare" aria-hidden="true" />
-                        <span className="deck-back-card__crest"><Crown size={26} /></span>
-                        <span className="deck-back-card__label">{lang === "th" ? "แตะเพื่อพลิกดูไพ่" : "Tap to flip"}</span>
-                      </button>
-                    )}
-
-                    {replacementDraw.step === "done" && (
-                      <div className="deal-flip-face draw-ritual-modal__revealed">
-                        <RoleCard role={replacementDraw.role} lang={lang} compact reduceMotion={reduceMotion} />
-                        <div className="deal-aura" style={{ "--role-color": ROLES[replacementDraw.role].color } as CSSProperties} aria-hidden="true">
-                          <i>✦</i><i>✦</i><i>•</i><i>✦</i><i>•</i><i>✦</i>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {replacementDraw.step === "done" && (
-                    <button
-                      type="button"
-                      className="button button--primary"
-                      onClick={() => setReplacementDraw(null)}
-                    >
-                      {lang === "th" ? "เก็บไพ่เข้ามือ" : "Keep in hand"} <ArrowRight size={16} />
-                    </button>
-                  )}
-              </ModalDialog>
+              <ReplacementDrawModal
+                key={replacementDraw.id}
+                draw={replacementDraw}
+                lang={lang}
+                muted={muted}
+                reduceMotion={reduceMotion}
+                onReveal={(slotIndex) => setUnopenedSlots((cur) => cur.filter((i) => i !== slotIndex))}
+                onKeep={() => setReplacementDraw(null)}
+              />
             )}
 
             {dealActive && (
