@@ -574,3 +574,29 @@ test("a spectator who joins after the round ends keeps everyone on the match sum
     await child.exited;
   }
 }, 60_000);
+
+test("an unusable ROOMS_DB_PATH starts the server without persistence instead of crashing", async () => {
+  const port = 45000 + Math.floor(Math.random() * 12000);
+  const base = `http://127.0.0.1:${port}`;
+  const child = Bun.spawn(["bun", "src/server/server.ts"], {
+    cwd: process.cwd(),
+    env: { ...process.env, PORT: String(port), ROOMS_DB_PATH: "/dev/null/nested/rooms.sqlite", LIVEKIT_URL: "", LIVEKIT_API_KEY: "", LIVEKIT_API_SECRET: "" },
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  const clients: ReturnType<typeof roomClient>[] = [];
+  try {
+    await waitForServer(base, child);
+    const host = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(host);
+    await host.opened;
+    host.send({ type: "create", name: "NoDisk" });
+    const joined = await host.wait("joined");
+    expect(typeof joined.roomId).toBe("string");
+  } finally {
+    for (const client of clients) {
+      try { client.socket.close(); } catch {}
+    }
+    child.kill();
+    await child.exited;
+  }
+});
