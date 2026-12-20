@@ -252,6 +252,12 @@ svg { display: block; }
   content: ""; width: 7px; height: 7px; border-radius: 999px; background: var(--neutral-88);
 }
 .role-carousel__dot.is-active::before { width: 20px; background: var(--gold-hi); }
+/* Morse-style hand-off (react-native-page-indicator): the active pill shrinks back into its dot while the newly active
+   dot grows into the pill, both on the same ease-out, so nothing travels. Width and colour only, never a transform:
+   at rest the shapes sit on whole pixels and stay sharp. */
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.reduce-motion) .role-carousel__dot::before { transition: width 500ms cubic-bezier(.215, .61, .355, 1), background-color 500ms cubic-bezier(.215, .61, .355, 1); }
+}
 
 .card-viewer__nav {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
