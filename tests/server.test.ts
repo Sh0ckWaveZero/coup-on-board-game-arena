@@ -506,3 +506,71 @@ test("resume requires the private session token, so a spectator cannot take over
     await child.exited;
   }
 });
+
+test("a spectator who joins after the round ends keeps everyone on the match summary and is seated by the rematch", async () => {
+  const port = 45000 + Math.floor(Math.random() * 12000);
+  const base = `http://127.0.0.1:${port}`;
+  const child = Bun.spawn(["bun", "src/server/server.ts"], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      PORT: String(port),
+      ROOMS_DB_PATH: ":memory:",
+      LIVEKIT_URL: "",
+      LIVEKIT_API_KEY: "",
+      LIVEKIT_API_SECRET: "",
+      AFK_ACTION_MS: "20",
+      AFK_RESPONSE_MS: "20",
+      AFK_CHOICE_MS: "20",
+      AFK_MAX_STRIKES: "1",
+      AFK_AUTOBOT_DELAY_MS: "1",
+    },
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  const clients: ReturnType<typeof roomClient>[] = [];
+  try {
+    await waitForServer(base, child);
+    const host = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(host);
+    await host.opened;
+    host.send({ type: "create", name: "Host" });
+    const joined = await host.wait("joined");
+    host.send({ type: "add-bot" });
+    await host.wait("lobby", (m) => Array.isArray(m.players) && m.players.length === 2);
+    host.send({ type: "start", firstPlayerId: joined.playerId });
+
+    // The idle host becomes an Auto-Bot after one timeout, so the round plays itself out.
+    let finished: Msg | null = null;
+    const deadline = Date.now() + 40_000;
+    while (!finished && Date.now() < deadline) {
+      finished = await host.wait("state", (m) => (m.state as GameView).phase === "finished").catch(() => null);
+    }
+    expect(finished).not.toBeNull();
+
+    const guest = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(guest);
+    await guest.opened;
+    guest.send({ type: "spectate", roomId: joined.roomId, name: "Latecomer" });
+    await guest.wait("joined", (m) => m.isSpectator === true);
+    guest.send({ type: "join-as-player" });
+    const seated = await guest.wait("joined", (m) => m.isSpectator === false);
+    expect(typeof seated.sessionToken).toBe("string");
+    const guestView = await guest.wait("state");
+    expect((guestView.state as GameView).phase).toBe("finished");
+
+    const hostGotLobby = await Promise.race([
+      host.wait("lobby", (m) => (m.players as { name: string }[]).some((p) => p.name === "Latecomer")).then(() => true, () => false),
+      Bun.sleep(700).then(() => false),
+    ]);
+    expect(hostGotLobby).toBe(false);
+
+    host.send({ type: "rematch", firstPlayerId: joined.playerId, turnTimeoutSec: 0 });
+    const rematch = await guest.wait("state", (m) => (m.state as GameView).phase !== "finished");
+    expect((rematch.state as GameView).players.map((p) => p.id)).toContain(String(seated.playerId));
+  } finally {
+    for (const client of clients) {
+      try { client.socket.close(); } catch {}
+    }
+    child.kill();
+    await child.exited;
+  }
+}, 60_000);

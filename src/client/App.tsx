@@ -1457,7 +1457,8 @@ function useAppViewModel() {
         activeChallengeRef.current = false;
       }
     }
-    if (game.phase === "finished" && game.winnerId) {
+    // A player who joined after the round ended still sees its summary, but it was not their match to record.
+    if (game.phase === "finished" && game.winnerId && game.players.some((p) => p.id === myId)) {
       const key = roomId
         ? `room:${roomId}:r${roundNumber}:t${game.turnNumber}:w${game.winnerId}`
         : (soloMatchIdRef.current || `solo:t${game.turnNumber}:w${game.winnerId}`);

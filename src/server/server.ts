@@ -807,10 +807,7 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
           wins: 0,
         };
         room.players.push(joinedPlayer);
-        if (room.game?.phase === "finished") {
-          room.game = null;
-          clearTurnTimer(room);
-        }
+        // Keep a finished game in place so the others stay on their match summary; the next start/rematch seats this player.
         attachPlayer(socket, room, joinedPlayer);
         return;
       }
