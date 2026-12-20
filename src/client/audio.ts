@@ -1,9 +1,9 @@
 // Court-intrigue sound design, synthesized with Web Audio.
 //
 // Signal flow:
-//   cue voices -> sfxBus --------------------------> master -> limiter -> destination
-//              \-> reverbSend -> hall (convolver) -/
-//   court BGM / fallback drone -> bgmBus ----------/
+//   cue voices -> sfxBus (SFX volume) ----------------------> master -> limiter -> soft clip -> destination
+//              \-> reverbSend -> sfxHall -> return -> sfxBus
+//   court BGM / fallback drone -> bgmBus -> bgmHall -> return -> master
 // The space theme streams an <audio> element and is levelled by element volume.
 
 // Universfield, "Coin drop metallic clink sound effect" (Pixabay item 229314).
@@ -137,27 +137,30 @@ function getMixer(ctx: AudioContext): Mixer {
   master.gain.value = 1;
   master.connect(limiter);
 
-  const hall = ctx.createConvolver();
-  hall.buffer = buildHallImpulse(ctx);
-  const hallReturn = ctx.createGain();
-  hallReturn.gain.value = 0.32;
-  hall.connect(hallReturn).connect(master);
-
-  // Tracks the SFX volume so the hall tail follows the dry signal.
-  const reverbSend = ctx.createGain();
-  reverbSend.gain.value = sfxVolume;
-  reverbSend.connect(hall);
+  const impulse = buildHallImpulse(ctx);
 
   const sfx = ctx.createGain();
   sfx.gain.value = sfxVolume;
   sfx.connect(master);
 
+  // Each bus owns its hall and returns it through the bus fader, so muting
+  // SFX also silences a tail that is still ringing, without touching music.
+  const sfxHall = ctx.createConvolver();
+  sfxHall.buffer = impulse;
+  const sfxHallReturn = ctx.createGain();
+  sfxHallReturn.gain.value = 0.32;
+  sfxHall.connect(sfxHallReturn).connect(sfx);
+  const reverbSend = ctx.createGain();
+  reverbSend.connect(sfxHall);
+
   const bgm = ctx.createGain();
   bgm.gain.value = 0.0001;
   bgm.connect(master);
-  const bgmToHall = ctx.createGain();
-  bgmToHall.gain.value = 0.35;
-  bgm.connect(bgmToHall).connect(hall);
+  const bgmHall = ctx.createConvolver();
+  bgmHall.buffer = impulse;
+  const bgmHallReturn = ctx.createGain();
+  bgmHallReturn.gain.value = 0.32 * 0.35;
+  bgm.connect(bgmHall).connect(bgmHallReturn).connect(master);
 
   const noiseLen = Math.floor(ctx.sampleRate * 1.2);
   const noise = ctx.createBuffer(1, noiseLen, ctx.sampleRate);
@@ -173,7 +176,6 @@ export function setSfxVolume(vol: number): void {
   if (mixer) {
     const now = mixer.ctx.currentTime;
     mixer.sfx.gain.setTargetAtTime(sfxVolume, now, 0.03);
-    mixer.reverbSend.gain.setTargetAtTime(sfxVolume, now, 0.03);
   }
 }
 
