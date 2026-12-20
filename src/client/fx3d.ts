@@ -252,6 +252,8 @@ function makeBeamTexture(): CanvasTexture {
 
 /** Frame interval of the ambient embers when nothing else animates: they drift slowly, so 30 fps looks the same at half the GPU work. */
 const AMBIENT_FRAME_MS = 1000 / 30;
+/** Longest the effects wait for their shaders to compile in the background before drawing anyway. */
+const COMPILE_WAIT_MS = 3000;
 
 export class ThreeFxEngine {
   private renderer: WebGLRenderer | null = null;
@@ -269,6 +271,10 @@ export class ThreeFxEngine {
   private coarsePointer = false;
   private onResizeBound: () => void;
   private onVisibilityBound: () => void;
+  /** One never-drawn stand-in per effect, kept alive so the shaders compiled for them stay cached. */
+  private warmupObjects: Object3D[] = [];
+  /** True while the stand-ins' shaders compile in the background: nothing is drawn until they are ready. */
+  private compiling = false;
 
   private coinGeo = new CylinderGeometry(13, 13, 3.8, 8);
   private coinInnerGeo = new CylinderGeometry(9.4, 9.4, 4.15, 8);
@@ -319,6 +325,7 @@ export class ThreeFxEngine {
 
       this.resize();
       if (!this.coarsePointer) this.initAmbientEmbers();
+      this.warmUpEffects();
       window.addEventListener("resize", this.onResizeBound);
       document.addEventListener("visibilitychange", this.onVisibilityBound);
       this.syncLoopState();
@@ -343,7 +350,7 @@ export class ThreeFxEngine {
   }
 
   private syncLoopState(): void {
-    if (!this.renderer) return;
+    if (!this.renderer || this.compiling) return;
     if (this.shouldRunLoop()) {
       this.renderer.domElement.style.display = "block";
       if (!this.raf) {
@@ -382,6 +389,68 @@ export class ThreeFxEngine {
     this.reducedMotion = value;
     if (this.ambientEmbers) this.ambientEmbers.visible = this.shouldRunEmbers();
     this.syncLoopState();
+  }
+
+  /**
+   * The GPU prepares a shader the first time a material is drawn, and the thread waits for it: measured
+   * at 100 to 450 ms on a desktop, once per kind of effect, in the middle of the action that shows it.
+   * So one of every effect is built here, out of sight. Their shaders compile in the background while
+   * the deal ritual is still on screen, and one hidden frame makes the GPU finish preparing them.
+   */
+  private warmUpEffects(): void {
+    const renderer = this.renderer;
+    if (!renderer || this.reducedMotion) return;
+    this.compiling = true;
+    const fixed = new Set(this.scene.children);
+    const far: ScreenPoint = { x: -9000, y: -9000 };
+    try {
+      this.spawnCoins(far, far, 1, "gain");
+      this.spawnCoins(far, far, 1, "steal");
+      this.spawnCoins(far, far, 1, "loss");
+      this.spawnCoup(far, far);
+      this.spawnAssassinate(far, far);
+      this.spawnAssassinateSlash(far);
+      this.spawnSteal(far, far);
+      this.spawnChallenge(far, far);
+      this.spawnBlockShield(far);
+      this.spawnRoleAura(far, 0xffffff);
+      this.spawnVictory(far);
+      this.spawnBurst(far, 0xffffff);
+      this.spawnShockwave(far, 0xffffff, 2.2, false);
+      this.spawnShockwave(far, 0xffffff, 2.2, true);
+      this.spawnFlash(far, 0xffffff);
+      this.spawnSigil(far, 0xffffff);
+      this.spawnShards(far, 0xffffff);
+      this.spawnAssassinateThreat(far);
+    } catch {
+      // A stand-in that cannot be built only means that effect compiles its shader on first use, as before.
+    }
+    // The stand-ins leave the scene after the hidden frame below. They stay alive for the life of the
+    // engine, because three.js keeps a compiled program only while some material still uses it.
+    this.warmupObjects = this.scene.children.filter((child) => !fixed.has(child));
+    this.animations.splice(0);
+    const compiling = renderer.compileAsync(this.scene, this.camera);
+    // Nothing is drawn before every shader has compiled: drawing a program that is not ready makes
+    // the thread wait for it. The first frame is drawn with the canvas still hidden and the stand-ins
+    // still in place, because the GPU also builds a program's render pipeline on first use.
+    // A lost context never reports readiness, hence the timer.
+    let finished = false;
+    const ready = () => {
+      if (finished) return;
+      finished = true;
+      if (this.renderer && this.warmupObjects.length) {
+        try {
+          this.renderer.render(this.scene, this.camera);
+        } catch {
+          // A stand-in that cannot be drawn is simply removed.
+        }
+        for (const object of this.warmupObjects) this.scene.remove(object);
+      }
+      this.compiling = false;
+      this.syncLoopState();
+    };
+    compiling.then(ready, ready);
+    window.setTimeout(ready, COMPILE_WAIT_MS);
   }
 
   private resize(): void {
@@ -1620,6 +1689,18 @@ export class ThreeFxEngine {
     document.removeEventListener("visibilitychange", this.onVisibilityBound);
     for (const anim of this.animations) anim.dispose();
     this.animations = [];
+    // The stand-ins share the six geometries disposed just below; everything else they hold was made for them.
+    const shared = new Set<BufferGeometry>([this.coinGeo, this.coinInnerGeo, this.ringGeo, this.hexRingGeo, this.planeGeo, this.shardGeo]);
+    for (const object of this.warmupObjects) {
+      object.traverse((child) => {
+        const drawable = child as Mesh;
+        const material = drawable.material as { dispose: () => void } | { dispose: () => void }[] | undefined;
+        if (Array.isArray(material)) for (const item of material) item.dispose();
+        else material?.dispose();
+        if (drawable.geometry && !shared.has(drawable.geometry)) drawable.geometry.dispose();
+      });
+    }
+    this.warmupObjects = [];
     this.coinGeo.dispose();
     this.coinInnerGeo.dispose();
     this.ringGeo.dispose();
