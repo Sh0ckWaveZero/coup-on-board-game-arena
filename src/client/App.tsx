@@ -1279,12 +1279,17 @@ function useAppViewModel() {
     };
   }, []);
 
-  // Restore session on reload (Online Room OR Solo Game). Runs once per page load: connectRoom changes identity
+  // Restore session on reload (Online Room OR Solo Game). Runs once per mount: connectRoom changes identity
   // whenever roomId changes, and re-running this after a declined resume would reconnect in a tight loop.
-  const sessionRestoreStartedRef = useRef(false);
+  // A remount (React StrictMode in development) runs it again, which is needed because the unmount cleanup
+  // above disposes the socket the first run opened.
+  const connectRoomRef = useRef(connectRoom);
+  connectRoomRef.current = connectRoom;
+  const saveSoloStateRef = useRef(saveSoloState);
+  saveSoloStateRef.current = saveSoloState;
   useEffect(() => {
-    if (sessionRestoreStartedRef.current) return;
-    sessionRestoreStartedRef.current = true;
+    const connectRoom = connectRoomRef.current;
+    const saveSoloState = saveSoloStateRef.current;
     const urlRoom = (new URL(location.href).searchParams.get("room") || "").trim().toUpperCase();
     const sessionRoom = (sessionStorage.getItem("court-room-id") || "").trim().toUpperCase();
     const sessionPlayer = sessionStorage.getItem("court-player-id");
@@ -1338,7 +1343,7 @@ function useAppViewModel() {
         sessionStorage.removeItem("court-solo-state");
       }
     }
-  }, [connectRoom, saveSoloState]);
+  }, []);
 
   const restartGame = useCallback(() => {
     window.clearTimeout(botTimerRef.current);
