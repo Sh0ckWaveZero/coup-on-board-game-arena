@@ -65,6 +65,7 @@ import {
   botChooseStartingFaction,
   botShouldChallenge,
 } from "../shared/bot";
+import { blockHeldOnTransition } from "./cues";
 import { playCue, setBgmEnabled, setBgmTheme, setBgmVolume, setSfxVolume, type BgmTheme, type CueKind } from "./audio";
 import type { ThreeFxEngine, ScreenPoint } from "./fx3d";
 import type { LiveKitMedia, MediaSnapshot } from "./live-media";
@@ -250,7 +251,7 @@ function useAppViewModel() {
   const [bgmVolume, setBgmVolumeState] = useState(() => storedVolume("court-bgm-volume", 45));
   const [bgmEnabled, setBgmOn] = useState(false);
   const [bgmTheme, setBgmThemeState] = useState<BgmTheme>(() =>
-    localStorage.getItem("court-bgm-theme") === "space" ? "space" : "town",
+    localStorage.getItem("court-bgm-theme") === "space" ? "space" : "court",
   );
 
   const [screen, setScreen] = useState<ScreenMode>("setup");
@@ -695,6 +696,7 @@ function useAppViewModel() {
     const gainers: { id: string; diff: number }[] = [];
     const losers: { id: string; diff: number }[] = [];
     const revealedIds: string[] = [];
+    const eliminatedIds: string[] = [];
 
     for (const p of game.players) {
       const before = prevById.get(p.id);
@@ -706,6 +708,7 @@ function useAppViewModel() {
       const prevRev = before.influence.filter((c) => c.faceUp).length;
       const nextRev = p.influence.filter((c) => c.faceUp).length;
       if (nextRev > prevRev) revealedIds.push(p.id);
+      if (nextRev > prevRev && nextRev === p.influence.length) eliminatedIds.push(p.id);
     }
 
     const isStealTransfer = gainers.length === 1 && losers.length === 1 && gainers[0].diff === losers[0].diff;
@@ -721,6 +724,11 @@ function useAppViewModel() {
     const newChallenge = (game.phase === "prove" || game.phase === "embezzleResponse") && prev.phase !== game.phase && game.currentChallenge ? game.currentChallenge : null;
     const newBlockerId = game.pending?.blockerId && game.pending.blockerId !== prev.pending?.blockerId ? game.pending.blockerId : null;
     const justFinished = game.phase === "finished" && prev.phase !== "finished" && Boolean(game.winnerId);
+    const challengeOutcome = game.loss?.outcome && game.loss.outcome !== prev.loss?.outcome ? game.loss.outcome : null;
+    const iLost = !isSpectatorRef.current && game.winnerId !== myIdRef.current;
+    const blockHeld = blockHeldOnTransition(prev, game);
+    const turnPassedToOther =
+      game.phase === "action" && game.turnNumber !== prev.turnNumber && game.currentPlayerId !== null && game.currentPlayerId !== myIdRef.current && !blockHeld;
 
     // 1. Play sounds synchronously (never cancelled by rAF or blocked by reduceMotion)
     const audibleReveals = revealedIds.filter((id) => !(assassinateLanded && game.loss?.playerId === id));
@@ -742,8 +750,14 @@ function useAppViewModel() {
       playCue("assassinateHit", mutedRef.current);
     }
     if (newChallenge) playCue("challenge", mutedRef.current);
+    // Embezzle claims having no Duke, so finding one (or conceding) exposes the claimant.
+    if (challengeOutcome === "challengerLost") playCue("proven", mutedRef.current);
+    else if (challengeOutcome) playCue("caught", mutedRef.current);
     if (newBlockerId) playCue("block", mutedRef.current);
-    if (justFinished) playCue("win", mutedRef.current);
+    if (blockHeld) playCue("blockHeld", mutedRef.current);
+    if (turnPassedToOther) playCue("turnPass", mutedRef.current);
+    if (justFinished) playCue(iLost ? "defeat" : "win", mutedRef.current);
+    else if (eliminatedIds.length > 0) playCue("eliminated", mutedRef.current);
 
     // Detect newly replaced hidden card (e.g. after proving a claim) so the player can flip it open
     if (game.phase === "finished") {
@@ -1704,10 +1718,10 @@ function useAppViewModel() {
                 <button
                   type="button"
                   className="audio-settings__toggle"
-                  aria-pressed={bgmTheme === "town"}
-                  onClick={() => setBgmThemeState("town")}
+                  aria-pressed={bgmTheme === "court"}
+                  onClick={() => setBgmThemeState("court")}
                 >
-                  {lang === "th" ? "เมือง RO" : "Fantasy Town"}
+                  {lang === "th" ? "ราชสำนัก" : "Royal Court"}
                 </button>
                 <button
                   type="button"

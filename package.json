@@ -8,7 +8,8 @@
     "build": "bun scripts/build.ts",
     "check": "tsc --noEmit",
     "test": "bun test",
-    "sim": "bun scripts/sim.ts"
+    "sim": "bun scripts/sim.ts",
+    "e2e": "bun run build && bun e2e/audio.e2e.ts"
   },
   "dependencies": {
     "livekit-client": "^2.15.0",
@@ -23,6 +24,7 @@
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@types/three": "^0.176.0",
+    "playwright-core": "^1.66.1",
     "typescript": "^5.8.3"
   }
 }
