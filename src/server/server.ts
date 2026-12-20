@@ -625,7 +625,6 @@ function attachSpectator(socket: ServerWebSocket<SocketData>, room: RoomRecord, 
     livekitEnabled: isLiveKitEnabled(),
   });
   if (room.game) {
-    persistRoom(room);
     safeSend(socket, {
       type: "state",
       state: viewGameForPlayer(room.game, spec.id),
