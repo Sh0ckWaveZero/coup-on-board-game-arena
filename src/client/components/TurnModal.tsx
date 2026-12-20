@@ -16,6 +16,7 @@ import { Coin3D } from "./Coin3D";
 import { ModalDialog } from "./ModalDialog";
 import { holoPointerLeave, holoPointerMove, RoleCard, RoleInsignia } from "./RoleCard";
 import { TurnTimerBadge } from "./TurnCountdown";
+import { factionColor, roleColor } from "../theme";
 
 function selectKeptRoles(indices: number[], pool: { key: number; role: RoleId }[], expectedCount: number): RoleId[] | null {
   const roles = indices.map((key) => pool.find((card) => card.key === key)?.role).filter((role): role is RoleId => Boolean(role));
@@ -140,7 +141,7 @@ function ActionPanel({ game, lang, reduceMotion, forced, handCoins, availableAct
                   const costs = getActionCost(action.id);
                   const unavailable = isActionUnavailable(action);
                   const selected = effectiveAction.id === action.id;
-                  const roleColor = action.role ? ROLES[action.role].color : "#d4c48d";
+                  const actionColor = action.role ? roleColor(action.role) : "var(--action-plain)";
                   const hasRole = Boolean(action.role && hiddenCards.some((c) => c.role === action.role));
                   const quickStat =
                     action.id === "income"
@@ -169,7 +170,7 @@ function ActionPanel({ game, lang, reduceMotion, forced, handCoins, availableAct
                       key={action.id}
                       type="button"
                       className={`action-card${selected ? " is-selected" : ""}${unavailable ? " is-unavailable" : ""}${hasRole ? " is-owned-role" : ""}`}
-                      style={{ "--role-color": roleColor } as CSSProperties}
+                      style={{ "--role-color": actionColor } as CSSProperties}
                       disabled={unavailable}
                       aria-pressed={selected}
                       onClick={() => onSelectAction(action.id)}
@@ -187,7 +188,7 @@ function ActionPanel({ game, lang, reduceMotion, forced, handCoins, availableAct
                         }
                       }}
                     >
-                      <span className={`action-seal${action.role ? "" : " action-seal--plain"}`} style={{ "--role-color": roleColor } as CSSProperties}>
+                      <span className={`action-seal${action.role ? "" : " action-seal--plain"}`} style={{ "--role-color": actionColor } as CSSProperties}>
                         {action.role ? <RoleInsignia role={action.role} /> : action.id === "income" ? <Coin3D size={22} reduceMotion={reduceMotion} /> : action.id === "coup" ? <Zap size={18} /> : <Crown size={18} />}
                       </span>
                       <span className="action-card__body">
@@ -430,7 +431,7 @@ function ChallengeResponsePanel({ game, viewerId, lang, t, onChallenge }: TurnRe
                 return (
                   <div className="decision-panel decision-panel--prompt">
                     <div className="decision-copy">
-                      <span className="decision-kicker" style={{ color: isEmbezzle ? "#d5b46c" : roleObj.color }}>
+                      <span className="decision-kicker" style={{ color: isEmbezzle ? "var(--kicker-gold)" : roleColor(game.challengeRole) }}>
                         {isEmbezzle
                           ? (lang === "th" ? "ท้าทายการยักยอก · อ้างว่าไม่มี Duke" : "CHALLENGE EMBEZZLEMENT · CLAIMS NO DUKE")
                           : `${isBlock ? t("block") : t("challenge")} · ${roleObj.name}`}
@@ -444,7 +445,7 @@ function ChallengeResponsePanel({ game, viewerId, lang, t, onChallenge }: TurnRe
                           <>
                             <strong className="log-player">{claimant?.name}</strong>{" "}
                             {lang === "th" ? "อ้าง " : "claims "}
-                            <span className="log-role" style={{ "--role-color": roleObj.color } as CSSProperties}>{roleObj.name}</span>{" "}
+                            <span className="log-role" style={{ "--role-color": roleColor(game.challengeRole) } as CSSProperties}>{roleObj.name}</span>{" "}
                             {lang === "th" ? "เพื่อ " : "to "}
                             {lang === "th" ? actionPhraseTh : actionPhraseEn}
                           </>
@@ -482,7 +483,7 @@ function EmbezzleResponsePanel({ game, viewerId, lang, onEmbezzleResponse }: Tur
 {game.phase === "embezzleResponse" && game.currentChallenge?.context === "embezzle" && game.currentChallenge.claimantId === viewerId && (() => (
                 <div className="decision-panel decision-panel--stack">
                   <div className="decision-copy">
-                    <span className="decision-kicker" style={{ color: "#d5b46c" }}>
+                    <span className="decision-kicker" style={{ color: "var(--kicker-gold)" }}>
                       {lang === "th" ? "ตอบคำท้า Embezzle" : "ANSWER THE EMBEZZLE CHALLENGE"}
                     </span>
                     <h3>{lang === "th" ? "คุณไม่มี Duke จะเปิดไพ่หรือยอมแพ้คำท้า?" : "You have no Duke. Show your cards or concede?"}</h3>
@@ -566,7 +567,7 @@ function LoseInfluenceResponsePanel({ game, lang, reduceMotion, hiddenCards, onL
                 return (
                   <div className="decision-panel decision-panel--stack">
                     <div className="decision-copy">
-                      <span className="decision-kicker" style={{ color: "#ef6c5d" }}>
+                      <span className="decision-kicker" style={{ color: "var(--attack)" }}>
                         {lang === "th" ? "เสียไพ่ 1 ใบ" : "LOSE AN INFLUENCE"}
                       </span>
                       <h3>{reasonTitle}</h3>
@@ -596,7 +597,7 @@ function ExamineSelectResponsePanel({ game, viewerId, lang, reduceMotion, hidden
                 return (
                   <div className="decision-panel decision-panel--stack">
                     <div className="decision-copy">
-                      <span className="decision-kicker" style={{ color: ROLES.inquisitor.color }}>
+                      <span className="decision-kicker" style={{ color: roleColor("inquisitor") }}>
                         {ROLES.inquisitor.name} · {lang === "th" ? "เลือกไพ่ให้ตรวจ" : "CHOOSE A CARD TO SHOW"}
                       </span>
                       <h3>
@@ -629,7 +630,7 @@ function ExamineResponsePanel({ game, lang, reduceMotion, onExamine }: TurnRespo
                 return (
                   <div className="decision-panel decision-panel--stack">
                     <div className="decision-copy">
-                      <span className="decision-kicker" style={{ color: ROLES.inquisitor.color }}>
+                      <span className="decision-kicker" style={{ color: roleColor("inquisitor") }}>
                         {ROLES.inquisitor.name} · {lang === "th" ? "ตรวจไพ่คู่แข่ง" : "EXAMINE CARD"}
                       </span>
                       <h3>
@@ -839,7 +840,7 @@ function TurnHeader({ game, hand, handCoins, isMyAction, effectiveAction, blockR
                   key={card.index}
                   type="button"
                   className={`turn-modal__pill${card.faceUp ? " is-revealed" : ""}${isMatching ? " is-matching" : ""}`}
-                  style={{ "--role-color": ROLES[card.role].color } as CSSProperties}
+                  style={{ "--role-color": roleColor(card.role) } as CSSProperties}
                   onClick={() => onInspectRole(card.role)}
                   title={`${t("inspectCard")}: ${ROLES[card.role].name}`}
                 >
@@ -887,13 +888,13 @@ function FactionChoice({ lang, reduceMotion, onChooseFaction }: { lang: Lang; re
   return (
     <section className="decision-panel decision-panel--stack decision-panel--allegiance">
       <div className="decision-copy">
-        <span className="decision-kicker" style={{ color: "#d5b46c" }}>REFORMATION · ALLEGIANCE</span>
+        <span className="decision-kicker" style={{ color: "var(--kicker-gold)" }}>REFORMATION · ALLEGIANCE</span>
         <h2>{th ? "เลือกฝ่ายเริ่มต้น" : "Choose your allegiance"}</h2>
         <p>{th ? "คุณเป็นผู้เล่นคนแรก เลือก Loyalist หรือ Reformist แล้วผู้เล่นที่เหลือจะสลับฝ่ายตามลำดับ" : "As the first player, choose Loyalist or Reformist. The remaining players will alternate factions in turn order."}</p>
       </div>
       <div className="decision-buttons allegiance-choice-grid">
-        {card("loyalist", "Loyalist", "#d64a42", "ฝ่ายผู้ภักดี")}
-        {card("reformist", "Reformist", "#43bde3", "ฝ่ายปฏิรูป")}
+        {card("loyalist", "Loyalist", factionColor("loyalist"), "ฝ่ายผู้ภักดี")}
+        {card("reformist", "Reformist", factionColor("reformist"), "ฝ่ายปฏิรูป")}
       </div>
     </section>
   );

@@ -4,6 +4,7 @@ import { ROLES, TEXT, type GameView, type Lang } from "../../shared/engine";
 import { playCue } from "../audio";
 import { applyHoloAtPoint, clearHoloTilt, getStoredGyroEnabled, isGyroGranted, subscribeGyroTilt } from "../gyro";
 import { holoPointerLeave, holoPointerMove, RoleCard } from "./RoleCard";
+import { roleColor } from "../theme";
 
 function drawCitadel(canvas: HTMLCanvasElement, started: number, duration: number, still: boolean) {
   const ctx = canvas.getContext("2d");
@@ -286,7 +287,7 @@ function FlipCard({ card, index, flipped, lang, muted, reduceMotion, onFlip }: {
       ) : (
         <div className="deal-flip-face">
           <RoleCard role={card.role} lang={lang} compact reduceMotion={reduceMotion} />
-          <div className="deal-aura" style={{ "--role-color": ROLES[card.role].color } as React.CSSProperties} aria-hidden="true">
+          <div className="deal-aura" style={{ "--role-color": roleColor(card.role) } as React.CSSProperties} aria-hidden="true">
             <i>✦</i><i>✦</i><i>•</i><i>✦</i><i>•</i><i>✦</i>
           </div>
         </div>

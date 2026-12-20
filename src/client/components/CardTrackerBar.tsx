@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import { REFORMATION_ROLE_IDS, ROLE_IDS, ROLES, roleCopiesCount, type GameView, type Lang, type RoleId } from "../../shared/engine";
 import { RoleInsignia } from "./RoleCard";
+import { roleColor } from "../theme";
 
 export function CardTrackerBar({
   game,
@@ -44,7 +45,7 @@ export function CardTrackerBar({
               key={role}
               type="button"
               className={`tracker-pill${allDead ? " is-exhausted" : dead > 0 ? " has-dead" : ""}`}
-              style={{ "--role-color": ROLES[role].color } as CSSProperties}
+              style={{ "--role-color": roleColor(role) } as CSSProperties}
               onClick={() => onInspectRole(role)}
               title={
                 lang === "th"

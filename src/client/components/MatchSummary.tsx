@@ -1,6 +1,7 @@
 import { useMemo, useState, type CSSProperties } from "react";
 import { Award, Crown, Shield, Sparkles, Swords, Zap } from "lucide-react";
 import { ALL_ROLE_IDS, formatLog, ROLES, type GameView, type Lang } from "../../shared/engine";
+import { roleColor } from "../theme";
 
 interface PlayerStats {
   id: string;
@@ -49,7 +50,7 @@ function classifyMoment(rawLine: string): { kind: string; tag: string; isKey: bo
 
 function renderFormattedLine(rawLine: string, lang: Lang, playerNames: string[]) {
   const text = formatLog(rawLine, lang);
-  const roleMap = new Map(ALL_ROLE_IDS.map((id) => [ROLES[id].name, ROLES[id].color]));
+  const roleMap = new Map(ALL_ROLE_IDS.map((id) => [ROLES[id].name, roleColor(id)]));
   const sortedNames = [...new Set(playerNames.filter(Boolean))].sort((a, b) => b.length - a.length);
   const escapedNames = sortedNames.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const rolePattern = ALL_ROLE_IDS.map((id) => ROLES[id].name).join("|");
@@ -240,7 +241,7 @@ function StandingInfluence({ player, stats, lang }: {
   return (
     <div className="summary-standing__roles">
       {player.influence.map((card) => card.role ? (
-        <span key={card.index} className={`summary-role-chip${card.faceUp ? " is-lost" : ""}`} style={{ "--role-color": ROLES[card.role].color } as CSSProperties}>
+        <span key={card.index} className={`summary-role-chip${card.faceUp ? " is-lost" : ""}`} style={{ "--role-color": roleColor(card.role) } as CSSProperties}>
           {ROLES[card.role].name}
         </span>
       ) : null)}
