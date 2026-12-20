@@ -3,7 +3,8 @@
 // Signal flow:
 //   cue voices -> sfxBus (SFX volume) ----------------------> master -> limiter -> soft clip -> destination
 //              \-> reverbSend -> sfxHall -> return -> sfxBus
-//   court BGM / fallback drone -> bgmBus -> bgmHall -> return -> master
+//   court BGM / fallback drone -> bgmIn -> bgmBus (music volume) ----------> master
+//                                       \-> bgmHall -> return -> bgmBus
 // The space theme streams an <audio> element and is levelled by element volume.
 
 // Universfield, "Coin drop metallic clink sound effect" (Pixabay item 229314).
@@ -44,7 +45,10 @@ interface Mixer {
   ctx: AudioContext;
   sfx: GainNode;
   reverbSend: GainNode;
+  /** Music fader: volume, ducking and fades act here, after the reverb return. */
   bgm: GainNode;
+  /** Pre-fader input that music voices connect to; it also feeds the music hall. */
+  bgmIn: GainNode;
   noise: AudioBuffer;
 }
 
@@ -156,18 +160,20 @@ function getMixer(ctx: AudioContext): Mixer {
   const bgm = ctx.createGain();
   bgm.gain.value = 0.0001;
   bgm.connect(master);
+  const bgmIn = ctx.createGain();
+  bgmIn.connect(bgm);
   const bgmHall = ctx.createConvolver();
   bgmHall.buffer = impulse;
   const bgmHallReturn = ctx.createGain();
   bgmHallReturn.gain.value = 0.32 * 0.35;
-  bgm.connect(bgmHall).connect(bgmHallReturn).connect(master);
+  bgmIn.connect(bgmHall).connect(bgmHallReturn).connect(bgm);
 
   const noiseLen = Math.floor(ctx.sampleRate * 1.2);
   const noise = ctx.createBuffer(1, noiseLen, ctx.sampleRate);
   const nd = noise.getChannelData(0);
   for (let i = 0; i < noiseLen; i += 1) nd[i] = Math.random() * 2 - 1;
 
-  mixer = { ctx, sfx, reverbSend, bgm, noise };
+  mixer = { ctx, sfx, reverbSend, bgm, bgmIn, noise };
   return mixer;
 }
 
@@ -953,7 +959,7 @@ function startCourtBgm(ctx: AudioContext): void {
     const step = n % 64;
     const bar = COURT_BARS[Math.floor(step / 8)];
     const beat = step % 8;
-    const v: Voice = { ctx, t: when, dry: m.bgm, wet: m.bgm, count: 1 };
+    const v: Voice = { ctx, t: when, dry: m.bgmIn, wet: m.bgmIn, count: 1 };
     const accent = beat === 0 ? 1 : beat === 4 ? 0.85 : 0.65;
     harpsichord(v, bar.arp[COURT_ARP_ORDER[beat]], when, 0.07 * accent * rand(0.9, 1.05), 1.0, 0);
     if (beat === 0 || beat === 4) pizz(v, bar.bass, when, 0.16, 0);
@@ -983,7 +989,7 @@ function startDrone(ctx: AudioContext): void {
   filter.type = "lowpass";
   filter.frequency.value = 280;
   filter.Q.value = 1.4;
-  filter.connect(m.bgm);
+  filter.connect(m.bgmIn);
   const lfo = ctx.createOscillator();
   const lfoGain = ctx.createGain();
   lfo.frequency.value = 0.09;
@@ -1003,7 +1009,7 @@ function startDrone(ctx: AudioContext): void {
   const scale = [N.D4, N.F4, N.A4, N.C5, N.D5, N.E5];
   const harp = new Clock(ctx, 3.1, (n, when) => {
     if (!bgmEnabled) return;
-    tone({ ctx, t: when, dry: m.bgm, wet: m.bgm, count: 1 }, { type: "triangle", freq: scale[(n * 2 + (n % 3)) % scale.length], at: when, attack: 0.03, decay: 2.4, peak: 0.16 });
+    tone({ ctx, t: when, dry: m.bgmIn, wet: m.bgmIn, count: 1 }, { type: "triangle", freq: scale[(n * 2 + (n % 3)) % scale.length], at: when, attack: 0.03, decay: 2.4, peak: 0.16 });
   });
   harp.start();
   droneNodes = {
