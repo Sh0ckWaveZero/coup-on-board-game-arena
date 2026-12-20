@@ -10,7 +10,6 @@ import {
   FastForward,
   Globe,
   HelpCircle,
-  Layers,
   Lock,
   MessageCircle,
   Music2,
@@ -78,7 +77,7 @@ import { ModalDialog } from "./components/ModalDialog";
 import { ProfileModal } from "./components/ProfileModal";
 import { CardBack, FactionCard, holoPointerLeave, holoPointerMove, RoleCard, RoleInsignia, TreasuryReserveCard } from "./components/RoleCard";
 import { RoleCarousel } from "./components/RoleCarousel";
-import { RulesModal } from "./components/RulesModal";
+import { GalleryGuide, RulesModal } from "./components/RulesModal";
 import { SeatWaitBadge, TurnTimerBadge } from "./components/TurnCountdown";
 import { TurnModal } from "./components/TurnModal";
 import { createEmptyRoleClaims, loadPlayerStats, recordFinishedMatch, resetPlayerStats, type MatchDelta, type PlayerStats } from "./stats";
@@ -241,6 +240,11 @@ function gyroToggleLabel(lang: Lang, gyroGranted: boolean, gyroEnabled: boolean)
   return `Gyroscope: ${gyroEnabled ? "ON" : "OFF"}`;
 }
 
+function chatButtonLabel(lang: Lang, count: number) {
+  const badge = count > 99 ? "99+" : count;
+  return lang === "th" ? `เปิดแชต · ยังไม่ได้อ่าน ${badge} ข้อความ` : `Open chat · ${badge} unread`;
+}
+
 function useAppViewModel() {
   const [lang, setLang] = useState<Lang>(() => (localStorage.getItem("court-lang") === "th" ? "th" : "en"));
   const [muted, setMuted] = useState<boolean>(() => localStorage.getItem("court-muted") !== "false");
@@ -281,7 +285,6 @@ function useAppViewModel() {
   const [lobby, setLobby] = useState<LobbyData | null>(null);
   const [lobbyFirstId, setLobbyFirstId] = useState<string>("random");
   const [chatMessages, setChatMessages] = useState<ChatEntry[]>([]);
-  const [chatDraft, setChatDraft] = useState("");
   const [chatOpen, setChatOpen] = useState(false);
   const [unreadChat, setUnreadChat] = useState(0);
   const [matchHistory, setMatchHistory] = useState<MatchRecord[]>([]);
@@ -1020,9 +1023,15 @@ function useAppViewModel() {
     const sock = socketRef.current;
     if (!sock || sock.readyState !== WebSocket.OPEN) {
       showToast(t("reconnecting"));
-      return;
+      return false;
     }
-    sock.send(JSON.stringify({ type, ...payload }));
+    try {
+      sock.send(JSON.stringify({ type, ...payload }));
+      return true;
+    } catch {
+      showToast(t("reconnecting"));
+      return false;
+    }
   }, [showToast, t]);
 
   const sendReaction = useCallback((emoji: string) => {
@@ -1285,9 +1294,7 @@ function useAppViewModel() {
   // A remount (React StrictMode in development) runs it again, which is needed because the unmount cleanup
   // above disposes the socket the first run opened.
   const connectRoomRef = useRef(connectRoom);
-  connectRoomRef.current = connectRoom;
   const saveSoloStateRef = useRef(saveSoloState);
-  saveSoloStateRef.current = saveSoloState;
   useEffect(() => {
     const connectRoom = connectRoomRef.current;
     const saveSoloState = saveSoloStateRef.current;
@@ -1314,6 +1321,7 @@ function useAppViewModel() {
         connectRoom("resume", { roomId: urlRoom, sessionToken: savedToken, soft: true });
         return;
       }
+      return;
     }
     const savedSolo = sessionStorage.getItem("court-solo-state");
     if (savedSolo) {
@@ -1378,7 +1386,6 @@ function useAppViewModel() {
     setRoundNumber(1);
     setSeatReactions({});
     setChatMessages([]);
-    setChatDraft("");
     setChatOpen(false);
     setUnreadChat(0);
     setMatchHistory([]);
@@ -1587,14 +1594,15 @@ function useAppViewModel() {
     navigator.clipboard?.writeText(value).then(() => showToast(t("copied"), false)).catch(() => showToast(value, false));
   }, [roomId, showToast, t]);
 
-  const handleChatSubmit = useCallback((event: FormEvent<HTMLFormElement>) => {
+  /** Sends `draft` as a chat message and returns whether it went out, so the caller can clear its input. */
+  const handleChatSubmit = useCallback((event: FormEvent<HTMLFormElement>, draft: string): boolean => {
     event.preventDefault();
-    const text = chatDraft.trim().slice(0, 140);
-    if (!text || !roomId) return;
+    const text = draft.trim().slice(0, 140);
+    if (!text || !roomId) return false;
+    if (!sendRoom("chat", { text })) return false;
     playCue("chatSend", mutedRef.current);
-    sendRoom("chat", { text });
-    setChatDraft("");
-  }, [chatDraft, roomId, sendRoom]);
+    return true;
+  }, [roomId, sendRoom]);
 
   const renderRoomUtilities = useCallback(() => (
     <section className="room-utilities" aria-label={lang === "th" ? "ประวัติแมตช์" : "Match history"}>
@@ -1638,7 +1646,7 @@ function useAppViewModel() {
             <button
               type="button"
               className={`icon-button chat-topbar-btn${chatOpen ? " is-open" : ""}${unreadChat > 0 && !chatOpen ? " has-unread" : ""}`}
-              aria-label={chatOpen ? (lang === "th" ? "ปิดแชต" : "Close chat") : (lang === "th" ? "เปิดแชต" : "Open chat")}
+              aria-label={chatOpen ? (lang === "th" ? "ปิดแชต" : "Close chat") : chatButtonLabel(lang, unreadChat)}
               title={lang === "th" ? "แชตในห้อง" : "Room chat"}
               aria-expanded={chatOpen}
               onClick={() => {
@@ -1654,7 +1662,7 @@ function useAppViewModel() {
               )}
             </button>
           )}
-          <button type="button" className="icon-button" onClick={() => setLang((l) => (l === "en" ? "th" : "en"))} aria-label="Toggle language" title={lang === "en" ? "เปลี่ยนเป็นภาษาไทย" : "Switch to English"}>
+          <button type="button" className="icon-button" onClick={() => setLang((l) => (l === "en" ? "th" : "en"))} aria-label={lang === "en" ? "TH · Switch to Thai" : "EN · เปลี่ยนเป็นภาษาอังกฤษ"} title={lang === "en" ? "เปลี่ยนเป็นภาษาไทย" : "Switch to English"}>
             {lang === "en" ? "TH" : "EN"}
           </button>
           <details ref={audioMenuRef} className="audio-settings">
@@ -1773,7 +1781,7 @@ function useAppViewModel() {
   }, [roomId, setupTab, screen, chatOpen, unreadChat, setLang, lang, muted, bgmEnabled, sfxVolume, setMuted, setSfxVolumeState, setBgmOn, bgmVolume, setBgmVolumeState, bgmTheme, setBgmThemeState, reduceMotion, setReduceMotion, showToast, setShowProfile, setShowRules, t, audioMenuRef, confirmLeaveAndRestart]);
 
   return useMemo(
-    () => ({ lang, setLang, muted, setMuted, reduceMotion, setReduceMotion, sfxVolume, setSfxVolumeState, bgmVolume, setBgmVolumeState, bgmEnabled, setBgmOn, bgmTheme, setBgmThemeState, screen, setScreen, setupTab, setSetupTab, playerCount, setPlayerCount, soloReformation, setSoloReformation, soloBotDifficulty, setSoloBotDifficulty, soloFastBots, setSoloFastBots, autoPassChallenge, setAutoPassChallenge, gyroEnabled, setGyroEnabled, gyroGranted, setGyroGranted, createPublic, setCreatePublic, createBotDifficulty, setCreateBotDifficulty, publicRooms, setPublicRooms, loadingPublicRooms, setLoadingPublicRooms, firstSeat, setFirstSeat, name, setName, roomCodeInput, setRoomCodeInput, roomId, setRoomId, myId, setMyId, isHost, setIsHost, isSpectator, setIsSpectator, spectatorCount, setSpectatorCount, roomHostId, setRoomHostId, livekitEnabled, setLivekitEnabled, lobby, setLobby, lobbyFirstId, setLobbyFirstId, chatMessages, setChatMessages, chatDraft, setChatDraft, chatOpen, setChatOpen, unreadChat, setUnreadChat, matchHistory, setMatchHistory, playerStats, setPlayerStats, showProfile, setShowProfile, game, setGame, turnDeadline, setTurnDeadline, afkIds, setAfkIds, scores, setScores, roundNumber, setRoundNumber, seatReactions, setSeatReactions, selectedAction, setSelectedAction, selectedTarget, setSelectedTarget, turnModalHidden, setTurnModalHidden, dealActive, setDealActive, unopenedSlots, setUnopenedSlots, replacementDraw, setReplacementDraw, replacementQueue, setReplacementQueue, toast, setToast, inspectRole, setInspectRole, showRules, setShowRules, showReference, setShowReference, assassinationImpactId, setAssassinationImpactId, media, setMedia, engineRef, socketRef, pingTimerRef, disposeSocketRef, suppressReconnectRef, reconnectTimerRef, reconnectAttemptRef, botTimerRef, toastTimerRef, fxRef, liveMediaRef, liveMediaPromiseRef, prevGameRef, latestGameRef, audioMenuRef, chatDrawerRef, chatLogRef, chatRoomRef, seenChatIdsRef, chatOpenRef, lastPromptKeyRef, langRef, mutedRef, reduceMotionRef, myIdRef, isSpectatorRef, soloMatchIdRef, recordedMatchKeyRef, playerStatsRef, matchDeltaRef, activeBluffRef, activeChallengeRef, resetMatchTracking, t, showToast, handleInspectRole, handleGyroToggle, sendReaction, fetchPublicRooms, ensureLiveMedia, chronicleItems, saveSoloState, syncSoloView, runSoloStep, clearRoomSession, sendRoom, connectRoom, restartGame, handleSetupSubmit, isWinner, myTurn, humanResponder, isMyAction, isMyResponse, needsMyInput, promptKey, showTurnModal, confirmLeaveAndRestart, handleToggleCamera, handleToggleMic, copyInviteLink, handleChatSubmit, renderRoomUtilities, showReformationRules, renderHeader }),
+    () => ({ lang, setLang, muted, setMuted, reduceMotion, setReduceMotion, sfxVolume, setSfxVolumeState, bgmVolume, setBgmVolumeState, bgmEnabled, setBgmOn, bgmTheme, setBgmThemeState, screen, setScreen, setupTab, setSetupTab, playerCount, setPlayerCount, soloReformation, setSoloReformation, soloBotDifficulty, setSoloBotDifficulty, soloFastBots, setSoloFastBots, autoPassChallenge, setAutoPassChallenge, gyroEnabled, setGyroEnabled, gyroGranted, setGyroGranted, createPublic, setCreatePublic, createBotDifficulty, setCreateBotDifficulty, publicRooms, setPublicRooms, loadingPublicRooms, setLoadingPublicRooms, firstSeat, setFirstSeat, name, setName, roomCodeInput, setRoomCodeInput, roomId, setRoomId, myId, setMyId, isHost, setIsHost, isSpectator, setIsSpectator, spectatorCount, setSpectatorCount, roomHostId, setRoomHostId, livekitEnabled, setLivekitEnabled, lobby, setLobby, lobbyFirstId, setLobbyFirstId, chatMessages, setChatMessages, chatOpen, setChatOpen, unreadChat, setUnreadChat, matchHistory, setMatchHistory, playerStats, setPlayerStats, showProfile, setShowProfile, game, setGame, turnDeadline, setTurnDeadline, afkIds, setAfkIds, scores, setScores, roundNumber, setRoundNumber, seatReactions, setSeatReactions, selectedAction, setSelectedAction, selectedTarget, setSelectedTarget, turnModalHidden, setTurnModalHidden, dealActive, setDealActive, unopenedSlots, setUnopenedSlots, replacementDraw, setReplacementDraw, replacementQueue, setReplacementQueue, toast, setToast, inspectRole, setInspectRole, showRules, setShowRules, showReference, setShowReference, assassinationImpactId, setAssassinationImpactId, media, setMedia, engineRef, socketRef, pingTimerRef, disposeSocketRef, suppressReconnectRef, reconnectTimerRef, reconnectAttemptRef, botTimerRef, toastTimerRef, fxRef, liveMediaRef, liveMediaPromiseRef, prevGameRef, latestGameRef, audioMenuRef, chatDrawerRef, chatLogRef, chatRoomRef, seenChatIdsRef, chatOpenRef, lastPromptKeyRef, langRef, mutedRef, reduceMotionRef, myIdRef, isSpectatorRef, soloMatchIdRef, recordedMatchKeyRef, playerStatsRef, matchDeltaRef, activeBluffRef, activeChallengeRef, resetMatchTracking, t, showToast, handleInspectRole, handleGyroToggle, sendReaction, fetchPublicRooms, ensureLiveMedia, chronicleItems, saveSoloState, syncSoloView, runSoloStep, clearRoomSession, sendRoom, connectRoom, restartGame, handleSetupSubmit, isWinner, myTurn, humanResponder, isMyAction, isMyResponse, needsMyInput, promptKey, showTurnModal, confirmLeaveAndRestart, handleToggleCamera, handleToggleMic, copyInviteLink, handleChatSubmit, renderRoomUtilities, showReformationRules, renderHeader }),
     [
       lang,
       setLang,
@@ -1841,8 +1849,6 @@ function useAppViewModel() {
       setLobbyFirstId,
       chatMessages,
       setChatMessages,
-      chatDraft,
-      setChatDraft,
       chatOpen,
       setChatOpen,
       unreadChat,
@@ -1970,79 +1976,385 @@ export function App() {
   );
 }
 
-function SetupScreen() {
-  const { lang, reduceMotion, screen, setupTab, setSetupTab, playerCount, setPlayerCount, soloReformation, setSoloReformation, soloBotDifficulty, setSoloBotDifficulty, soloFastBots, setSoloFastBots, gyroEnabled, setGyroEnabled, gyroGranted, setGyroGranted, createPublic, setCreatePublic, createBotDifficulty, setCreateBotDifficulty, publicRooms, loadingPublicRooms, firstSeat, setFirstSeat, name, setName, roomCodeInput, setRoomCodeInput, roomId, spectatorCount, lobby, game, toast, setToast, setShowRules, t, showToast, handleInspectRole, fetchPublicRooms, connectRoom, handleSetupSubmit } = useAppView();
+function SetupGallery() {
+  const { lang, soloReformation, reduceMotion, handleInspectRole } = useAppView();
   return (
-    <>
-      {screen === "setup" && (
-        <main id="main-content" className={`page-shell setup-shell${setupTab === "join" ? " setup-shell--joining" : ""}`} tabIndex={-1}>
-          <section className="hero-copy">
-            <p className="eyebrow"><span className="eyebrow-mark" />{t("appKicker")}</p>
-            <h1>
-              {lang === "th" ? <>ราชสำนัก<br />แห่ง<em>เถ้าถ่าน</em></> : <>The court<br />of <em>ashes</em></>}
-            </h1>
-            <p className="hero-subtitle">{t("subtitle")}</p>
-            <div className="hero-meta">
-              <span><Layers size={15} /> {t("references")}</span>
-              <span><Eye size={15} /> {t("tutorialLine")}</span>
-            </div>
-          </section>
-
-          <section className="setup-panel">
-            <div className="panel-kicker">
-              <span>01 / {lang === "th" ? "จัดโต๊ะ" : "GATHER THE COURT"}</span>
-              <span className="panel-line" />
-              <span className="panel-index">{playerCount <= 6 ? 15 : playerCount <= 8 ? 20 : 25} · 05</span>
-            </div>
-            <div className="mode-switch" role="tablist" aria-label={t("gameMode")}>
-              {(["solo", "create", "join"] as SetupTab[]).map((tab) => (
-                <button
-                  key={tab}
-                  type="button"
-                  role="tab"
-                  aria-selected={setupTab === tab}
-                  onClick={() => { setSetupTab(tab); setToast(null); }}
-                >
-                  {t(tab)}
-                </button>
-              ))}
-            </div>
-
-            <section className="setup-tabpanel" role="tabpanel">
-              <SetupForm />
-              {toast && <p className={toast.isError ? "inline-error" : "inline-notice"}>{toast.text}</p>}
-            </section>
-          </section>
-
-          <section className="gallery-section">
-            <div className="section-heading">
-              <div>
-                <p className="eyebrow">{lang === "th" ? "ผู้มีอิทธิพลทั้งห้า" : "FIVE FACES OF POWER"}</p>
-                <h2>{lang === "th" ? "ไม่มีไพ่ใบไหนไร้ความหมาย" : "Every face hides a move."}</h2>
-              </div>
-              <div className="section-heading__actions">
-                <GyroToggle />
-                <span className="gallery-count">05 / {playerCount <= 6 ? 15 : playerCount <= 8 ? 20 : 25}</span>
-              </div>
-            </div>
-            <RoleCarousel
-              roles={soloReformation ? REFORMATION_ROLE_IDS : ROLE_IDS}
-              lang={lang}
-              reduceMotion={reduceMotion}
-              onInspect={handleInspectRole}
-            />
-          </section>
-
-          <footer className="page-footer">
-            <span>COUP · COURT OF ASHES</span>
-            <span>{t("poweredBy")}</span>
-            <button type="button" className="text-button" onClick={() => setShowRules(true)}>{t("openRules")}</button>
-          </footer>
-        </main>
+    <section className="gallery-section" aria-label={lang === "th" ? "ไพ่ตัวละคร" : "Character cards"}>
+      <RoleCarousel
+        roles={soloReformation ? REFORMATION_ROLE_IDS : ROLE_IDS}
+        lang={lang}
+        reduceMotion={reduceMotion}
+        onInspect={handleInspectRole}
+      />
+      {soloReformation && (
+        <div className="menu-expansion">
+          <FactionCard faction="loyalist" lang={lang} /> Loyalist
+          <TreasuryReserveCard coins={null} lang={lang} reduceMotion={reduceMotion} />
+          <FactionCard faction="reformist" lang={lang} /> Reformist
+        </div>
       )}
+    </section>
+  );
+}
 
+/** Classic / Reformation pill on the menu. The selected look is the `.menu-modes::before` thumb; this keeps it pinned
+ *  to the pressed button and lets it glide between the two instead of blinking from one to the other. */
+function CardSetSwitch() {
+  const { lang, soloReformation, setSoloReformation } = useAppView();
+  const th = lang === "th";
+  const barRef = useRef<HTMLDivElement>(null);
+  const placedRef = useRef(false);
 
-    </>
+  // `snap` writes the position with the thumb's transition off, so first paint and resizes never glide in from x = 0.
+  const place = useCallback((snap: boolean) => {
+    const bar = barRef.current;
+    const active = bar?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!bar || !active) return;
+    if (snap) bar.setAttribute("data-snap", "");
+    bar.style.setProperty("--thumb-x", `${active.offsetLeft}px`);
+    bar.style.setProperty("--thumb-w", `${active.offsetWidth}px`);
+    if (snap) {
+      void bar.offsetWidth;
+      bar.removeAttribute("data-snap");
+    }
+  }, []);
+
+  // Window resizes and web-font swaps change the labels' widths, so re-pin without animating.
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    if (!bar) return;
+    const observer = new ResizeObserver(() => place(true));
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [place]);
+
+  // First layout snaps into place (there is nothing to glide from); every later press glides.
+  useLayoutEffect(() => {
+    const snap = !placedRef.current;
+    placedRef.current = true;
+    place(snap);
+  }, [place, soloReformation]);
+
+  return (
+    <div ref={barRef} className="menu-modes" role="group" aria-label={th ? "เลือกชุดไพ่" : "Card set"}>
+      <button type="button" aria-pressed={!soloReformation} onClick={() => setSoloReformation(false)}>Classic</button>
+      <button type="button" aria-pressed={soloReformation} onClick={() => setSoloReformation(true)}>Reformation</button>
+    </div>
+  );
+}
+
+const INTRO_EMBERS = [
+  { x: "8%", y: "94%", s: "3px", d: "9.4s", del: "-1.2s", dx: "24px", o: "0.78" },
+  { x: "15%", y: "98%", s: "2px", d: "11.8s", del: "-4.6s", dx: "-18px", o: "0.62" },
+  { x: "23%", y: "92%", s: "4px", d: "8.8s", del: "-2.9s", dx: "30px", o: "0.7" },
+  { x: "31%", y: "96%", s: "2.5px", d: "12.6s", del: "-6.4s", dx: "-14px", o: "0.66" },
+  { x: "39%", y: "99%", s: "3px", d: "10.2s", del: "-0.8s", dx: "22px", o: "0.74" },
+  { x: "47%", y: "93%", s: "2px", d: "13.1s", del: "-5.1s", dx: "16px", o: "0.58" },
+  { x: "55%", y: "97%", s: "3.5px", d: "9.1s", del: "-3.4s", dx: "-26px", o: "0.8" },
+  { x: "63%", y: "91%", s: "2.5px", d: "11.3s", del: "-7.2s", dx: "18px", o: "0.64" },
+  { x: "71%", y: "95%", s: "4px", d: "9.9s", del: "-1.9s", dx: "-22px", o: "0.72" },
+  { x: "79%", y: "98%", s: "2px", d: "12.4s", del: "-4.2s", dx: "20px", o: "0.56" },
+  { x: "86%", y: "93%", s: "3px", d: "8.6s", del: "-6.8s", dx: "-28px", o: "0.76" },
+  { x: "93%", y: "96%", s: "2.5px", d: "10.8s", del: "-2.4s", dx: "-16px", o: "0.62" },
+  { x: "19%", y: "88%", s: "2px", d: "13.8s", del: "-8.9s", dx: "12px", o: "0.5" },
+  { x: "44%", y: "86%", s: "3px", d: "11.5s", del: "-9.5s", dx: "-20px", o: "0.6" },
+  { x: "68%", y: "89%", s: "2px", d: "12.9s", del: "-10.1s", dx: "26px", o: "0.54" },
+  { x: "82%", y: "85%", s: "3px", d: "10.4s", del: "-5.7s", dx: "-12px", o: "0.68" },
+] as const;
+
+const BURN_SPARKS = Array.from({ length: 28 }, (_, i) => {
+  const spread = ((i * 37) % 100) - 50;
+  return {
+    x: `${12 + ((i * 29) % 76)}%`,
+    dx: `${Math.round(spread * 2.8)}px`,
+    dy: `${-(48 + ((i * 19) % 52))}svh`,
+    s: `${3 + (i % 5) * 1.4}px`,
+    d: `${420 + (i % 6) * 48}ms`,
+    del: `${(i % 7) * 28}ms`,
+    kind: i % 5 === 0 ? "ash" : i % 3 === 0 ? "ember" : "gold",
+  };
+});
+
+function MainMenu({
+  leaving,
+  useThreeFire,
+  onStart,
+}: {
+  leaving: boolean;
+  useThreeFire: boolean;
+  onStart: (origin?: { x: number; y: number }) => void;
+}) {
+  const { lang, t, soloReformation, showRules, setShowRules, reduceMotion } = useAppView();
+  const th = lang === "th";
+  const coverRef = useRef<HTMLElement>(null);
+  const coverArtRef = useRef<HTMLImageElement>(null);
+  const embersRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = coverRef.current;
+    const art = coverArtRef.current;
+    const embers = embersRef.current;
+    if (!el || reduceMotion) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce), (hover: none)").matches) return;
+    let raf = 0;
+    let targetX = 0;
+    let targetY = 0;
+    let currentX = 0;
+    let currentY = 0;
+    const portraitQuery = window.matchMedia("(max-aspect-ratio: 6/5)");
+
+    const tick = () => {
+      currentX += (targetX - currentX) * 0.08;
+      currentY += (targetY - currentY) * 0.08;
+      if (portraitQuery.matches) {
+        if (art) art.style.translate = "";
+        if (embers) embers.style.translate = "";
+      } else {
+        if (art) art.style.translate = `${(-currentX * 9).toFixed(2)}px ${(-currentY * 7).toFixed(2)}px`;
+        if (embers) embers.style.translate = `${(-currentX * 16).toFixed(2)}px ${(-currentY * 10).toFixed(2)}px`;
+      }
+      if (Math.abs(targetX - currentX) > 0.001 || Math.abs(targetY - currentY) > 0.001) {
+        raf = requestAnimationFrame(tick);
+      } else {
+        raf = 0;
+      }
+    };
+
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerType === "touch") return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      targetX = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / rect.width - 0.5) * 2));
+      targetY = Math.max(-1, Math.min(1, ((e.clientY - rect.top) / rect.height - 0.5) * 2));
+      if (!raf) raf = requestAnimationFrame(tick);
+    };
+
+    const onLeave = () => {
+      targetX = 0;
+      targetY = 0;
+      if (!raf) raf = requestAnimationFrame(tick);
+    };
+
+    el.addEventListener("pointermove", onMove, { passive: true });
+    el.addEventListener("pointerleave", onLeave);
+    return () => {
+      el.removeEventListener("pointermove", onMove);
+      el.removeEventListener("pointerleave", onLeave);
+      if (raf) cancelAnimationFrame(raf);
+      if (art) art.style.translate = "";
+      if (embers) embers.style.translate = "";
+    };
+  }, [reduceMotion]);
+
+  return (
+    <main id="main-content" tabIndex={-1} className={`page-shell menu-shell${leaving ? ` menu-leaving${useThreeFire ? " menu-leaving--3d" : ""}` : ""}`}>
+      <section ref={coverRef} className="court-cover" aria-labelledby="cover-title">
+        <img className="court-cover__backdrop" src="assets/court-cover.webp" alt="" aria-hidden="true" decoding="async" />
+        <img ref={coverArtRef} className="court-cover__art" src="assets/court-cover.webp" alt="" width={1248} height={832} fetchPriority="high" />
+        <div className="court-cover__aura" aria-hidden="true" />
+        <div className="court-cover__mist" aria-hidden="true" />
+        <div ref={embersRef} className="court-embers" aria-hidden="true">
+          {INTRO_EMBERS.map((e, i) => (
+            <span
+              key={i}
+              style={{
+                "--ex": e.x,
+                "--ey": e.y,
+                "--es": e.s,
+                "--ed": e.d,
+                "--edel": e.del,
+                "--edx": e.dx,
+                "--eo": e.o,
+              } as React.CSSProperties}
+            />
+          ))}
+        </div>
+        <div className="court-cover__copy">
+          <div className="court-seal" aria-hidden="true"><Crown size={28} /></div>
+          <h1 id="cover-title">{th ? "ราชสำนักแห่งเถ้าถ่าน" : "Court of Ashes"}</h1>
+          <p>{t("subtitle")}</p>
+          <button
+            type="button"
+            data-no-tap
+            className="button button--primary menu-start"
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              onStart({
+                x: (r.left + r.width / 2) / Math.max(window.innerWidth, 1),
+                y: 1 - (r.top + r.height / 2) / Math.max(window.innerHeight, 1),
+              });
+            }}
+          >
+            {th ? "เริ่มเล่นเกม" : "Start game"} <ArrowRight size={18} />
+          </button>
+          <div className="menu-actions">
+            {!showRules && <GalleryGuide key={lang + soloReformation} lang={lang} expanded={soloReformation} />}
+            <button type="button" className="text-button" onClick={() => setShowRules(true)}>{t("openRules")}</button>
+            <a className="menu-scroll-link" href="#court-cards">{th ? "ดูไพ่ตัวละคร" : "View cards"} <span aria-hidden="true">↓</span></a>
+          </div>
+        </div>
+      </section>
+      <section id="court-cards" className="menu-collection" tabIndex={-1} aria-labelledby="collection-title">
+        <h2 id="collection-title">{th ? "ไพ่แห่งราชสำนัก" : "Cards of the court"}</h2>
+        <CardSetSwitch />
+        <SetupGallery />
+        <GyroToggle />
+        <button
+          type="button"
+          data-no-tap
+          className="button button--primary menu-start"
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            onStart({
+              x: (r.left + r.width / 2) / Math.max(window.innerWidth, 1),
+              y: 1 - (r.top + r.height / 2) / Math.max(window.innerHeight, 1),
+            });
+          }}
+        >
+          {th ? "จัดโต๊ะ" : "Set up game"} <ArrowRight size={18} />
+        </button>
+      </section>
+      {leaving && !useThreeFire && (
+        <div className="court-burn-fx" aria-hidden="true">
+          <div className="court-burn-ring" />
+          <div className="court-burn-wash" />
+          <div className="court-burn-sparks">
+            {BURN_SPARKS.map((sp, i) => (
+              <span
+                key={i}
+                className={`burn-spark burn-spark--${sp.kind}`}
+                style={{
+                  "--bx": sp.x,
+                  "--bdx": sp.dx,
+                  "--bdy": sp.dy,
+                  "--bs": sp.s,
+                  "--bd": sp.d,
+                  "--bdel": sp.del,
+                } as React.CSSProperties}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}
+
+function SetupScreen() {
+  const { screen, reduceMotion, muted } = useAppView();
+  const [page, setPage] = useState<"menu" | "leaving" | "leaving-3d" | "setup">(() =>
+    new URL(location.href).searchParams.has("room") ? "setup" : "menu",
+  );
+  const focusNext = useRef(false);
+  const fireFnRef = useRef<typeof import("./fireTransition3d").runFireTransition | null>(null);
+  const cancelFireRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (screen !== "setup" || page !== "menu" || reduceMotion) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let cancelled = false;
+    let idleTimer: number | null = null;
+    void import("./fireTransition3d")
+      .then((mod) => {
+        if (cancelled) return;
+        fireFnRef.current = mod.runFireTransition;
+        // Pre-bake seamless FBM noise texture & compile shaders during idle so click has ZERO hitch.
+        idleTimer = window.setTimeout(() => {
+          if (!cancelled) mod.warmFireTransition();
+        }, 120);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      if (idleTimer !== null) window.clearTimeout(idleTimer);
+    };
+  }, [screen, page, reduceMotion]);
+
+  useEffect(() => () => {
+    cancelFireRef.current?.();
+    cancelFireRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    if (page !== "leaving") return;
+    const timer = window.setTimeout(() => setPage("setup"), 680);
+    return () => window.clearTimeout(timer);
+  }, [page]);
+  useLayoutEffect(() => {
+    if (!focusNext.current || page === "leaving" || page === "leaving-3d") return;
+    focusNext.current = false;
+    document.getElementById("main-content")?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }, [page]);
+  if (screen !== "setup") return null;
+  const start = (origin?: { x: number; y: number }) => {
+    focusNext.current = true;
+    if (reduceMotion || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setPage("setup");
+      return;
+    }
+    playCue("fireTransition", muted);
+    const runFire = fireFnRef.current;
+    if (runFire) {
+      setPage("leaving-3d");
+      cancelFireRef.current = runFire({
+        originX: origin?.x,
+        originY: origin?.y,
+        onMidpoint: () => setPage("setup"),
+        onDone: () => {
+          cancelFireRef.current = null;
+        },
+      });
+      return;
+    }
+    setPage("leaving");
+  };
+  if (page !== "setup") {
+    return (
+      <MainMenu
+        leaving={page === "leaving" || page === "leaving-3d"}
+        useThreeFire={page === "leaving-3d"}
+        onStart={start}
+      />
+    );
+  }
+  return <GameSetup onBack={() => { focusNext.current = true; setPage("menu"); }} />;
+}
+
+function GameSetup({ onBack }: { onBack: () => void }) {
+  const { lang, setupTab, setSetupTab, playerCount, toast, setToast, setShowRules, t } = useAppView();
+  return (
+    <main id="main-content" className="page-shell setup-form-shell" tabIndex={-1}>
+      <div className="setup-navigation">
+        <button type="button" className="text-button" onClick={onBack}>← {lang === "th" ? "หน้าหลัก" : "Main menu"}</button>
+        <button type="button" className="text-button" onClick={() => setShowRules(true)}>{t("openRules")}</button>
+      </div>
+      <section className="setup-panel">
+        <div className="panel-kicker">
+          <h1>{lang === "th" ? "จัดโต๊ะ" : "Gather the court"}</h1>
+          <span className="panel-line" />
+          <span className="panel-index">{playerCount <= 6 ? 15 : playerCount <= 8 ? 20 : 25} · 05</span>
+        </div>
+        <div className="mode-switch" role="tablist" aria-label={t("gameMode")}>
+          {(["solo", "create", "join"] as SetupTab[]).map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              role="tab"
+              aria-selected={setupTab === tab}
+              onClick={() => { setSetupTab(tab); setToast(null); }}
+            >
+              {t(tab)}
+            </button>
+          ))}
+        </div>
+
+        <section className="setup-tabpanel" role="tabpanel">
+          <SetupForm />
+          {toast && <p className={toast.isError ? "inline-error" : "inline-notice"}>{toast.text}</p>}
+        </section>
+      </section>
+    </main>
   );
 }
 
@@ -2677,14 +2989,16 @@ function GameScreen() {
             )}
 
             {dealActive && (
-              <DealOverlay
-                game={game}
-                viewerId={myId}
-                lang={lang}
-                muted={muted}
-                reduceMotion={reduceMotion}
-                onDone={() => setDealActive(false)}
-              />
+              <ModalDialog className="deal-dialog" label={lang === "th" ? "แจกไพ่อิทธิพล" : "Deal influence cards"}>
+                <DealOverlay
+                  game={game}
+                  viewerId={myId}
+                  lang={lang}
+                  muted={muted}
+                  reduceMotion={reduceMotion}
+                  onDone={() => setDealActive(false)}
+                />
+              </ModalDialog>
             )}
 
             <footer className="page-footer">
@@ -2702,7 +3016,7 @@ function GameScreen() {
 }
 
 function AppContent() {
-  const { lang, reduceMotion, screen, soloReformation, gyroEnabled, setGyroEnabled, gyroGranted, setGyroGranted, name, roomId, myId, isSpectator, roomHostId, lobby, chatMessages, chatDraft, setChatDraft, chatOpen, setChatOpen, playerStats, setPlayerStats, showProfile, setShowProfile, game, inspectRole, setInspectRole, showRules, setShowRules, showReference, setShowReference, assassinationImpactId, setAssassinationImpactId, chatDrawerRef, chatLogRef, t, handleChatSubmit, showReformationRules, renderHeader } = useAppView();
+  const { lang, reduceMotion, screen, soloReformation, gyroEnabled, setGyroEnabled, gyroGranted, setGyroGranted, name, roomId, myId, isSpectator, roomHostId, lobby, chatMessages, chatOpen, setChatOpen, playerStats, setPlayerStats, showProfile, setShowProfile, game, inspectRole, setInspectRole, showRules, setShowRules, showReference, setShowReference, assassinationImpactId, setAssassinationImpactId, chatDrawerRef, chatLogRef, t, showReformationRules, renderHeader } = useAppView();
   return (
     <>
       {assassinationImpactId > 0 && !reduceMotion && (
@@ -3307,7 +3621,13 @@ function AppDialogs() {
 }
 
 function ChatDrawer() {
-  const { lang, screen, roomId, chatMessages, chatDraft, setChatDraft, chatOpen, setChatOpen, chatDrawerRef, handleChatSubmit } = useAppView();
+  const { lang, screen, roomId, chatMessages, chatOpen, setChatOpen, chatDrawerRef, handleChatSubmit } = useAppView();
+  // The draft lives here so a keystroke re-renders the chat alone, not every screen that reads the app view.
+  const [chatDraft, setChatDraft] = useState("");
+  // A draft belongs to one room: it is dropped when the room changes, as the session reset used to do.
+  useEffect(() => {
+    setChatDraft("");
+  }, [roomId]);
   return (
     <>
       {roomId && (screen === "lobby" || screen === "game") && (
@@ -3340,7 +3660,7 @@ function ChatDrawer() {
               </div>
             </div>
             <ChatMessageList />
-            <form className="room-chat__form" onSubmit={handleChatSubmit}>
+            <form className="room-chat__form" onSubmit={(event) => { if (handleChatSubmit(event, chatDraft)) setChatDraft(""); }}>
               <label className="sr-only" htmlFor="room-chat-input">{lang === "th" ? "ข้อความแชต" : "Chat message"}</label>
               <input
                 id="room-chat-input"
@@ -3430,7 +3750,7 @@ function GameTable(props: GameTableProps) {
                         <TurnTimerBadge deadline={roomId && !isWinner ? turnDeadline : null} />
                       </span>
                       <span data-treasury className="table-board__treasury"><Coin3D size={18} reduceMotion={reduceMotion} />{t("treasury")} <b>∞</b></span>
-                      {game.reformation && <TreasuryReserveCard coins={game.treasuryReserve} lang={lang} />}
+                      {game.reformation && <TreasuryReserveCard coins={game.treasuryReserve} lang={lang} reduceMotion={reduceMotion} />}
                     </div>
                     <CardTrackerBar game={game} lang={lang} onInspectRole={handleInspectRole} />
                     <SeatGrid {...props} />
@@ -3592,11 +3912,11 @@ function SeatGrid(props: GameTableProps) {
                         const targetable = isMyAction && !isYou && player.alive && activeActionTargetsRival && (!factionRestricted || player.faction !== hand?.faction);
                         const targeted = targetable && selectedTarget === player.id;
                         return (
-                          <article
+                          <div
                             key={player.id}
                             data-seat-player={player.id}
                             className={`seat-card${active ? " is-active" : ""}${seatIsWinner ? " is-winner" : ""}${isWaiting ? " is-waiting-action" : ""}${isYou ? " is-you" : ""}${player.alive ? "" : " is-out"}${targetable ? " is-targetable" : ""}${targeted ? " is-targeted" : ""}`}
-                            role={targetable ? "button" : undefined}
+                            role={targetable ? "button" : "article"}
                             tabIndex={targetable ? 0 : undefined}
                             aria-pressed={targetable ? targeted : undefined}
                             onClick={targetable ? () => { setSelectedTarget(player.id); setTurnModalHidden(false); } : undefined}
@@ -3685,7 +4005,7 @@ function SeatGrid(props: GameTableProps) {
                                 ))}
                               </div>
                             )}
-                          </article>
+                          </div>
                         );
                       })}
                     </div>
@@ -3762,7 +4082,7 @@ function ChroniclePanel({ game }: ChroniclePanelProps) {
                       <span className="eyebrow">03 / {lang === "th" ? "บันทึก" : "CHRONICLE"}</span>
                       <span className="chronicle-counter">{String(game.log.length).padStart(2, "0")}</span>
                     </div>
-                    <div className="chronicle-list">
+                    <div className="chronicle-list" role="region" aria-label={lang === "th" ? "บันทึก" : "Chronicle"} tabIndex={0}>
                       {chronicleItems.map((entry) => (
                         <p key={entry.key} className={`chronicle-entry chronicle-entry--${entry.kind}${entry.isLatest ? " is-latest" : ""}`}>
                           <span className="chronicle-badge" aria-hidden="true">{entry.tag}</span>

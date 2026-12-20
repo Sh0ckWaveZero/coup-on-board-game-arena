@@ -381,8 +381,15 @@ export function localizeError(message: string | undefined, lang: Lang = "en"): s
 }
 
 const clone = <T>(value: T): T => structuredClone(value);
-const hiddenCards = (player: PlayerState) => player.influence.filter((card) => !card.faceUp);
-const alive = (player: PlayerState | undefined): boolean => Boolean(player && hiddenCards(player).length > 0);
+/** True while a face-down card remains. A loop, because a bot simulation asks this on nearly every step. */
+const alive = (player: PlayerState | undefined): boolean => {
+  if (!player) return false;
+  const influence = player.influence;
+  for (let index = 0; index < influence.length; index += 1) {
+    if (!influence[index].faceUp) return true;
+  }
+  return false;
+};
 
 function shuffle<T>(cards: T[], random: () => number = Math.random): T[] {
   for (let i = cards.length - 1; i > 0; i -= 1) {
@@ -461,13 +468,29 @@ function drawCard(game: { deck: RoleId[] }): RoleId {
 
 export function canTargetPlayer(game: Pick<GameState, "players" | "reformation">, actorId: string, targetId: string): boolean {
   if (!targetId || targetId === actorId) return false;
-  const actor = game.players.find((p) => p.id === actorId);
-  const target = game.players.find((p) => p.id === targetId);
-  if (!actor || !target || !alive(target)) return false;
+  let actor: PlayerState | undefined;
+  let target: PlayerState | undefined;
+  for (const player of game.players) {
+    if (player.id === actorId) actor = player;
+    else if (player.id === targetId) target = player;
+  }
+  if (!actor || !target) return false;
+  return canTarget(game, actor, target);
+}
+
+/** The targeting rule for two players already looked up: a live rival, and in Reformation of the other faction while both remain. */
+export function canTarget(game: Pick<GameState, "players" | "reformation">, actor: PlayerState, target: PlayerState): boolean {
+  if (actor.id === target.id) return false;
+  if (!alive(target)) return false;
   if (!game.reformation) return true;
-  const aliveFactions = new Set(game.players.filter(alive).map((p) => p.faction).filter(Boolean));
-  if (aliveFactions.size <= 1) return true;
-  return actor.faction !== target.faction;
+  let firstFaction: FactionId | null = null;
+  let split = false;
+  for (const player of game.players) {
+    if (!player.faction || !alive(player)) continue;
+    if (firstFaction === null) firstFaction = player.faction;
+    else if (player.faction !== firstFaction) split = true;
+  }
+  return !split || actor.faction !== target.faction;
 }
 
 export function createGame(
@@ -551,7 +574,7 @@ export function chooseStartingFaction(game: GameState, playerId: string, faction
 function beginClaim(game: GameState, actorId: string, action: ActionInput, role: RoleId): void {
   recordClaim(game, actorId, role);
   pushEvent(game, { type: "claim", playerId: actorId, role, kind: "action", action: action.id });
-  game.pending = { actorId, action: clone(action), role, blockerId: null, blockRole: null, draw: null };
+  game.pending = { actorId, action: { ...action }, role, blockerId: null, blockRole: null, draw: null };
   game.challengeContext = "action";
   game.challengeRole = role;
   game.challengeQueue = activeAfter(game, actorId);
@@ -634,7 +657,7 @@ function beginExamine(game: GameState, actorId: string, targetId: string | null)
     if (actor) finishTurn(game, actor.id);
     return;
   }
-  if (!hiddenCards(target).length) {
+  if (!alive(target)) {
     finishTurn(game, actor.id);
     return;
   }

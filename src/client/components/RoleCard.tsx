@@ -2,6 +2,7 @@ import { memo, type CSSProperties, type PointerEvent } from "react";
 import { ROLES, type FactionId, type Lang, type RoleId } from "../../shared/engine";
 import { applyHoloAtPoint, clearHoloTilt } from "../gyro";
 import { roleColor } from "../theme";
+import { Reserve3D } from "./Reserve3D";
 
 export function RoleInsignia({ role }: { role: RoleId }) {
   const paths: Record<RoleId, React.ReactNode> = {
@@ -76,6 +77,7 @@ export function FactionCard({ faction, lang }: { faction: FactionId; lang: Lang 
               alt=""
               aria-hidden="true"
               draggable={false}
+              loading="lazy"
               decoding="async"
             />
           </div>
@@ -85,28 +87,37 @@ export function FactionCard({ faction, lang }: { faction: FactionId; lang: Lang 
   );
 }
 
-export function TreasuryReserveCard({ coins, lang }: { coins: number; lang: Lang }) {
+export function TreasuryReserveCard({
+  coins,
+  lang,
+  reduceMotion = false,
+  active = true,
+}: {
+  coins: number | null;
+  lang: Lang;
+  reduceMotion?: boolean;
+  active?: boolean;
+}) {
   const label = lang === "th" ? "คลังกลาง" : "Treasury Reserve";
   const amount = lang === "th" ? `${coins} เหรียญ` : `${coins} coins`;
   return (
     <div
-      data-treasury-reserve
+      data-treasury-reserve={coins === null ? undefined : true}
+      data-reserve-empty={coins === 0 ? "true" : undefined}
       className="table-board__reserve treasury-reserve-card"
       role="img"
-      aria-label={`${label}: ${amount}`}
-      title={`${label}: ${amount}`}
+      aria-label={coins === null ? label : `${label}: ${amount}`}
+      title={coins === null ? label : `${label}: ${amount}`}
     >
-      <svg className="treasury-reserve-card__art" viewBox="0 0 48 48" aria-hidden="true">
-        <ellipse cx="24" cy="34" rx="15" ry="6" />
-        <path d="M9 27v7c0 3.4 6.7 6 15 6s15-2.6 15-6v-7" />
-        <ellipse cx="24" cy="27" rx="15" ry="6" />
-        <path d="M13 18v6c0 2.8 4.9 5 11 5s11-2.2 11-5v-6" />
-        <ellipse cx="24" cy="18" rx="11" ry="5" />
-        <path d="M24 15v6m-3-4c0-1 1.2-1.5 3-1.5s3 .5 3 1.5-1 1.5-3 1.5-3 .5-3 1.5 1.2 1.5 3 1.5 3-.5 3-1.5" />
-      </svg>
+      <Reserve3D
+        className="treasury-reserve-card__art"
+        coins={coins}
+        reduceMotion={reduceMotion}
+        active={active}
+      />
       <span className="treasury-reserve-card__copy">
         <small>{label}</small>
-        <strong>{coins}</strong>
+        {coins !== null && <strong>{coins}</strong>}
       </span>
     </div>
   );
@@ -131,6 +142,17 @@ export function holoPointerMove(event: PointerEvent<HTMLElement>, disabled = fal
 
 export function holoPointerLeave(event: PointerEvent<HTMLElement>) {
   clearHoloTilt(event.currentTarget);
+}
+
+function inspectionProps(role: RoleId, lang: Lang, imageOnly: boolean, revealed: boolean, inspect?: (role: RoleId) => void) {
+  if (!inspect) return {};
+  const status = lang === "th" ? "เปิดเผยแล้ว" : "Revealed";
+  const name = ROLES[role].name;
+  return {
+    type: "button" as const,
+    "aria-label": imageOnly ? (revealed ? `${name} · ${status}` : name) : undefined,
+    onClick: () => inspect(role),
+  };
 }
 
 export const RoleCard = memo(function RoleCard({
@@ -175,8 +197,10 @@ export const RoleCard = memo(function RoleCard({
     holoPointerLeave(event);
   };
 
+  const Card = onInspect ? "button" : "div";
   return (
-    <article
+    <Card
+      {...inspectionProps(role, lang, micro || artworkOnly, revealed, onInspect)}
       className={`role-card holo-card role--${role}${compact ? " role-card--compact" : ""}${micro ? " role-card--micro" : ""}${revealed ? " role-card--revealed" : ""}`}
       style={{ "--role-color": roleColor(role) } as CSSProperties}
       onPointerDown={handleDown}
@@ -184,13 +208,9 @@ export const RoleCard = memo(function RoleCard({
       onPointerUp={handleLeave}
       onPointerCancel={handleLeave}
       onPointerLeave={handleLeave}
-      onClick={onInspect ? () => onInspect(role) : undefined}
-      role={onInspect ? "button" : undefined}
-      tabIndex={onInspect ? 0 : undefined}
-      onKeyDown={onInspect ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onInspect(role); } } : undefined}
     >
       <div className="role-card__art">
-        <img className="role-card__portrait" src={`assets/cards/${portrait}`} alt="" aria-hidden="true" decoding="async" />
+        <img className="role-card__portrait" src={`assets/cards/${portrait}`} alt="" aria-hidden="true" draggable={false} loading="lazy" decoding="async" />
         <span className="role-card__stamp" aria-hidden="true">
           <RoleInsignia role={role} />
         </span>
@@ -204,6 +224,6 @@ export const RoleCard = memo(function RoleCard({
           {showAbility && <p className="role-card__ability">{ability}</p>}
         </div>
       )}
-    </article>
+    </Card>
   );
 });

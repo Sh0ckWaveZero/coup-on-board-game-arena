@@ -198,6 +198,7 @@ interface GameRecord {
 
 async function playGame(page: Page, first: boolean): Promise<GameRecord> {
   if (first) {
+    await page.getByRole("button", { name: "Start game", exact: true }).click();
     await page.getByRole("textbox", { name: "Your name" }).fill(ME);
     await page.getByRole("button", { name: PLAYERS, exact: true }).click();
     await page.getByRole("button", { name: "Fast", exact: true }).click();

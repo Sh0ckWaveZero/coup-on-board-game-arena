@@ -1,6 +1,7 @@
 import { Component, StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
+import "./menu-motion.css";
 import { unlockAudio } from "./audio";
 import { App } from "./App";
 

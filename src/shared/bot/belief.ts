@@ -28,6 +28,8 @@ const MAX_WEIGHT = 40;
 /** A share of evidence: none, and all of it. */
 const NO_EVIDENCE = 0;
 const ALL_EVIDENCE = 1;
+/** No copy of a role left that the viewer cannot see. */
+const NONE_LEFT = 0;
 /** Probabilities: impossible and certain. */
 const NEVER = 0;
 const SURE = 1;
@@ -166,32 +168,46 @@ export function applyEvent(belief: Belief, event: GameEvent): void {
 
 /** Copies of each active role that the viewer cannot see in other hands, the deck, or a pending private draw. */
 export function unseenCounts(game: GameState, viewer: PlayerState): number[] {
-  const counts = new Array<number>(ROLE_COUNT).fill(NO_EVIDENCE);
   const activeRoles = game.reformation ? REFORMATION_ROLE_IDS : ROLE_IDS;
-  for (const role of activeRoles) counts[ROLE_INDEX[role]] = roleCopiesCount(game.players.length);
+  const copies = roleCopiesCount(game.players.length);
+  const counts = new Array<number>(ROLE_COUNT).fill(NO_EVIDENCE);
+  for (const role of activeRoles) counts[ROLE_INDEX[role]] = copies;
+  const viewerId = viewer.id;
   for (const player of game.players) {
+    const own = player.id === viewerId;
     for (const card of player.influence) {
-      if (card.faceUp || player.id === viewer.id) counts[ROLE_INDEX[card.role]] -= 1;
+      if (card.faceUp || own) {
+        const index = ROLE_INDEX[card.role];
+        if (counts[index] > NONE_LEFT) counts[index] -= 1;
+      }
     }
   }
-  return counts.map((count) => Math.max(NO_EVIDENCE, count));
+  return counts;
 }
 
-/** Rough P(target holds at least one hidden copy of role), as seen by viewer. */
-export function hasRoleProb(game: GameState, viewer: PlayerState, target: PlayerState, role: RoleId, belief: Belief): number {
+/**
+ * Rough P(target holds at least one hidden copy of role), as seen by viewer. `unseen` is the
+ * viewer's `unseenCounts`; pass it when calling for several targets of the same unchanged game.
+ */
+export function hasRoleProb(game: GameState, viewer: PlayerState, target: PlayerState, role: RoleId, belief: Belief, unseen = unseenCounts(game, viewer)): number {
   const row = belief.row(target.id);
   if (row < 0) return NEVER;
-  const hidden = target.influence.filter((card) => !card.faceUp);
-  if (target.id === viewer.id) return hidden.some((card) => card.role === role) ? SURE : NEVER;
-  if (hidden.length === 0) return NEVER;
-  const unseen = unseenCounts(game, viewer);
+  let hiddenCount = 0;
+  let holdsRole = false;
+  for (const card of target.influence) {
+    if (card.faceUp) continue;
+    hiddenCount += 1;
+    if (target.id === viewer.id && card.role === role) holdsRole = true;
+  }
+  if (target.id === viewer.id) return holdsRole ? SURE : NEVER;
+  if (hiddenCount === 0) return NEVER;
   let total = 0;
   for (let index = 0; index < ROLE_COUNT; index += 1) total += unseen[index] * belief.weights[row * ROLE_COUNT + index];
   if (total <= 0) return NEVER;
   const wanted = ROLE_INDEX[role];
   const weight = unseen[wanted] * belief.weights[row * ROLE_COUNT + wanted];
   const firstHit = weight / total;
-  if (hidden.length === ONE_CARD) return firstHit;
+  if (hiddenCount === ONE_CARD) return firstHit;
 
   let probability = firstHit;
   for (let index = 0; index < ROLE_COUNT; index += 1) {

@@ -508,7 +508,8 @@ export type CueKind =
   | "deal"
   | "bell"
   | "chatSend"
-  | "chatReceive";
+  | "chatReceive"
+  | "fireTransition";
 
 const CUES: Record<CueKind, Cue> = {
   tap: {
@@ -776,6 +777,75 @@ const CUES: Record<CueKind, Cue> = {
     render: (v) => {
       bell(v, N.A5, v.t, 0.018, 0.9, 0.4);
       bell(v, N.D6, v.t + 0.08, 0.016, 1.0, 0.4);
+    },
+  },
+
+  fireTransition: {
+    trim: 1.15,
+    weight: "hero",
+    render: (v) => {
+      const { ctx, t } = v;
+      const noiseBuf = getMixer(ctx).noise;
+
+      // 1. Sub ignition punch (torch/bonfire flare on click)
+      tone(v, { freq: 118, freqEnd: 34, glide: 0.22, at: t, attack: 0.012, decay: 0.42, peak: 0.34, lowpass: 190, wet: 0.32 });
+
+      // 2. Looping roaring fire body (warm low rumble swelling behind the flame wall)
+      const rumbleSrc = ctx.createBufferSource();
+      rumbleSrc.buffer = noiseBuf;
+      rumbleSrc.loop = true;
+      const rumbleFilter = ctx.createBiquadFilter();
+      rumbleFilter.type = "lowpass";
+      rumbleFilter.Q.value = 0.8;
+      rumbleFilter.frequency.setValueAtTime(160, t);
+      rumbleFilter.frequency.exponentialRampToValueAtTime(520, t + 0.34);
+      rumbleFilter.frequency.exponentialRampToValueAtTime(135, t + 0.96);
+      const rumbleEnv = ctx.createGain();
+      rumbleEnv.gain.setValueAtTime(0.0001, t);
+      rumbleEnv.gain.linearRampToValueAtTime(0.42, t + 0.14);
+      rumbleEnv.gain.setValueAtTime(0.36, t + 0.46);
+      rumbleEnv.gain.exponentialRampToValueAtTime(0.0001, t + 1.02);
+      rumbleSrc.connect(rumbleFilter).connect(rumbleEnv).connect(v.dry);
+      const rumbleWet = ctx.createGain();
+      rumbleWet.gain.value = 0.28;
+      rumbleEnv.connect(rumbleWet).connect(v.wet);
+      rumbleSrc.start(t, Math.random() * 0.5);
+      rumbleSrc.stop(t + 1.08);
+
+      // 3. Sweeping flame whoosh synced to the rising GLSL fire curtain (~0 -> 880ms)
+      const whooshSrc = ctx.createBufferSource();
+      whooshSrc.buffer = noiseBuf;
+      whooshSrc.loop = true;
+      const whooshFilter = ctx.createBiquadFilter();
+      whooshFilter.type = "bandpass";
+      whooshFilter.Q.value = 1.25;
+      whooshFilter.frequency.setValueAtTime(220, t);
+      whooshFilter.frequency.exponentialRampToValueAtTime(1750, t + 0.32);
+      whooshFilter.frequency.exponentialRampToValueAtTime(320, t + 0.88);
+      const whooshEnv = ctx.createGain();
+      whooshEnv.gain.setValueAtTime(0.0001, t);
+      whooshEnv.gain.linearRampToValueAtTime(0.30, t + 0.20);
+      whooshEnv.gain.exponentialRampToValueAtTime(0.0001, t + 0.92);
+      whooshSrc.connect(whooshFilter).connect(whooshEnv).connect(v.dry);
+      const whooshWet = ctx.createGain();
+      whooshWet.gain.value = 0.38;
+      whooshEnv.connect(whooshWet).connect(v.wet);
+      whooshSrc.start(t, Math.random() * 0.5);
+      whooshSrc.stop(t + 0.98);
+
+      // 4. Crisp staggered ember crackles as sparks fly toward the camera
+      const crackleTimes = [0.05, 0.13, 0.21, 0.31, 0.39, 0.48, 0.57, 0.68, 0.78];
+      for (const offset of crackleTimes) {
+        noise(v, {
+          at: t + offset + rand(-0.02, 0.02),
+          dur: rand(0.012, 0.028),
+          peak: rand(0.06, 0.13),
+          filter: "bandpass",
+          freq: rand(2600, 6200),
+          q: rand(2.2, 4.5),
+          wet: 0.15,
+        });
+      }
     },
   },
 };

@@ -5,14 +5,14 @@ import {
   MUST_COUP_COINS,
   ROLE_ID,
   STEAL_LIMIT,
-  canTargetPlayer,
+  canTarget,
   type ActionInput,
   type ExchangeSelection,
   type GameState,
   type PlayerState,
   type RoleId,
 } from "../engine";
-import { hasRoleProb, type Belief } from "./belief";
+import { hasRoleProb, unseenCounts, type Belief } from "./belief";
 
 export type Rng = () => number;
 
@@ -68,7 +68,14 @@ const BLUFFED_BLOCK = { contessa: 0.45, steal: 0.15, foreignAid: 0.08 } as const
 const SWAP_WORTH = 0.8;
 
 export const hidden = (player: PlayerState | undefined) => (player ? player.influence.filter((card) => !card.faceUp) : []);
-export const alive = (player: PlayerState | undefined) => hidden(player).length > 0;
+/** Face-down cards left, counted without building an array: compared on every simulated step. */
+export const hiddenCount = (player: PlayerState | undefined): number => {
+  if (!player) return 0;
+  let count = 0;
+  for (const card of player.influence) if (!card.faceUp) count += 1;
+  return count;
+};
+export const alive = (player: PlayerState | undefined) => hiddenCount(player) > 0;
 export const playerById = (game: GameState, id: string | null | undefined) => game.players.find((player) => player.id === id);
 
 export function roleValue(role: RoleId, game: GameState, owner: PlayerState): number {
@@ -86,9 +93,12 @@ const chance = (rng: Rng, rate: number) => rng() < rate;
 
 /** Rivals the actor may target, most threatening first: by coins or by remaining influence. */
 function threats(game: GameState, actorId: string, byCoins: boolean): PlayerState[] {
+  // The players are already looked up here, so the engine rule is asked without a search per rival.
+  const actor = playerById(game, actorId);
+  if (!actor) return [];
   return game.players
-    .filter((player) => canTargetPlayer(game, actorId, player.id))
-    .sort((a, b) => (byCoins ? b.coins - a.coins : hidden(b).length - hidden(a).length || b.coins - a.coins));
+    .filter((player) => player.id !== actorId && canTarget(game, actor, player))
+    .sort((a, b) => (byCoins ? b.coins - a.coins : hiddenCount(b) - hiddenCount(a) || b.coins - a.coins));
 }
 
 /**
@@ -109,9 +119,10 @@ export function quickAction(game: GameState, actorId: string, belief: Belief, rn
   if (game.reformation && game.treasuryReserve >= EMBEZZLE_WORTH_RESERVE && !has(ROLE_ID.duke) && chance(rng, HABIT.embezzle)) return { id: "embezzle" };
   if (actor.coins >= ASSASSINATE_COST && influence.length && chance(rng, has(ROLE_ID.assassin) ? HABIT.assassinateHolding : HABIT.assassinateWithout)) {
     // Aim at the rival least likely to hold a Contessa.
-    const leastGuarded = [...influence].sort(
-      (a, b) => hasRoleProb(game, actor, a, ROLE_ID.contessa, belief) - hasRoleProb(game, actor, b, ROLE_ID.contessa, belief),
-    );
+    // The table is the same for every rival, so the unseen copies are counted once for the whole comparison.
+    const unseen = unseenCounts(game, actor);
+    const guarded = (rival: PlayerState) => hasRoleProb(game, actor, rival, ROLE_ID.contessa, belief, unseen);
+    const leastGuarded = [...influence].sort((a, b) => guarded(a) - guarded(b));
     return { id: "assassinate", targetId: leastGuarded[0].id };
   }
   if (has(ROLE_ID.duke) && chance(rng, HABIT.taxHolding)) return { id: "taxes" };
@@ -155,7 +166,7 @@ export function quickBlock(game: GameState, blockerId: string, rng: Rng): { choi
   const held = roles.find((role) => hidden(me).some((card) => card.role === role));
   if (held) return { choice: "block", role: held };
   const action = game.pending?.action.id;
-  const nothingToLose = hidden(me).length === LAST_CARD;
+  const nothingToLose = hiddenCount(me) === LAST_CARD;
   if (action === "assassinate" && (nothingToLose || chance(rng, BLUFFED_BLOCK.contessa))) return { choice: "block", role: ROLE_ID.contessa };
   if (action === "steal" && me.coins > 0 && roles.length && chance(rng, BLUFFED_BLOCK.steal)) return { choice: "block", role: pick(rng, roles) };
   if (action === "foreignAid" && chance(rng, BLUFFED_BLOCK.foreignAid)) return { choice: "block", role: ROLE_ID.duke };

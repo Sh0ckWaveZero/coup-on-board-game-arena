@@ -191,7 +191,6 @@ function safeStep(game: GameState, id: string): void {
 function step(game: GameState, belief: Belief, rng: Rng): void {
   const id = game.phase === "action" ? game.players[game.turnIndex]?.id : game.currentResponderId;
   if (!id) return;
-  const me = playerById(game, id);
   try {
     switch (game.phase as Phase) {
       case "chooseFaction":
@@ -210,6 +209,7 @@ function step(game: GameState, belief: Belief, rng: Rng): void {
       }
       case "prove": {
         const role = game.currentChallenge?.role as RoleId | undefined;
+        const me = playerById(game, id);
         const slot = me && role ? me.influence.findIndex((card) => !card.faceUp && card.role === role) : -1;
         answerChallenge(game, id, slot >= 0 ? "prove" : "decline", slot >= 0 ? slot : null);
         break;

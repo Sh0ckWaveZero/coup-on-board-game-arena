@@ -26,11 +26,14 @@ export function RoleCarousel({
     moved: false,
   });
   const suppressClickRef = useRef(false);
+  // A clicked smooth scroll passes *through* the neighbouring slides on its way to the chosen one. Until it arrives,
+  // the scroll position must not pull the active slide back to whichever it is passing, or the indicator stutters.
+  const glideRef = useRef<{ idx: number; left: number; dist: number } | null>(null);
 
   const syncMetrics = useCallback(() => {
     const track = trackRef.current;
     if (!track) return;
-    const overflowing = track.scrollWidth > track.clientWidth + 6;
+    const overflowing = getComputedStyle(track).overflowX === "auto" && track.scrollWidth > track.clientWidth + 6;
     setIsOverflowing(overflowing);
     if (!overflowing) {
       setActiveIndex(0);
@@ -49,6 +52,16 @@ export function RoleCarousel({
         bestIdx = idx;
       }
     });
+    const glide = glideRef.current;
+    if (glide) {
+      const dist = Math.abs(track.scrollLeft - glide.left);
+      // Arrived, or moving away from the target (the user grabbed the scroll): the scroll position is in charge again.
+      if (dist < 2 || dist > glide.dist + 0.5) glideRef.current = null;
+      else {
+        glide.dist = dist;
+        bestIdx = glide.idx;
+      }
+    }
     setActiveIndex(bestIdx);
   }, []);
 
@@ -87,6 +100,8 @@ export function RoleCarousel({
     const target = slides[clamped];
     if (!target) return;
     const left = target.offsetLeft - (track.clientWidth - target.offsetWidth) / 2;
+    const rest = Math.max(0, Math.min(left, track.scrollWidth - track.clientWidth));
+    glideRef.current = { idx: clamped, left: rest, dist: Math.abs(track.scrollLeft - rest) };
     track.scrollTo({ left: Math.max(0, left), behavior: reduceMotion ? "auto" : "smooth" });
     setActiveIndex(clamped);
   };
@@ -177,13 +192,12 @@ export function RoleCarousel({
       )}
 
       {isOverflowing && (
-        <div className="role-carousel__dots" role="tablist" aria-label={lang === "th" ? "เลือกดูไพ่" : "Card slides"}>
+        <div className="role-carousel__dots" role="group" aria-label={lang === "th" ? "เลือกดูไพ่" : "Card slides"}>
           {roles.map((role, idx) => (
             <button
               key={role}
               type="button"
-              role="tab"
-              aria-selected={idx === activeIndex}
+              aria-pressed={idx === activeIndex}
               aria-label={ROLES[role].name}
               className={`role-carousel__dot${idx === activeIndex ? " is-active" : ""}`}
               onClick={() => scrollToSlide(idx)}

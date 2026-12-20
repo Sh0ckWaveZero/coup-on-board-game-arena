@@ -38,6 +38,15 @@ export interface MediaSnapshot {
   speaking: Set<string>;
 }
 
+/** True when both sets hold the same participant identities. */
+function sameSpeakers(current: Set<string>, next: Set<string>): boolean {
+  if (current.size !== next.size) return false;
+  for (const id of next) {
+    if (!current.has(id)) return false;
+  }
+  return true;
+}
+
 export class LiveKitMedia {
   private room: Room | null = null;
   private roomVersion = 0;
@@ -192,7 +201,11 @@ export class LiveKitMedia {
     });
     room.on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
       if (!this.isCurrent(room, version)) return;
-      this.speaking = new Set(speakers.map((p) => p.identity));
+      const next = new Set(speakers.map((p) => p.identity));
+      // LiveKit reports a new list whenever the loudest speaker changes. The speaking marks only
+      // need membership, so an unchanged set must not re-render the whole app.
+      if (sameSpeakers(this.speaking, next)) return;
+      this.speaking = next;
       this.emit();
     });
     room.on(RoomEvent.Disconnected, () => {
