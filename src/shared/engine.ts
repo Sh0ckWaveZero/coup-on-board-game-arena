@@ -480,6 +480,7 @@ export function canTargetPlayer(game: Pick<GameState, "players" | "reformation">
 
 /** The targeting rule for two players already looked up: a live rival, and in Reformation of the other faction while both remain. */
 export function canTarget(game: Pick<GameState, "players" | "reformation">, actor: PlayerState, target: PlayerState): boolean {
+  if (actor.id === target.id) return false;
   if (!alive(target)) return false;
   if (!game.reformation) return true;
   let firstFaction: FactionId | null = null;

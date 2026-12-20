@@ -748,7 +748,7 @@ function ExchangeResponsePanel({ game, lang, reduceMotion, muted, hiddenCards, t
                               : (lang === "th" ? `ในมือ · ${ROLES[item.role].name}` : `In hand · ${ROLES[item.role].name}`);
                           if (!item.isDrawn || item.drawIdx === undefined) {
                             return (
-                              <button key={item.key} type="button" className={`proof-choice${picked ? " is-picked" : ""}`} disabled={!allDrawsFlipped} onClick={() => toggleKeep(item.key)}>
+                              <button key={item.key} type="button" className={`proof-choice${picked ? " is-picked" : ""}`} aria-pressed={picked} disabled={!allDrawsFlipped} onClick={() => toggleKeep(item.key)}>
                                 <RoleCard role={item.role} lang={lang} compact reduceMotion={reduceMotion} />
                                 <span>{label}</span>
                               </button>
@@ -764,6 +764,7 @@ function ExchangeResponsePanel({ game, lang, reduceMotion, muted, hiddenCards, t
                               type="button"
                               className={`proof-choice exchange-draw${revealed ? " is-flipped" : ""}${picked ? " is-picked" : ""}`}
                               data-no-tap={revealed ? undefined : true}
+                              aria-pressed={revealed ? picked : undefined}
                               disabled={revealed && !allDrawsFlipped}
                               onClick={() => {
                                 if (revealed) {

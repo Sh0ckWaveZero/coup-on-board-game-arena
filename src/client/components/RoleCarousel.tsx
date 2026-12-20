@@ -30,7 +30,7 @@ export function RoleCarousel({
   const syncMetrics = useCallback(() => {
     const track = trackRef.current;
     if (!track) return;
-    const overflowing = track.scrollWidth > track.clientWidth + 6;
+    const overflowing = getComputedStyle(track).overflowX === "auto" && track.scrollWidth > track.clientWidth + 6;
     setIsOverflowing(overflowing);
     if (!overflowing) {
       setActiveIndex(0);
@@ -177,13 +177,12 @@ export function RoleCarousel({
       )}
 
       {isOverflowing && (
-        <div className="role-carousel__dots" role="tablist" aria-label={lang === "th" ? "เลือกดูไพ่" : "Card slides"}>
+        <div className="role-carousel__dots" role="group" aria-label={lang === "th" ? "เลือกดูไพ่" : "Card slides"}>
           {roles.map((role, idx) => (
             <button
               key={role}
               type="button"
-              role="tab"
-              aria-selected={idx === activeIndex}
+              aria-pressed={idx === activeIndex}
               aria-label={ROLES[role].name}
               className={`role-carousel__dot${idx === activeIndex ? " is-active" : ""}`}
               onClick={() => scrollToSlide(idx)}

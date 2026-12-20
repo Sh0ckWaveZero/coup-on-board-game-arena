@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Pause, Play, RotateCcw, Volume2, X } from "lucide-react";
 import { setBgmDuck, unlockAudio } from "../audio";
-import type { Lang } from "../../shared/engine";
+import { createPortal } from "react-dom";
+import { ALL_ROLE_IDS, type Lang } from "../../shared/engine";
+import { FactionCard, RoleCard, TreasuryReserveCard } from "./RoleCard";
 import { ModalDialog } from "./ModalDialog";
 
 import rulesEnAudioAsset from "../assets/rules-en.mp3";
@@ -28,9 +30,12 @@ const RULES_TRACKS: Record<Lang, { classicEndSec: number; chapters: readonly Rul
     chapters: [
       { id: "overview", ruleNumbers: [], title: "ภาพรวม & เป้าหมาย", startSec: 0, endSec: 25.02 },
       { id: "actions", ruleNumbers: ["01"], title: "01 · การกระทำ & บทบาท", startSec: 25.02, endSec: 77.55 },
-      { id: "bluff", ruleNumbers: ["02", "03"], title: "02–03 · บลัฟ & พิสูจน์", startSec: 77.55, endSec: 118.09 },
+      { id: "bluff", ruleNumbers: ["02"], title: "02 · บลัฟและท้าทาย", startSec: 77.55, endSec: 97.14 },
+      { id: "prove", ruleNumbers: ["03"], title: "03 · พิสูจน์คำกล่าวอ้าง", startSec: 97.14, endSec: 118.09 },
       { id: "block", ruleNumbers: ["04"], title: "04 · บล็อกการกระทำ", startSec: 118.09, endSec: 150.66 },
-      { id: "reformation", ruleNumbers: ["05", "06", "07"], title: "05–07 · ภาคเสริม Reformation", startSec: 150.66, endSec: 206.3 },
+      { id: "factions", ruleNumbers: ["05"], title: "05 · ฝ่ายใน Reformation", startSec: 150.66, endSec: 171.55 },
+      { id: "reserve", ruleNumbers: ["06"], title: "06 · เปลี่ยนฝ่ายและคลังกลาง", startSec: 171.55, endSec: 194.94 },
+      { id: "inquisitor", ruleNumbers: ["07"], title: "07 · Inquisitor", startSec: 194.94, endSec: 206.3 },
     ],
   },
   en: {
@@ -38,9 +43,12 @@ const RULES_TRACKS: Record<Lang, { classicEndSec: number; chapters: readonly Rul
     chapters: [
       { id: "overview", ruleNumbers: [], title: "Overview & Goal", startSec: 0, endSec: 17.71 },
       { id: "actions", ruleNumbers: ["01"], title: "01 · Take a turn", startSec: 17.71, endSec: 58.1 },
-      { id: "bluff", ruleNumbers: ["02", "03"], title: "02–03 · Bluff & Prove", startSec: 58.1, endSec: 86.7 },
+      { id: "bluff", ruleNumbers: ["02"], title: "02 · Bluff and challenge", startSec: 58.1, endSec: 70.27 },
+      { id: "prove", ruleNumbers: ["03"], title: "03 · Prove a claim", startSec: 70.27, endSec: 86.7 },
       { id: "block", ruleNumbers: ["04"], title: "04 · Block an action", startSec: 86.7, endSec: 107.73 },
-      { id: "reformation", ruleNumbers: ["05", "06", "07"], title: "05–07 · Reformation", startSec: 107.73, endSec: 152.58 },
+      { id: "factions", ruleNumbers: ["05"], title: "05 · Reformation factions", startSec: 107.73, endSec: 124.49 },
+      { id: "reserve", ruleNumbers: ["06"], title: "06 · Convert and Embezzle", startSec: 124.49, endSec: 142.93 },
+      { id: "inquisitor", ruleNumbers: ["07"], title: "07 · Inquisitor", startSec: 142.93, endSec: 152.58 },
     ],
   },
 };
@@ -61,14 +69,88 @@ interface RulesModalProps {
   onClose: () => void;
 }
 
-function RuleGrid({ items, playing, activeRuleNums, th, onPlay }: {
-  items: RuleItem[]; playing: boolean; activeRuleNums: Set<string>; th: boolean; onPlay: (num: string) => void;
+// Seconds in the original rules recordings. The same character can recur in different chapters.
+const GUIDE_CARDS = [...ALL_ROLE_IDS, "loyalist", "reformist", "reserve"] as const;
+type RoleCue = readonly [start: number, end: number, role: (typeof GUIDE_CARDS)[number]];
+const ROLE_CUES: Record<Lang, readonly RoleCue[]> = {
+  th: [
+    [41.1, 43.2, "duke"],
+    [60, 62.95, "duke"],
+    [62.95, 67.25, "assassin"],
+    [67.25, 71.4, "captain"],
+    [71.4, 77.55, "ambassador"],
+    [123, 127, "duke"],
+    [130.65, 133, "contessa"],
+    [135.85, 136.95, "captain"],
+    [136.95, 139.5, "ambassador"],
+    [155, 179.1, "loyalist"],
+    [159, 179.1, "reformist"],
+    [179.1, 182.65, "reserve"],
+    [182.65, 194.94, "duke"],
+    [194.94, 206.3, "inquisitor"],
+    [197.25, 198.85, "ambassador"],
+  ],
+  en: [
+    [28.55, 30.25, "duke"],
+    [44.75, 47.05, "duke"],
+    [47.05, 50.4, "assassin"],
+    [50.4, 53.85, "captain"],
+    [53.85, 58.1, "ambassador"],
+    [90, 92, "duke"],
+    [94, 96, "contessa"],
+    [96.4, 97.2, "captain"],
+    [97.2, 99, "ambassador"],
+    [111.25, 130.5, "loyalist"],
+    [114.3, 130.5, "reformist"],
+    [130.5, 134.65, "reserve"],
+    [134.65, 142.93, "duke"],
+    [143.6, 152.58, "inquisitor"],
+    [145.3, 146.65, "ambassador"],
+  ],
+};
+
+function GuideCard({ role, lang, active = true }: { role: RoleCue[2]; lang: Lang; active?: boolean }) {
+  if (role === "reserve") return <TreasuryReserveCard coins={null} lang={lang} active={active} />;
+  if (role === "loyalist" || role === "reformist") {
+    return (
+      <div className="guide-faction">
+        <FactionCard faction={role} lang={lang} />
+        <span>{role === "loyalist" ? "Loyalist" : "Reformist"}</span>
+      </div>
+    );
+  }
+  return <RoleCard role={role} lang={lang} compact reduceMotion />;
+}
+
+function NarratedRoles({ lang, seconds }: { lang: Lang; seconds: number }) {
+  const cues = ROLE_CUES[lang].filter(([start, end]) => seconds >= start && seconds < end);
+  return (
+    <div className="narrated-roles" role="status" aria-hidden={!cues.length}>
+      {GUIDE_CARDS.map((role) => {
+        const index = cues.findIndex((cue) => cue[2] === role);
+        const side = index === 0 ? "left" : "right";
+        return (
+          <div key={role} className="narrated-slot" aria-hidden={index < 0} data-side={index >= 0 && cues.length > 1 ? side : undefined}>
+            <GuideCard role={role} lang={lang} active={index >= 0} />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function RuleGrid({ items, playing, activeRule, th, onPlay }: {
+  items: RuleItem[]; playing: boolean; activeRule?: string; th: boolean; onPlay: (num: string) => void;
 }) {
   return <div className="rule-grid">
     {items.map((item) => {
-      const narrating = playing && activeRuleNums.has(item.num);
-      return <article key={item.num} className={narrating ? "is-narrating" : undefined}>
-        <div className="rule-card__head"><span>{item.num}</span><button type="button" className={`rule-card__speak${narrating ? " is-speaking" : ""}`} onClick={() => onPlay(item.num)} title={th ? `ฟังเสียงพากย์ข้อ ${item.num}` : `Play voiceover for rule ${item.num}`} aria-label={th ? `ฟังเสียงพากย์ข้อ ${item.num}` : `Play voiceover for rule ${item.num}`}><Volume2 size={13} /></button></div>
+      const current = activeRule === item.num;
+      const narrating = playing && current;
+      const label = narrating
+        ? (th ? `หยุดเสียงพากย์ข้อ ${item.num} ชั่วคราว` : `Pause narration for rule ${item.num}`)
+        : (th ? `ฟังเสียงพากย์ข้อ ${item.num}` : `Play voiceover for rule ${item.num}`);
+      return <article key={item.num} aria-current={current ? "step" : undefined} className={current ? "is-narrating" : undefined}>
+        <div className="rule-card__head"><span>{item.num}{narrating && (th ? " · กำลังบรรยาย" : " · Now playing")}</span><button type="button" className={`rule-card__speak${narrating ? " is-speaking" : ""}`} onClick={() => onPlay(item.num)} title={label} aria-label={label}>{narrating ? <Pause size={13} /> : <Volume2 size={13} />}</button></div>
         <h3>{item.title}</h3><p>{item.body}</p>
       </article>;
     })}
@@ -167,7 +249,7 @@ function useRulesNarration(lang: Lang, showReformationRules: boolean): Narration
   const [audioError, setAudioError] = useState(false);
 
   const visibleChapters = useMemo(
-    () => (showReformationRules ? track.chapters : track.chapters.slice(0, 4)),
+    () => (showReformationRules ? track.chapters : track.chapters.filter((chapter) => chapter.startSec < track.classicEndSec)),
     [showReformationRules, track],
   );
   const maxDuration = showReformationRules
@@ -178,7 +260,7 @@ function useRulesNarration(lang: Lang, showReformationRules: boolean): Narration
   const activeChapter = useMemo(() => {
     if (!playing && currentTime <= 0.05) return null;
     return (
-      visibleChapters.find((ch) => currentTime >= ch.startSec - 0.15 && currentTime < ch.endSec) ??
+      visibleChapters.find((ch) => currentTime >= ch.startSec && currentTime < ch.endSec) ??
       visibleChapters[visibleChapters.length - 1]
     );
   }, [playing, currentTime, visibleChapters]);
@@ -275,12 +357,14 @@ function useRulesNarration(lang: Lang, showReformationRules: boolean): Narration
     };
   }, []);
 
+  const requestedTime = useRef(0);
   const playFrom = useCallback((startSec: number) => {
     unlockAudio();
     setAudioError(false);
     const audio = ensureAudio();
     audio.playbackRate = playbackRate;
     const clamped = Math.max(0, Math.min(maxDuration - 0.5, startSec));
+    requestedTime.current = clamped;
     const startPlay = () => {
       try {
         audio.currentTime = clamped;
@@ -299,17 +383,17 @@ function useRulesNarration(lang: Lang, showReformationRules: boolean): Narration
       const onMeta = () => {
         audio.removeEventListener("loadedmetadata", onMeta);
         try {
-          audio.currentTime = clamped;
-          setCurrentTime(clamped);
+          audio.currentTime = requestedTime.current;
+          setCurrentTime(requestedTime.current);
         } catch {}
       };
       audio.addEventListener("loadedmetadata", onMeta);
       setLoading(true);
       void audio.play().then(() => {
-        if (clamped > 0.2 && Math.abs(audio.currentTime - clamped) > 0.8) {
+        if (requestedTime.current > 0.2 && Math.abs(audio.currentTime - requestedTime.current) > 0.8) {
           try {
-            audio.currentTime = clamped;
-            setCurrentTime(clamped);
+            audio.currentTime = requestedTime.current;
+            setCurrentTime(requestedTime.current);
           } catch {}
         }
       }).catch(() => {
@@ -346,6 +430,7 @@ function useRulesNarration(lang: Lang, showReformationRules: boolean): Narration
   }, [visibleChapters, playing, activeChapter, stopNarration, playFrom]);
 
   const seekTo = useCallback((seconds: number) => {
+    requestedTime.current = seconds;
     setCurrentTime(seconds);
     const audio = ensureAudio();
     try {
@@ -409,6 +494,7 @@ function NarrationChapters({ lang, narration }: { lang: Lang; narration: Narrati
       {narration.visibleChapters.map((chapter) => (
         <button
           key={chapter.id}
+          aria-current={narration.activeChapter?.id === chapter.id ? "step" : undefined}
           type="button"
           className={`rules-chapter-pill${narration.activeChapter?.id === chapter.id ? " is-active" : ""}`}
           onClick={() => narration.playFrom(chapter.startSec)}
@@ -443,11 +529,34 @@ function RulesAudioBar({ lang, narration }: { lang: Lang; narration: NarrationSt
   );
 }
 
-export function RulesModal({ lang, showReformationRules, closeLabel, onClose }: RulesModalProps) {
+export function GalleryGuide({ lang, expanded }: { lang: Lang; expanded: boolean }) {
+  const guide = useRulesNarration(lang, expanded);
+  const cue = ROLE_CUES[lang].find(([start, end]) => guide.currentTime >= start && guide.currentTime < end);
+  const th = lang === "th";
+  return (
+    <>
+      <button type="button" className="gallery-guide choice-pill" data-speaking={guide.playing ? cue?.[2] : undefined} onClick={guide.togglePlay}>
+        {guide.playing ? <Pause size={16} /> : <Volume2 size={16} />}
+        {narrationButtonLabel(th, guide.loading, guide.playing, guide.currentTime)}
+        {guide.currentTime > 0 && <span>{formatClock(guide.currentTime)}</span>}
+      </button>
+      {(guide.playing || guide.currentTime > 0) && createPortal(<NarratedRoles lang={lang} seconds={guide.playing ? guide.currentTime : -1} />, document.body)}
+    </>
+  );
+}
+
+export function RulesModal({ lang, showReformationRules: initialExpansion, closeLabel, onClose }: RulesModalProps) {
+  const [showReformationRules, setGuideMode] = useState(initialExpansion);
   const th = lang === "th";
   const narration = useRulesNarration(lang, showReformationRules);
   const ruleItems = getRuleItems(th, showReformationRules);
-  const activeRuleNums = new Set(narration.activeChapter?.ruleNumbers ?? []);
+  const activeRule = narration.activeChapter?.ruleNumbers[0];
+  const selectGuide = (expanded: boolean) => {
+    if (expanded === showReformationRules) return;
+    narration.stopNarration();
+    narration.seekTo(0);
+    setGuideMode(expanded);
+  };
   const handleClose = useCallback(() => {
     narration.stopNarration();
     onClose();
@@ -456,12 +565,22 @@ export function RulesModal({ lang, showReformationRules, closeLabel, onClose }: 
   return (
     <ModalDialog className="card-dialog-modal rules-modal is-entering" labelledBy="rules-modal-title" onDismiss={handleClose}>
       <button type="button" className="card-viewer__close" onClick={handleClose} aria-label={closeLabel}><X size={20} /></button>
+      {(narration.playing || narration.currentTime > 0) && <NarratedRoles lang={lang} seconds={narration.playing ? narration.currentTime : -1} />}
       <section className="rule-sheet">
         <p className="eyebrow">{th ? "ผู้เล่น 2–10 คน · ไพ่ในกอง 15 / 20 / 25 ใบ" : "2–10 PLAYERS · 15 / 20 / 25 COURT CARDS"}</p>
         <h2 id="rules-modal-title">{th ? "กติกาแห่งราชสำนัก" : "Rules of the court"}</h2>
         <p className="rule-lead">{th ? "เป็นผู้เล่นคนสุดท้ายที่ยังมีไพ่คว่ำเหลืออยู่ เหรียญเปิดเผยต่อทุกคน ส่วนไพ่ของคุณเป็นความลับ" : "Be the last player with face-down influence. Coins are public. Your cards are private."}</p>
+        <div className="choice-pills rules-guide-mode" role="group" aria-label={th ? "เลือกชุดกติกาที่ต้องการฟัง" : "Choose a rules guide"}>
+          <button type="button" className={`choice-pill${showReformationRules ? "" : " is-selected"}`} aria-pressed={!showReformationRules} onClick={() => selectGuide(false)}>Classic</button>
+          <button type="button" className={`choice-pill${showReformationRules ? " is-selected" : ""}`} aria-pressed={showReformationRules} onClick={() => selectGuide(true)}>Reformation</button>
+          {showReformationRules && (
+            <button type="button" className="choice-pill" onClick={() => narration.playFrom(RULES_TRACKS[lang].classicEndSec)}>
+              <Play size={14} /> {th ? "ฟังเฉพาะ Reformation" : "Listen to Reformation only"}
+            </button>
+          )}
+        </div>
         <RulesAudioBar lang={lang} narration={narration} />
-        <RuleGrid items={ruleItems} playing={narration.playing} activeRuleNums={activeRuleNums} th={th} onPlay={narration.playRuleCard} />
+        <RuleGrid items={ruleItems} playing={narration.playing} activeRule={activeRule} th={th} onPlay={narration.playRuleCard} />
       </section>
     </ModalDialog>
   );

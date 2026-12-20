@@ -283,7 +283,7 @@ function SummaryStandings({ standings, winnerId, viewerId, lang }: {
         <span>{lang === "th" ? "อันดับและไพ่ตอนจบ" : "Final standings & hands"}</span>
         <span>{standings.length}</span>
       </div>
-      <ol className="summary-standings__list">
+      <ol className="summary-standings__list" tabIndex={0} aria-label={lang === "th" ? "อันดับและไพ่ตอนจบ" : "Final standings & hands"}>
         {standings.map((entry) => <StandingRow key={entry.player.id} entry={entry} winnerId={winnerId} viewerId={viewerId} lang={lang} />)}
       </ol>
     </div>
@@ -312,7 +312,7 @@ function SummaryTimeline({ items, summary, lang, playerNames, tab, onTabChange }
           </button>
         </div>
       </div>
-      <div className="summary-timeline__list">
+      <div className="summary-timeline__list" role="region" aria-label={th ? "ไทม์ไลน์เหตุการณ์" : "Match timeline"} tabIndex={0}>
         {items.map((item) => (
           <p key={`${item.index}-${item.raw}`} className={`chronicle-entry chronicle-entry--${item.kind}`}>
             <span className="chronicle-badge" aria-hidden="true">{item.tag}</span>

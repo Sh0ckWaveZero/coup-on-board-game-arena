@@ -197,7 +197,7 @@ export function hasRoleProb(game: GameState, viewer: PlayerState, target: Player
   for (const card of target.influence) {
     if (card.faceUp) continue;
     hiddenCount += 1;
-    if (card.role === role) holdsRole = true;
+    if (target.id === viewer.id && card.role === role) holdsRole = true;
   }
   if (target.id === viewer.id) return holdsRole ? SURE : NEVER;
   if (hiddenCount === 0) return NEVER;
