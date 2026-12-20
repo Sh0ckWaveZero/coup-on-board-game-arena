@@ -103,6 +103,20 @@ function buildHallImpulse(ctx: AudioContext): AudioBuffer {
   return buf;
 }
 
+/** Linear up to 0.8, then eases toward a 0.98 ceiling. */
+function softClipCurve(): Float32Array<ArrayBuffer> {
+  const n = 4096;
+  const curve = new Float32Array(n);
+  const knee = 0.8;
+  const room = 0.18;
+  for (let i = 0; i < n; i += 1) {
+    const x = (i / (n - 1)) * 2 - 1;
+    const a = Math.abs(x);
+    curve[i] = Math.sign(x) * (a <= knee ? a : knee + room * Math.tanh((a - knee) / room));
+  }
+  return curve;
+}
+
 function getMixer(ctx: AudioContext): Mixer {
   if (mixer && mixer.ctx === ctx) return mixer;
 
@@ -112,7 +126,12 @@ function getMixer(ctx: AudioContext): Mixer {
   limiter.ratio.value = 14;
   limiter.attack.value = 0.003;
   limiter.release.value = 0.16;
-  limiter.connect(ctx.destination);
+  // The compressor is not a brickwall: stacked transients can overshoot its
+  // attack. A soft clipper after it keeps the output under full scale.
+  const ceiling = ctx.createWaveShaper();
+  ceiling.curve = softClipCurve();
+  ceiling.oversample = "4x";
+  limiter.connect(ceiling).connect(ctx.destination);
 
   const master = ctx.createGain();
   master.gain.value = 1;
