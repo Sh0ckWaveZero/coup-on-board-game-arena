@@ -1265,8 +1265,12 @@ function useAppViewModel() {
     };
   }, []);
 
-  // Restore session on reload (Online Room OR Solo Game)
+  // Restore session on reload (Online Room OR Solo Game). Runs once per page load: connectRoom changes identity
+  // whenever roomId changes, and re-running this after a declined resume would reconnect in a tight loop.
+  const sessionRestoreStartedRef = useRef(false);
   useEffect(() => {
+    if (sessionRestoreStartedRef.current) return;
+    sessionRestoreStartedRef.current = true;
     const urlRoom = (new URL(location.href).searchParams.get("room") || "").trim().toUpperCase();
     const sessionRoom = (sessionStorage.getItem("court-room-id") || "").trim().toUpperCase();
     const sessionPlayer = sessionStorage.getItem("court-player-id");
