@@ -281,7 +281,6 @@ function useAppViewModel() {
   const [lobby, setLobby] = useState<LobbyData | null>(null);
   const [lobbyFirstId, setLobbyFirstId] = useState<string>("random");
   const [chatMessages, setChatMessages] = useState<ChatEntry[]>([]);
-  const [chatDraft, setChatDraft] = useState("");
   const [chatOpen, setChatOpen] = useState(false);
   const [unreadChat, setUnreadChat] = useState(0);
   const [matchHistory, setMatchHistory] = useState<MatchRecord[]>([]);
@@ -1378,7 +1377,6 @@ function useAppViewModel() {
     setRoundNumber(1);
     setSeatReactions({});
     setChatMessages([]);
-    setChatDraft("");
     setChatOpen(false);
     setUnreadChat(0);
     setMatchHistory([]);
@@ -1587,14 +1585,15 @@ function useAppViewModel() {
     navigator.clipboard?.writeText(value).then(() => showToast(t("copied"), false)).catch(() => showToast(value, false));
   }, [roomId, showToast, t]);
 
-  const handleChatSubmit = useCallback((event: FormEvent<HTMLFormElement>) => {
+  /** Sends `draft` as a chat message and returns whether it went out, so the caller can clear its input. */
+  const handleChatSubmit = useCallback((event: FormEvent<HTMLFormElement>, draft: string): boolean => {
     event.preventDefault();
-    const text = chatDraft.trim().slice(0, 140);
-    if (!text || !roomId) return;
+    const text = draft.trim().slice(0, 140);
+    if (!text || !roomId) return false;
     playCue("chatSend", mutedRef.current);
     sendRoom("chat", { text });
-    setChatDraft("");
-  }, [chatDraft, roomId, sendRoom]);
+    return true;
+  }, [roomId, sendRoom]);
 
   const renderRoomUtilities = useCallback(() => (
     <section className="room-utilities" aria-label={lang === "th" ? "ประวัติแมตช์" : "Match history"}>
@@ -1773,7 +1772,7 @@ function useAppViewModel() {
   }, [roomId, setupTab, screen, chatOpen, unreadChat, setLang, lang, muted, bgmEnabled, sfxVolume, setMuted, setSfxVolumeState, setBgmOn, bgmVolume, setBgmVolumeState, bgmTheme, setBgmThemeState, reduceMotion, setReduceMotion, showToast, setShowProfile, setShowRules, t, audioMenuRef, confirmLeaveAndRestart]);
 
   return useMemo(
-    () => ({ lang, setLang, muted, setMuted, reduceMotion, setReduceMotion, sfxVolume, setSfxVolumeState, bgmVolume, setBgmVolumeState, bgmEnabled, setBgmOn, bgmTheme, setBgmThemeState, screen, setScreen, setupTab, setSetupTab, playerCount, setPlayerCount, soloReformation, setSoloReformation, soloBotDifficulty, setSoloBotDifficulty, soloFastBots, setSoloFastBots, autoPassChallenge, setAutoPassChallenge, gyroEnabled, setGyroEnabled, gyroGranted, setGyroGranted, createPublic, setCreatePublic, createBotDifficulty, setCreateBotDifficulty, publicRooms, setPublicRooms, loadingPublicRooms, setLoadingPublicRooms, firstSeat, setFirstSeat, name, setName, roomCodeInput, setRoomCodeInput, roomId, setRoomId, myId, setMyId, isHost, setIsHost, isSpectator, setIsSpectator, spectatorCount, setSpectatorCount, roomHostId, setRoomHostId, livekitEnabled, setLivekitEnabled, lobby, setLobby, lobbyFirstId, setLobbyFirstId, chatMessages, setChatMessages, chatDraft, setChatDraft, chatOpen, setChatOpen, unreadChat, setUnreadChat, matchHistory, setMatchHistory, playerStats, setPlayerStats, showProfile, setShowProfile, game, setGame, turnDeadline, setTurnDeadline, afkIds, setAfkIds, scores, setScores, roundNumber, setRoundNumber, seatReactions, setSeatReactions, selectedAction, setSelectedAction, selectedTarget, setSelectedTarget, turnModalHidden, setTurnModalHidden, dealActive, setDealActive, unopenedSlots, setUnopenedSlots, replacementDraw, setReplacementDraw, replacementQueue, setReplacementQueue, toast, setToast, inspectRole, setInspectRole, showRules, setShowRules, showReference, setShowReference, assassinationImpactId, setAssassinationImpactId, media, setMedia, engineRef, socketRef, pingTimerRef, disposeSocketRef, suppressReconnectRef, reconnectTimerRef, reconnectAttemptRef, botTimerRef, toastTimerRef, fxRef, liveMediaRef, liveMediaPromiseRef, prevGameRef, latestGameRef, audioMenuRef, chatDrawerRef, chatLogRef, chatRoomRef, seenChatIdsRef, chatOpenRef, lastPromptKeyRef, langRef, mutedRef, reduceMotionRef, myIdRef, isSpectatorRef, soloMatchIdRef, recordedMatchKeyRef, playerStatsRef, matchDeltaRef, activeBluffRef, activeChallengeRef, resetMatchTracking, t, showToast, handleInspectRole, handleGyroToggle, sendReaction, fetchPublicRooms, ensureLiveMedia, chronicleItems, saveSoloState, syncSoloView, runSoloStep, clearRoomSession, sendRoom, connectRoom, restartGame, handleSetupSubmit, isWinner, myTurn, humanResponder, isMyAction, isMyResponse, needsMyInput, promptKey, showTurnModal, confirmLeaveAndRestart, handleToggleCamera, handleToggleMic, copyInviteLink, handleChatSubmit, renderRoomUtilities, showReformationRules, renderHeader }),
+    () => ({ lang, setLang, muted, setMuted, reduceMotion, setReduceMotion, sfxVolume, setSfxVolumeState, bgmVolume, setBgmVolumeState, bgmEnabled, setBgmOn, bgmTheme, setBgmThemeState, screen, setScreen, setupTab, setSetupTab, playerCount, setPlayerCount, soloReformation, setSoloReformation, soloBotDifficulty, setSoloBotDifficulty, soloFastBots, setSoloFastBots, autoPassChallenge, setAutoPassChallenge, gyroEnabled, setGyroEnabled, gyroGranted, setGyroGranted, createPublic, setCreatePublic, createBotDifficulty, setCreateBotDifficulty, publicRooms, setPublicRooms, loadingPublicRooms, setLoadingPublicRooms, firstSeat, setFirstSeat, name, setName, roomCodeInput, setRoomCodeInput, roomId, setRoomId, myId, setMyId, isHost, setIsHost, isSpectator, setIsSpectator, spectatorCount, setSpectatorCount, roomHostId, setRoomHostId, livekitEnabled, setLivekitEnabled, lobby, setLobby, lobbyFirstId, setLobbyFirstId, chatMessages, setChatMessages, chatOpen, setChatOpen, unreadChat, setUnreadChat, matchHistory, setMatchHistory, playerStats, setPlayerStats, showProfile, setShowProfile, game, setGame, turnDeadline, setTurnDeadline, afkIds, setAfkIds, scores, setScores, roundNumber, setRoundNumber, seatReactions, setSeatReactions, selectedAction, setSelectedAction, selectedTarget, setSelectedTarget, turnModalHidden, setTurnModalHidden, dealActive, setDealActive, unopenedSlots, setUnopenedSlots, replacementDraw, setReplacementDraw, replacementQueue, setReplacementQueue, toast, setToast, inspectRole, setInspectRole, showRules, setShowRules, showReference, setShowReference, assassinationImpactId, setAssassinationImpactId, media, setMedia, engineRef, socketRef, pingTimerRef, disposeSocketRef, suppressReconnectRef, reconnectTimerRef, reconnectAttemptRef, botTimerRef, toastTimerRef, fxRef, liveMediaRef, liveMediaPromiseRef, prevGameRef, latestGameRef, audioMenuRef, chatDrawerRef, chatLogRef, chatRoomRef, seenChatIdsRef, chatOpenRef, lastPromptKeyRef, langRef, mutedRef, reduceMotionRef, myIdRef, isSpectatorRef, soloMatchIdRef, recordedMatchKeyRef, playerStatsRef, matchDeltaRef, activeBluffRef, activeChallengeRef, resetMatchTracking, t, showToast, handleInspectRole, handleGyroToggle, sendReaction, fetchPublicRooms, ensureLiveMedia, chronicleItems, saveSoloState, syncSoloView, runSoloStep, clearRoomSession, sendRoom, connectRoom, restartGame, handleSetupSubmit, isWinner, myTurn, humanResponder, isMyAction, isMyResponse, needsMyInput, promptKey, showTurnModal, confirmLeaveAndRestart, handleToggleCamera, handleToggleMic, copyInviteLink, handleChatSubmit, renderRoomUtilities, showReformationRules, renderHeader }),
     [
       lang,
       setLang,
@@ -1841,8 +1840,6 @@ function useAppViewModel() {
       setLobbyFirstId,
       chatMessages,
       setChatMessages,
-      chatDraft,
-      setChatDraft,
       chatOpen,
       setChatOpen,
       unreadChat,
@@ -2702,7 +2699,7 @@ function GameScreen() {
 }
 
 function AppContent() {
-  const { lang, reduceMotion, screen, soloReformation, gyroEnabled, setGyroEnabled, gyroGranted, setGyroGranted, name, roomId, myId, isSpectator, roomHostId, lobby, chatMessages, chatDraft, setChatDraft, chatOpen, setChatOpen, playerStats, setPlayerStats, showProfile, setShowProfile, game, inspectRole, setInspectRole, showRules, setShowRules, showReference, setShowReference, assassinationImpactId, setAssassinationImpactId, chatDrawerRef, chatLogRef, t, handleChatSubmit, showReformationRules, renderHeader } = useAppView();
+  const { lang, reduceMotion, screen, soloReformation, gyroEnabled, setGyroEnabled, gyroGranted, setGyroGranted, name, roomId, myId, isSpectator, roomHostId, lobby, chatMessages, chatOpen, setChatOpen, playerStats, setPlayerStats, showProfile, setShowProfile, game, inspectRole, setInspectRole, showRules, setShowRules, showReference, setShowReference, assassinationImpactId, setAssassinationImpactId, chatDrawerRef, chatLogRef, t, showReformationRules, renderHeader } = useAppView();
   return (
     <>
       {assassinationImpactId > 0 && !reduceMotion && (
@@ -3307,7 +3304,13 @@ function AppDialogs() {
 }
 
 function ChatDrawer() {
-  const { lang, screen, roomId, chatMessages, chatDraft, setChatDraft, chatOpen, setChatOpen, chatDrawerRef, handleChatSubmit } = useAppView();
+  const { lang, screen, roomId, chatMessages, chatOpen, setChatOpen, chatDrawerRef, handleChatSubmit } = useAppView();
+  // The draft lives here so a keystroke re-renders the chat alone, not every screen that reads the app view.
+  const [chatDraft, setChatDraft] = useState("");
+  // A draft belongs to one room: it is dropped when the room changes, as the session reset used to do.
+  useEffect(() => {
+    setChatDraft("");
+  }, [roomId]);
   return (
     <>
       {roomId && (screen === "lobby" || screen === "game") && (
@@ -3340,7 +3343,7 @@ function ChatDrawer() {
               </div>
             </div>
             <ChatMessageList />
-            <form className="room-chat__form" onSubmit={handleChatSubmit}>
+            <form className="room-chat__form" onSubmit={(event) => { if (handleChatSubmit(event, chatDraft)) setChatDraft(""); }}>
               <label className="sr-only" htmlFor="room-chat-input">{lang === "th" ? "ข้อความแชต" : "Chat message"}</label>
               <input
                 id="room-chat-input"
