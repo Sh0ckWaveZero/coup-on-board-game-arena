@@ -4,6 +4,7 @@ import { ROLES, type Lang, type RoleId } from "../../shared/engine";
 import { applyHoloAtPoint, clearHoloTilt, isGyroGranted, isGyroSecure, isGyroSupported, needsGyroPermission, requestGyroPermission, subscribeGyroTilt } from "../gyro";
 import { ModalDialog } from "./ModalDialog";
 import { RoleCard, RoleInsignia } from "./RoleCard";
+import { roleColor } from "../theme";
 
 interface RoleSpecText {
   tag: string;
@@ -319,7 +320,7 @@ export function CardInspectModal({
       labelledBy="card-inspect-title"
       layer="top"
       onDismiss={onClose}
-      style={{ "--role-color": ROLES[role].color } as CSSProperties}
+      style={{ "--role-color": roleColor(role) } as CSSProperties}
     >
       <button type="button" className="card-viewer__close" onClick={onClose} aria-label={closeLabel}>
         <X size={20} />

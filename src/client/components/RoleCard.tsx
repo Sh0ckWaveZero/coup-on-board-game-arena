@@ -1,6 +1,7 @@
 import { memo, type CSSProperties, type PointerEvent } from "react";
 import { ROLES, type FactionId, type Lang, type RoleId } from "../../shared/engine";
 import { applyHoloAtPoint, clearHoloTilt } from "../gyro";
+import { roleColor } from "../theme";
 
 export function RoleInsignia({ role }: { role: RoleId }) {
   const paths: Record<RoleId, React.ReactNode> = {
@@ -177,7 +178,7 @@ export const RoleCard = memo(function RoleCard({
   return (
     <article
       className={`role-card holo-card role--${role}${compact ? " role-card--compact" : ""}${micro ? " role-card--micro" : ""}${revealed ? " role-card--revealed" : ""}`}
-      style={{ "--role-color": info.color } as CSSProperties}
+      style={{ "--role-color": roleColor(role) } as CSSProperties}
       onPointerDown={handleDown}
       onPointerMove={handleMove}
       onPointerUp={handleLeave}

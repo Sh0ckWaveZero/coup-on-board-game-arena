@@ -3,6 +3,7 @@ import { Shield, Sparkles, Swords, Trash2, Trophy, X } from "lucide-react";
 import { ALL_ROLE_IDS, ROLES, type Lang, type RoleId } from "../../shared/engine";
 import type { PlayerStats } from "../stats";
 import { ModalDialog } from "./ModalDialog";
+import { roleColor } from "../theme";
 
 function ProfileKpis({ stats, th, winRate, challengeAcc, bluffRate }: {
   stats: PlayerStats;
@@ -38,7 +39,7 @@ function ProfileHistory({ stats, th, rankedRoles }: {
           <h3>{th ? "บทบาทที่อ้างบ่อยที่สุด" : "Most claimed roles"}</h3>
           <div className="profile-roles">
             {rankedRoles.map(({ role, count }) => (
-              <span key={role} className="profile-role-chip" style={{ "--role-color": ROLES[role].color } as CSSProperties}>
+              <span key={role} className="profile-role-chip" style={{ "--role-color": roleColor(role) } as CSSProperties}>
                 <span>{ROLES[role].name}</span><b>×{count}</b>
               </span>
             ))}

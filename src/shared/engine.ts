@@ -46,7 +46,6 @@ export interface GameOptions {
 
 export interface RoleDefinition {
   name: string;
-  color: string;
   insignia: string;
   ability: string;
   abilityTh: string;
@@ -199,42 +198,36 @@ export interface GameView {
 export const ROLES: Record<RoleId, RoleDefinition> = {
   duke: {
     name: "Duke",
-    color: "#a967d7",
     insignia: "✦",
     ability: "Take 3 coins · blocks Foreign Aid",
     abilityTh: "รับ 3 เหรียญ · บล็อกเงินช่วยเหลือ",
   },
   assassin: {
     name: "Assassin",
-    color: "#9ccbe0",
     insignia: "⌁",
     ability: "Pay 3 coins to assassinate · blocked by Contessa",
     abilityTh: "จ่าย 3 เหรียญ ลอบสังหาร · Contessa บล็อกได้",
   },
   captain: {
     name: "Captain",
-    color: "#48a9e5",
     insignia: "⌖",
     ability: "Steal up to 2 coins · blocks stealing",
     abilityTh: "ขโมยได้สูงสุด 2 เหรียญ · บล็อกการขโมย",
   },
   ambassador: {
     name: "Ambassador",
-    color: "#d3d765",
     insignia: "⌬",
     ability: "Exchange up to 2 hidden cards · blocks stealing",
     abilityTh: "สลับไพ่คว่ำได้สูงสุด 2 ใบ · บล็อกการขโมย",
   },
   inquisitor: {
     name: "Inquisitor",
-    color: "#e69c4c",
     insignia: "☤",
     ability: "Exchange 1 card or examine a rival's card · blocks stealing",
     abilityTh: "สลับไพ่ 1 ใบ หรือตรวจไพ่คู่แข่ง · บล็อกการขโมย",
   },
   contessa: {
     name: "Contessa",
-    color: "#ed5f55",
     insignia: "♜",
     ability: "Blocks assassination",
     abilityTh: "บล็อกการลอบสังหาร",

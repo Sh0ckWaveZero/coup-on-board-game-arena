@@ -95,6 +95,7 @@ import {
   setStoredGyroEnabled,
   subscribeGyroTilt,
 } from "./gyro";
+import { roleColor } from "./theme";
 
 const LazyMatchSummary = lazy(() => import("./components/MatchSummary").then((m) => ({ default: m.MatchSummary })));
 
@@ -176,7 +177,7 @@ function classifyLog(rawLine: string): { kind: string; tag: string } {
 
 function renderLogTokens(rawLine: string, lang: Lang, playerNames: string[]) {
   const text = formatLog(rawLine, lang);
-  const roleMap = new Map(ALL_ROLE_IDS.map((id) => [ROLES[id].name, ROLES[id].color]));
+  const roleMap = new Map(ALL_ROLE_IDS.map((id) => [ROLES[id].name, roleColor(id)]));
   const sortedNames = [...new Set(playerNames.filter(Boolean))].sort((a, b) => b.length - a.length);
   const nameSet = new Set(sortedNames);
   const parts: React.ReactNode[] = [];
@@ -2354,7 +2355,7 @@ function ReplacementRoleFace({ role, lang, reduceMotion, isRevealing }: {
   return (
     <div className={`deal-flip-face draw-ritual-modal__revealed replacement-card-front${isRevealing ? " is-revealing" : ""}`}>
       <RoleCard role={role} lang={lang} compact reduceMotion={reduceMotion} />
-      <div className="deal-aura replacement-draw-aura" style={{ "--role-color": ROLES[role].color } as CSSProperties} aria-hidden="true">
+      <div className="deal-aura replacement-draw-aura" style={{ "--role-color": roleColor(role) } as CSSProperties} aria-hidden="true">
         <i>✦</i><i>✦</i><i>•</i><i>✦</i><i>•</i><i>✦</i>
       </div>
     </div>
@@ -3259,7 +3260,7 @@ function AppDialogs() {
             <div className="reference-list">
               {(game?.reformation || lobby?.reformation || soloReformation ? REFORMATION_ROLE_IDS : ROLE_IDS).map((role) => (
                 <article key={role} className="reference-row">
-                  <span className="reference-emblem" style={{ "--role-color": ROLES[role].color } as CSSProperties}>
+                  <span className="reference-emblem" style={{ "--role-color": roleColor(role) } as CSSProperties}>
                     <RoleInsignia role={role} />
                   </span>
                   <span>
@@ -3658,7 +3659,7 @@ function SeatGrid(props: GameTableProps) {
                                   <span
                                     key={r}
                                     className="seat-claim-chip"
-                                    style={{ "--role-color": ROLES[r].color } as CSSProperties}
+                                    style={{ "--role-color": roleColor(r) } as CSSProperties}
                                   >
                                     {ROLES[r].name}
                                   </span>
