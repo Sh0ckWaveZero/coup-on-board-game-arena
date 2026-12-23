@@ -329,8 +329,8 @@ svg { display: block; }
   box-shadow: 0 22px 42px color-mix(in srgb, var(--black) 55%, transparent), 0 0 26px color-mix(in srgb, var(--role-color) 36%, transparent);
 }
 .role-card.is-tilting::before { border-color: color-mix(in srgb, var(--gold-97) 58%, transparent); }
-.role-card__art { position: relative; flex: 0 0 auto; aspect-ratio: 2 / 3; min-height: 0; overflow: hidden; background: var(--panel-raised); }
-.role-card__portrait { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 45%; }
+.role-card__art { position: relative; flex: 0 1 auto; aspect-ratio: 2 / 3; min-height: 0; overflow: hidden; background: var(--panel-raised); }
+.role-card__portrait { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; }
 .role-card__art::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, transparent 58%, color-mix(in srgb, var(--neutral-13) 18%, transparent)); }
 .holo-sheen {
   position: absolute; inset: 0; z-index: 2; opacity: .16; pointer-events: none;
@@ -387,7 +387,7 @@ svg { display: block; }
 .role-card__revealed-mark { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; background: linear-gradient(135deg, color-mix(in srgb, var(--neutral-15) 18%, transparent), rgba(145, 32, 28, .28)); color: rgba(255, 198, 192, .92); font: 700 1.45rem/1 var(--mono); text-shadow: 0 2px 10px color-mix(in srgb, var(--black) 90%, transparent); pointer-events: none; }
 .role-card--micro .role-card__revealed-mark { font-size: 1.1rem; }
 .card-back { position: relative; min-width: 0; aspect-ratio: 120 / 170; overflow: hidden; border: 1px solid color-mix(in srgb, var(--gold-78) 58%, transparent); border-radius: 7px; background: var(--neutral-15); box-shadow: 0 8px 18px color-mix(in srgb, var(--black) 42%, transparent), 0 0 12px color-mix(in srgb, var(--gold-78) 12%, transparent); }
-.card-back__art { display: block; width: 100%; height: 100%; object-fit: cover; }
+.card-back__art { display: block; width: 100%; height: 100%; object-fit: contain; }
 .card-back--tiny { width: var(--mini-card-w, 46px); height: var(--mini-card-h, 68px); flex: 0 0 var(--mini-card-w, 46px); aspect-ratio: auto; border-radius: 4px; }
 .faction-card { --faction-accent: var(--blue-74); position: relative; flex: 0 0 var(--mini-card-w, 46px); width: var(--mini-card-w, 46px); height: var(--mini-card-h, 68px); margin-right: 4px; perspective: 600px; }
 .faction-card__inner { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; transition: transform .58s cubic-bezier(.2,.72,.2,1); }
@@ -395,7 +395,7 @@ svg { display: block; }
 .faction-card__face { --faction-accent: var(--red-61); position: absolute; inset: 0; isolation: isolate; display: flex; flex-direction: column; align-items: center; justify-content: space-between; overflow: hidden; color: var(--neutral-96); border: 1px solid color-mix(in srgb, var(--faction-accent) 72%, var(--neutral-88)); border-radius: 4px; background: radial-gradient(ellipse at 50% 42%, rgba(158, 71, 57, .28), transparent 64%), linear-gradient(145deg, #38201f, #171414 76%); box-shadow: 0 6px 14px color-mix(in srgb, var(--black) 36%, transparent), inset 0 0 0 2px color-mix(in srgb, var(--white) 5%, transparent); backface-visibility: hidden; }
 .faction-card__face::before { content: ""; position: absolute; z-index: -1; inset: 2px; border: 1px solid color-mix(in srgb, var(--white) 15%, transparent); border-radius: 2px; background: repeating-linear-gradient(135deg, transparent 0 13px, color-mix(in srgb, var(--white) 2.5%, transparent) 14px 15px); pointer-events: none; }
 .faction-card__face--reformist { --faction-accent: var(--blue-74); transform: rotateY(180deg); background: radial-gradient(ellipse at 50% 42%, rgba(116, 145, 155, .28), transparent 64%), linear-gradient(145deg, #182c39, #10171d 76%); }
-.faction-card__art { position: absolute; inset: 0; z-index: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
+.faction-card__art { position: absolute; inset: 0; z-index: 0; display: block; width: 100%; height: 100%; object-fit: contain; }
 .faction-card__name { position: relative; z-index: 1; align-self: flex-start; margin: 0 3px 9px; color: var(--neutral-96); font: 700 5px/1 var(--sans); letter-spacing: -.015em; text-shadow: 0 1px 3px color-mix(in srgb, var(--black) 80%, transparent); white-space: nowrap; }
 .influence-row {
   --mini-card-w: min(64px, 29cqi);
@@ -578,6 +578,7 @@ svg { display: block; }
 .turn-stamp { padding: 4px 8px; color: var(--gold-hi); border: 1px solid var(--line-bright); font: var(--text-meta)/1.3 var(--mono); white-space: nowrap; }
 .action-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .action-card { position: relative; min-width: 0; min-height: 58px; display: grid; grid-template-columns: 30px minmax(0, 1fr); grid-template-rows: 1fr auto; column-gap: 8px; align-items: center; padding: 7px 9px; border: 1px solid color-mix(in srgb, var(--neutral-90) 14%, transparent); background: color-mix(in srgb, var(--white) 1.8%, transparent); text-align: left; cursor: pointer; transition: background .18s, border-color .18s, transform .18s; }
+.action-card:has(.claim-status-lockup:is(:hover, :focus-within, .is-open)) { z-index: 20; }
 .action-card:hover:not(:disabled) { border-color: color-mix(in srgb, var(--role-color) 65%, #d5c79f); background: color-mix(in srgb, var(--white) 4.5%, transparent); transform: translateY(-1px); }
 .action-card.is-selected { border-color: color-mix(in srgb, var(--role-color) 70%, #d2c8a6); background: color-mix(in srgb, var(--role-color) 10%, color-mix(in srgb, var(--black) 20%, transparent)); box-shadow: inset 2px 0 var(--role-color); }
 .action-card.is-unavailable { opacity: .38; }
@@ -624,13 +625,12 @@ svg { display: block; }
 .allegiance-choice-card--reformist { --choice-accent: var(--faction-reformist); }
 .allegiance-choice-card::before { content: ""; position: absolute; z-index: 4; inset: 6px; border: 1px solid color-mix(in srgb, var(--gold-97) 32%, transparent); border-radius: 5px; pointer-events: none; }
 .allegiance-choice-card::after { content: ""; position: absolute; z-index: 1; inset: 54% 0 0; background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--neutral-13) 28%, transparent) 28%, color-mix(in srgb, var(--neutral-13) 92%, transparent)); pointer-events: none; }
-.allegiance-choice-card img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .3s cubic-bezier(.16,.84,.44,1); }
+.allegiance-choice-card img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; transition: transform .3s cubic-bezier(.16,.84,.44,1); }
 .allegiance-choice-card__caption { position: absolute; z-index: 5; inset: auto 10% 10% 10%; display: flex; flex-direction: column; align-items: center; gap: 3px; pointer-events: none; }
 .allegiance-choice-card__title { color: var(--gold-97); font: 700 clamp(1rem, 2vw, 1.3rem)/1.1 var(--serif); letter-spacing: .06em; text-shadow: 0 2px 10px color-mix(in srgb, var(--black) 95%, transparent), 0 0 16px color-mix(in srgb, var(--choice-accent) 48%, transparent); text-transform: uppercase; }
 .allegiance-choice-card__caption small { color: color-mix(in srgb, var(--choice-accent) 42%, var(--neutral-98)); font: 600 0.8rem/1.2 var(--sans); text-shadow: 0 1px 6px color-mix(in srgb, var(--black) 95%, transparent); }
 .allegiance-choice-card:hover:not(.is-tilting) { transform: translateY(-5px); }
 .allegiance-choice-card:hover, .allegiance-choice-card.is-tilting { border-color: color-mix(in srgb, var(--choice-accent) 88%, white); box-shadow: 0 20px 38px color-mix(in srgb, var(--black) 60%, transparent), 0 0 30px color-mix(in srgb, var(--choice-accent) 42%, transparent); }
-.allegiance-choice-card:hover img { transform: scale(1.035); }
 .allegiance-choice-card:focus-visible { outline: 3px solid color-mix(in srgb, var(--choice-accent) 72%, white); outline-offset: 4px; }
 .decision-idle { display: flex; align-items: center; gap: 9px; min-height: 28px; color: var(--neutral-86); font: var(--text-secondary)/1.5 var(--sans); }
 .proof-choice { flex: 0 1 160px; width: min(160px, calc(50% - 6px)); display: flex; flex-direction: column; gap: 8px; padding: 4px; border: 1px solid transparent; background: transparent; color: var(--paper); text-align: center; font: var(--text-secondary)/1.45 var(--sans); overflow-wrap: anywhere; cursor: pointer; transition: border-color .2s, transform .2s; }
@@ -1248,27 +1248,33 @@ button.role-card:focus-visible { outline: 3px solid var(--gold-hi); outline-offs
 .deck-stage-3d { --deck3d-card-width: 118px; --deck3d-card-height: 176px; --deck3d-pair-offset: 18px; --deck3d-name-width: 150px; --deck3d-name-gap: 8px; --deck3d-name-height: 16.8px; --deck3d-column-gap: 24px; --deck3d-row-gap: 24px; position: relative; width: 100%; height: 100%; min-height: 320px; overflow: hidden; }
 .deck-stage-3d > div { position: absolute; inset: 0; }
 .deck-stage-3d[hidden] { display: none; }
-.deck3d-card { width: var(--deck3d-card-width); height: var(--deck3d-card-height); display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 14px 8px; border: 1px solid rgba(222,184,118,.7); border-radius: 12px; color: #ffe7b8; background: var(--bg-card-back) center / cover no-repeat; box-shadow: 0 14px 32px color-mix(in srgb, var(--black) 65%, transparent); backface-visibility: visible; pointer-events: none; }
+.deck3d-card { width: var(--deck3d-card-width); height: var(--deck3d-card-height); display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 14px 8px; border: 1px solid rgba(222,184,118,.7); border-radius: 12px; color: #ffe7b8; background: var(--bg-card-back) center / contain no-repeat; box-shadow: 0 14px 32px color-mix(in srgb, var(--black) 65%, transparent); backface-visibility: visible; pointer-events: none; }
 .deck3d-card b, .deck3d-card__mark { display: none; }
 .deck3d-card__name { position: absolute; top: calc(100% + var(--deck3d-name-gap, 8px)); left: 50%; transform: translateX(-50%); width: var(--deck3d-name-width, 150px); font: 500 calc(14px * var(--deck3d-inverse-scale, 1))/calc(var(--deck3d-name-height, 16.8px) * var(--deck3d-inverse-scale, 1)) var(--sans); font-style: normal; color: var(--paper); text-shadow: 0 2px 8px var(--black); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; }
 
 .deal-flip-stage { width: 100%; display: grid; place-items: center; perspective: 1100px; }
 .deal-flip-stage[hidden] { display: none; }
-.deal-flip-grid { display: grid; grid-template-columns: repeat(2, minmax(136px, 200px)); gap: clamp(14px, 3vw, 28px); justify-content: center; align-items: stretch; }
-.deal-flip-slot { position: relative; min-width: 0; display: flex; perspective: 1100px; }
-.deck-back-card { position: relative; width: 100%; aspect-ratio: 2 / 3; min-height: 220px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 16px; overflow: hidden; border: 1px solid rgba(230,190,112,.76); border-radius: 12px; color: #ffe9be; background: linear-gradient(180deg, color-mix(in srgb, var(--neutral-13) 2%, transparent) 42%, color-mix(in srgb, var(--neutral-13) 25%, transparent)), var(--bg-card-back) center / cover no-repeat; box-shadow: 0 18px 42px color-mix(in srgb, var(--black) 70%, transparent), 0 0 20px color-mix(in srgb, var(--gold-76) 16%, transparent); cursor: pointer; animation: deal-arrive .45s ease-out both; }
+.deal-flip-grid { display: grid; padding-bottom: 6.5rem; grid-template-columns: repeat(2, minmax(0, min(200px, calc((100vw - 56px) / 2)))); gap: clamp(14px, 3vw, 28px); justify-content: center; align-items: start; }
+.deal-flip-slot { position: relative; width: 100%; min-width: 0; aspect-ratio: 2 / 3; perspective: 1100px; }
+.deck-back-card { position: relative; width: 100%; aspect-ratio: 2 / 3; min-height: 220px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 16px; overflow: hidden; border: 1px solid rgba(230,190,112,.76); border-radius: 12px; color: #ffe9be; background: linear-gradient(180deg, color-mix(in srgb, var(--neutral-13) 2%, transparent) 42%, color-mix(in srgb, var(--neutral-13) 25%, transparent)), var(--bg-card-back) center / contain no-repeat; box-shadow: 0 18px 42px color-mix(in srgb, var(--black) 70%, transparent), 0 0 20px color-mix(in srgb, var(--gold-76) 16%, transparent); cursor: pointer; animation: deal-arrive .45s ease-out both; }
 .deck-back-card:hover:not(.is-tilting) { transform: translateY(-4px) scale(1.02); box-shadow: inset 0 0 0 5px var(--neutral-15), inset 0 0 0 6px color-mix(in srgb, var(--gold-hi) 85%, transparent), 0 0 36px color-mix(in srgb, var(--gold-hi) 32%, transparent); }
 .deck-back-card.is-tilting, .deck-draw-stack.is-tilting .deck-draw-stack__top { border-color: color-mix(in srgb, var(--gold-93) 95%, transparent); box-shadow: 0 24px 48px color-mix(in srgb, var(--black) 75%, transparent), 0 0 36px color-mix(in srgb, var(--gold-hi) 38%, transparent); }
 .deck-back-card .holo-sheen, .deck-draw-stack__top .holo-sheen { opacity: .24; mix-blend-mode: multiply; filter: brightness(1.06) contrast(1.45) saturate(1.85); }
 .deck-back-card.is-tilting .holo-sheen, .deck-draw-stack.is-tilting .deck-draw-stack__top .holo-sheen { opacity: calc(.42 + var(--pointer-from-center) * .36); }
 .deck-back-card .holo-glare, .deck-draw-stack__top .holo-glare { mix-blend-mode: soft-light; }
 .deck-back-card[hidden] { display: none; }
+.deal-flip-slot > .deck-back-card { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; aspect-ratio: auto; transition: box-shadow .18s ease, border-color .18s ease; }
+.deal-flip-slot > .deck-back-card:hover:not(.is-tilting) { transform: none; }
+.deal-flip-slot > .deck-back-card.is-tilting { transform: none; }
 .deck-back-card__crest { display: none; }
 .deck-back-card__label { position: absolute; z-index: 4; right: 8%; bottom: 9%; left: 8%; padding: 6px 8px; border: 1px solid color-mix(in srgb, var(--gold-78) 48%, transparent); background: color-mix(in srgb, var(--neutral-13) 78%, transparent); color: var(--gold-89); font: var(--text-secondary)/1.3 var(--sans); letter-spacing: .03em; text-align: center; text-shadow: 0 1px 4px var(--black); }
 
-.deal-flip-face { position: relative; display: flex; width: 100%; animation: deal-flip-in .58s cubic-bezier(.16,.84,.44,1) both; }
+.deal-flip-face { position: absolute; inset: 0; display: flex; width: 100%; height: 100%; animation: deal-flip-in .58s cubic-bezier(.16,.84,.44,1) both; }
 .deal-flip-face[hidden] { display: none; }
 .deal-flip-face .role-card { width: 100%; height: 100%; text-align: left; box-shadow: 0 0 42px color-mix(in srgb, var(--role-color) 42%, transparent), 0 16px 36px color-mix(in srgb, var(--black) 65%, transparent); }
+.deal-flip-face .role-card__art { flex: 1 1 auto; min-height: 0; aspect-ratio: auto; }
+.deal-flip-caption { position: absolute; top: 100%; inset-inline: 0; display: grid; gap: 3px; padding-top: 8px; text-align: center; color: #fff4da; font-size: .875rem; line-height: 1.4; }
+.deal-flip-caption strong { color: var(--gold-hi); font-size: 1rem; }
 .deal-aura { position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-radius: 7px; color: var(--role-color); }
 .deal-aura i { position: absolute; bottom: -10%; font-style: normal; font-size: 13px; text-shadow: 0 0 10px currentColor; animation: deal-sparks 3.2s linear infinite; }
 .deal-aura i:nth-child(1) { left: 14%; animation-delay: -0.3s; }
@@ -1286,12 +1292,12 @@ button.role-card:focus-visible { outline: 3px solid var(--gold-hi); outline-offs
 @keyframes prologue-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes prologue-whisper { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes deal-arrive { from { opacity: 0; transform: translateZ(-220px) scale(.84) rotate(-6deg); } to { opacity: 1; transform: translateZ(0) scale(1) rotate(0); } }
-@keyframes deal-flip-in { from { opacity: .2; transform: rotateY(-90deg) scale(.9); } to { opacity: 1; transform: rotateY(0) scale(1); } }
+@keyframes deal-flip-in { from { opacity: .2; transform: rotateY(-90deg); } to { opacity: 1; transform: rotateY(0); } }
 @keyframes deal-sparks { 0% { opacity: 0; transform: translateY(0); } 25% { opacity: .85; } 100% { opacity: 0; transform: translate(8px, -210px); } }
 
 @media (max-width: 620px) {
   .prologue__time { left: 18px; right: 18px; text-align: center; }
-  .deal-flip-grid { grid-template-columns: repeat(2, minmax(0, 152px)); gap: 12px; }
+  .deal-flip-grid { grid-template-columns: repeat(2, minmax(0, min(152px, calc((100vw - 44px) / 2)))); gap: 12px; }
   .deck-stage-3d { --deck3d-card-width: 92px; --deck3d-card-height: 138px; }
 }
 
@@ -1388,7 +1394,7 @@ html:has(dialog.modal-dialog[open]) .table-live-banner__dot { animation-play-sta
 .chronicle-badge .sun-coin { grid-area: 1/1; position: relative; }
 .court-warning, .target-art { display: inline-block; flex: none; width: 24px; height: 24px; vertical-align: middle; border-radius: 4px; }
 .turn-modal__bar :is(.hand-coins, .turn-modal__pill, .turn-modal__peek) { border-radius: 4px; }
-.turn-modal__thumb { width: 26px; height: 32px; object-fit: cover; object-position: center 25%; border-radius: 3px; border: 1px solid color-mix(in srgb, var(--role-color) 75%, white); box-shadow: 0 2px 6px color-mix(in srgb, var(--black) 55%, transparent); }
+.turn-modal__thumb { width: 26px; height: 32px; object-fit: contain; border-radius: 3px; border: 1px solid color-mix(in srgb, var(--role-color) 75%, white); box-shadow: 0 2px 6px color-mix(in srgb, var(--black) 55%, transparent); }
 .turn-modal__pill.is-matching { border-color: var(--gold-96); transform: translateY(-1px) scale(1.03); animation: role-pill-glow 1.6s ease-in-out infinite; }
 .turn-modal__pill.is-revealed { opacity: .6; text-decoration: line-through; filter: grayscale(.85); box-shadow: none; }
 .turn-modal__pill.is-revealed::after { display: none; }
@@ -1488,6 +1494,7 @@ html:has(dialog.modal-dialog[open]) .table-live-banner__dot { animation-play-sta
 .target-pill .house-crest { width: 58px; height: 64px; }
 .target-pill strong { max-width: 100%; overflow-wrap: anywhere; font: 700 1.12rem/1.3 var(--serif); color: color-mix(in srgb, var(--player-color) 53%, #fff9eb); }
 .target-pill small { display: inline-flex; gap: 5px; align-items: center; color: var(--neutral-87); font: 600 .86rem/1.4 var(--sans); }
+.target-pill .target-pill__gain { color: var(--target-accent); font-weight: 700; }
 .target-pill:hover, .target-pill:focus-visible { border-color: var(--gold-hi); }
 .target-pill.is-selected {
   border-color: var(--target-accent);
@@ -1865,7 +1872,7 @@ body.reduce-motion .chat-topbar-btn.has-unread { animation: none; }
 .afk-banner .button { min-height: 44px; padding: 8px 16px; flex: 0 0 auto; }
 
 /* Self-flip newly drawn cards (Ambassador exchange & replacement draw) */
-.deck-back-card--inline { width: 100%; aspect-ratio: 2 / 3; min-height: 170px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--gold-hi) 58%, transparent); background: linear-gradient(180deg, color-mix(in srgb, var(--neutral-13) 2%, transparent) 42%, color-mix(in srgb, var(--neutral-13) 25%, transparent)), var(--bg-card-back) center / cover no-repeat; box-shadow: 0 0 22px color-mix(in srgb, var(--gold-hi) 20%, transparent); animation: cta-bar-glow 2s ease-in-out infinite; }
+.deck-back-card--inline { width: 100%; aspect-ratio: 2 / 3; min-height: 170px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--gold-hi) 58%, transparent); background: linear-gradient(180deg, color-mix(in srgb, var(--neutral-13) 2%, transparent) 42%, color-mix(in srgb, var(--neutral-13) 25%, transparent)), var(--bg-card-back) center / contain no-repeat; box-shadow: 0 0 22px color-mix(in srgb, var(--gold-hi) 20%, transparent); animation: cta-bar-glow 2s ease-in-out infinite; }
 .deck-back-card--hand { width: 100%; min-height: 220px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--gold-hi) 68%, transparent); box-shadow: 0 0 26px color-mix(in srgb, var(--gold-hi) 28%, transparent); animation: cta-bar-glow 1.9s ease-in-out infinite; }
 /* Exchange pool: a drawn card is one card with two faces that share one box. Tapping turns it over
    in place, and only transform animates, so the card reads as one stiff piece. Both faces sit in the
@@ -1924,8 +1931,6 @@ body.reduce-motion .chat-topbar-btn.has-unread { animation: none; }
 .action-stat { flex: 0 0 auto; padding: 2px 6px; border: 1px solid color-mix(in srgb, var(--gold-hi) 42%, transparent); background: color-mix(in srgb, var(--gold) 14%, transparent); color: var(--gold-96); font: 700 0.72rem/1.15 var(--mono); letter-spacing: .02em; }
 .action-stat.is-cost { border-color: color-mix(in srgb, var(--red-69) 55%, transparent); background: rgba(178, 52, 44, .22); color: var(--red-90); }
 .action-card.is-owned-role { border-color: color-mix(in srgb, var(--role-color) 70%, var(--green-81)); background: linear-gradient(125deg, color-mix(in srgb, var(--role-color) 16%, color-mix(in srgb, var(--neutral-19) 92%, transparent)), color-mix(in srgb, var(--neutral-19) 94%, transparent)); }
-.action-card__tag.is-truth { color: #b7eab2; font-weight: 700; }
-.action-card__tag.is-bluff { color: #d8bc84; opacity: .88; }
 
 .table-live-banner { display: flex; align-items: center; justify-content: center; gap: 9px; margin-top: 8px; padding: 7px 14px; border-top: 1px solid color-mix(in srgb, var(--gold-89) 14%, transparent); background: color-mix(in srgb, var(--neutral-16) 42%, transparent); color: var(--paper); font: 500 var(--text-secondary)/1.4 var(--sans); text-align: center; }
 .table-live-banner__art { display: none; }
@@ -1937,7 +1942,7 @@ body.reduce-motion .chat-topbar-btn.has-unread { animation: none; }
 .deck-draw-stage, .draw-ritual-modal { --ritual-w: clamp(150px, calc((94dvh - 260px) / 1.5), 210px); }
 .deck-draw-stack { position: relative; width: var(--ritual-w); aspect-ratio: 2 / 3; border-radius: 9px; padding: 0; border: 0; background: transparent; cursor: pointer; transition: transform .2s ease; }
 .deck-draw-stack:hover { transform: translateY(-4px) scale(1.02); }
-.deck-draw-stack__shadow, .deck-draw-stack__mid, .deck-draw-stack__top { position: absolute; inset: 0; border-radius: 9px; border: 1px solid color-mix(in srgb, var(--gold-hi) 42%, transparent); background: linear-gradient(180deg, color-mix(in srgb, var(--neutral-13) 2%, transparent) 42%, color-mix(in srgb, var(--neutral-13) 25%, transparent)), var(--bg-card-back) center / cover no-repeat; }
+.deck-draw-stack__shadow, .deck-draw-stack__mid, .deck-draw-stack__top { position: absolute; inset: 0; border-radius: 9px; border: 1px solid color-mix(in srgb, var(--gold-hi) 42%, transparent); background: linear-gradient(180deg, color-mix(in srgb, var(--neutral-13) 2%, transparent) 42%, color-mix(in srgb, var(--neutral-13) 25%, transparent)), var(--bg-card-back) center / contain no-repeat; }
 .deck-draw-stack__shadow { transform: translate(10px, 10px) rotate(4deg); opacity: .55; }
 .deck-draw-stack__mid { transform: translate(5px, 5px) rotate(2deg); opacity: .78; }
 .deck-draw-stack__top { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; overflow: hidden; border-color: color-mix(in srgb, var(--gold-87) 82%, transparent); box-shadow: 0 18px 36px color-mix(in srgb, var(--black) 62%, transparent), 0 0 28px color-mix(in srgb, var(--gold-hi) 28%, transparent); animation: cta-bar-glow 1.9s ease-in-out infinite; }
@@ -1945,11 +1950,14 @@ body.reduce-motion .chat-topbar-btn.has-unread { animation: none; }
 .deck-draw-stack__top strong { position: absolute; z-index: 4; bottom: 9%; left: 8%; width: 84%; padding: 6px 8px; border: 1px solid color-mix(in srgb, var(--gold-hi) 48%, transparent); background: color-mix(in srgb, var(--neutral-13) 80%, transparent); color: var(--gold-97); font: 600 0.98rem/1.3 var(--serif); text-align: center; }
 .deck-draw-stack:focus-visible { outline: 3px solid var(--gold-91); outline-offset: 5px; }
 .draw-ritual-modal { width: min(440px, 100%); padding: 26px 24px 24px; align-items: center; text-align: center; gap: 20px; }
+/* No panel here: the card and its button float over the dimmed table. */
+.turn-modal.draw-ritual-modal { border: 0; background: none; box-shadow: none; overflow: visible; }
+.draw-ritual-modal__head { text-shadow: 0 2px 12px #000c; }
 .draw-ritual-modal__head h3 { margin: 6px 0 0; color: var(--neutral-96); font: 600 1.25rem/1.3 var(--serif); }
 .draw-ritual-modal .button { min-width: min(260px, 100%); justify-content: center; }
 /* One card, two faces. The deck behind it slides away as the card is drawn, and the card turns over where it lies. */
 .ritual-stage { position: relative; width: var(--ritual-w); aspect-ratio: 2 / 3; margin-bottom: 8px; }
-.ritual-deck { position: absolute; inset: 0; border-radius: 10px; background: var(--bg-card-back) center / 100% 100%; filter: brightness(.62); transform: translate(5px, 5px) rotate(2deg); transition: transform .42s ease-in, opacity .36s ease-in .06s; }
+.ritual-deck { position: absolute; inset: 0; border-radius: 10px; background: var(--bg-card-back) center / contain no-repeat; filter: brightness(.62); transform: translate(5px, 5px) rotate(2deg); transition: transform .42s ease-in, opacity .36s ease-in .06s; }
 .ritual-deck:first-child { filter: brightness(.4); transform: translate(10px, 9px) rotate(4deg); }
 .ritual-stage:not(.is-draw) .ritual-deck { opacity: 0; transform: translateY(46px) scale(.94); }
 .ritual-card { position: absolute; inset: 0; perspective: 1100px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
@@ -1958,10 +1966,9 @@ body.reduce-motion .chat-topbar-btn.has-unread { animation: none; }
 .ritual-card__turn { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform .64s cubic-bezier(.45,.05,.25,1); }
 .ritual-card__turn.is-face-up { transform: rotateY(180deg); }
 .ritual-card__face { position: absolute; inset: 0; border-radius: 10px; -webkit-backface-visibility: hidden; backface-visibility: hidden; box-shadow: 0 16px 34px color-mix(in srgb, var(--black) 60%, transparent); }
-.ritual-card__face > img { display: block; width: 100%; height: 100%; border-radius: inherit; }
+.ritual-card__face > img { display: block; object-fit: contain; width: 100%; height: 100%; border-radius: inherit; }
 .ritual-card__face--front { transform: rotateY(180deg); box-shadow: 0 16px 34px color-mix(in srgb, var(--black) 60%, transparent), 0 0 38px color-mix(in srgb, var(--role-color) 38%, transparent); }
 .ritual-card__face--front .verdict-portrait { width: 100%; height: 100%; border: 0; border-radius: inherit; box-shadow: none; }
-.ritual-card__face--front .verdict-portrait img { height: 100%; }
 @keyframes ritual-draw {
   45% { transform: translateY(-10px) rotate(-1.5deg) scale(1.02); }
 }
@@ -2544,6 +2551,13 @@ body.reduce-motion .court-burn-fx { display: none; }
 }
 .menu-shell .gallery-section { width: min(91%, 146dvh, 1640px); margin: 1dvh auto; padding: 0; }
 .menu-shell .role-gallery { gap: var(--fan-gap); }
+.menu-shell .role-gallery .role-card__art { max-height: var(--gallery-art-height); }
+@media (min-width: 961px) {
+  .menu-shell .role-gallery {
+    max-width: calc(5 * max(150px, var(--gallery-art-height) * 2 / 3 + 2px) + 4 * var(--fan-gap));
+    margin-inline: auto;
+  }
+}
 .menu-shell .role-card { border-radius: 9px; }
 .menu-shell .role-card__copy { flex: 1; padding: 9px; overflow-wrap: anywhere; }
 .menu-shell .role-card__title { color: var(--gold-hi); font-size: clamp(1rem, 1.3vw, 1.4rem); }
@@ -2572,8 +2586,8 @@ body.reduce-motion .court-burn-fx { display: none; }
   .menu-shell .role-carousel__slide:has(.role--inquisitor) { animation: narrated-card-reveal .42s ease-out; }
 }
 @media (min-width: 961px) and (min-height: 901px) {
-  .menu-shell .role-card__art { max-height: 39dvh; }
-  .menu-shell:has(.menu-expansion) .role-card__art { max-height: 32dvh; }
+  .menu-shell { --gallery-art-height: 39dvh; }
+  .menu-shell:has(.menu-expansion) { --gallery-art-height: 32dvh; }
 }
 @media (min-width: 961px) and (max-height: 790px) {
   .menu-shell .menu-start { min-height: 46px; }
@@ -2581,8 +2595,8 @@ body.reduce-motion .court-burn-fx { display: none; }
   .menu-shell:has(.menu-expansion) .gallery-section { margin-block: 2px; }
 }
 @media (min-width: 961px) and (max-height: 900px) {
-  .menu-shell .role-card__art { max-height: 31dvh; }
-  .menu-shell:has(.menu-expansion) .role-card__art { max-height: 23dvh; }
+  .menu-shell { --gallery-art-height: 31dvh; }
+  .menu-shell:has(.menu-expansion) { --gallery-art-height: 23dvh; }
   .menu-shell .role-card__copy { padding: 6px 8px; }
   .setup-form-shell { padding-block: 0 10px; }
   .setup-form-shell .setup-panel { padding: 16px 22px; }
@@ -2596,10 +2610,10 @@ body.reduce-motion .court-burn-fx { display: none; }
   .menu-shell .gallery-section { width: 100%; margin: 0; }
   .menu-shell .role-gallery { gap: 12px; }
   .menu-actions { gap: 4px 10px; }
-  .menu-shell .role-card__art { max-height: 30dvh; }
+  .menu-shell { --gallery-art-height: 30dvh; }
   .menu-shell .menu-start { min-height: 46px; }
   .menu-expansion { margin-top: 10px; }
-  .menu-shell:has(.menu-expansion) .role-card__art { max-height: 27dvh; }
+  .menu-shell:has(.menu-expansion) { --gallery-art-height: 27dvh; }
 }
 @media (prefers-reduced-motion: no-preference) {
   body:not(.reduce-motion) .setup-form-shell { animation: setup-arrive .28s ease-out; }
@@ -2842,19 +2856,53 @@ dialog.turn-modal:has(.verdict-panel) { width: min(980px, calc(100% - 32px)); ma
 .verdict-layout { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 28px; padding-top: 18px; }
 .verdict-layout > .verdict-portrait { width: var(--card-w); }
 .verdict-portrait {
-  position: relative; margin: 0; border-radius: 7px; overflow: hidden;
+  display: flex; flex-direction: column;
+  position: relative; margin: 0; border-radius: 7px; overflow: visible;
   border: 1px solid color-mix(in srgb, var(--role-color) 55%, var(--gold-hi));
   box-shadow: 0 5px 16px #0006;
 }
-.verdict-portrait img { display: block; width: 100%; aspect-ratio: 2/3; object-fit: cover; object-position: center top; }
+.verdict-portrait__frame { position: relative; width: 100%; min-width: 0; overflow: hidden; border-radius: 6px; }
+.verdict-portrait:has(.claim-status-lockup:is(:hover, :focus-within, .is-open)) { z-index: 40; }
+.verdict-portrait img { display: block; min-height: 0; width: 100%; aspect-ratio: 2/3; object-fit: contain; }
+/* The role name sits on the art itself, over a dark scrim so it never blends into the painting. */
 .verdict-portrait figcaption {
-  position: absolute; inset: auto 0 0; text-align: center; padding: 36px 0 12px;
-  background: linear-gradient(transparent, #090807 95%); color: #fff2cc; font: 600 1.15rem/1.2 var(--serif);
+  position: absolute; inset: auto 0 0; padding: 40px 6px 9px; text-align: center;
+  background: linear-gradient(transparent, #090807d9 55%, #090807f2);
+  color: #fff2cc; font: 700 1.2rem/1.2 var(--serif); letter-spacing: .02em;
+  text-shadow: 0 1px 2px #000, 0 0 10px #000c;
 }
+.claim-status-result { display: flex; justify-content: center; padding: 12px 0 2px; }
+.claim-status-lockup { position: relative; display: inline-flex; align-items: center; gap: 8px; }
+.verdict-portrait .claim-status-lockup { position: absolute; top: 8px; left: 8px; z-index: 6; }
+/* On a portrait the role name already sits in the caption bar at the bottom, so the badge shows only its mark. */
+.verdict-portrait .claim-status-role { display: none; }
+.claim-status-role {
+  color: var(--role-color, var(--gold-hi)); font: 700 .95rem/1.25 var(--serif); text-shadow: 0 1px 5px #000;
+}
+.claim-status-mark {
+  position: relative; isolation: isolate; display: grid; place-items: center; flex: none;
+  width: 38px; height: 38px; padding: 0; border: 1px solid color-mix(in srgb, var(--gold-hi) 78%, #24160b);
+  border-radius: 8px; color: #ffe8a6; box-shadow: inset 0 0 0 2px #100d0b, inset 0 0 0 3px #c79a48, 0 3px 10px #0009;
+  cursor: pointer; touch-action: manipulation;
+}
+.claim-status-mark::before { content: ""; position: absolute; inset: 4px; z-index: -1; border: 1px solid #e7c57888; border-radius: 4px; }
+.claim-status-mark.is-held { background: radial-gradient(circle at 50% 35%, #1d613e, #071c15 76%); color: #f5cf68; }
+.claim-status-mark.is-bluff { background: radial-gradient(circle at 50% 35%, #8f2624, #270a10 78%); color: #ffd0a0; }
+.claim-status-mark__label {
+  position: absolute; top: 50%; left: calc(100% + 8px); z-index: 30; visibility: hidden; opacity: 0;
+  transform: translate(-3px, -50%); padding: 7px 13px; border: 1px solid #d7ae5e; border-radius: 5px;
+  color: #fff1cb; background: linear-gradient(145deg, #241a12, #0d0c0b 70%); box-shadow: inset 0 0 0 2px #0b0907, inset 0 0 0 3px #9b773d, 0 6px 18px #000c;
+  font: 700 .88rem/1.3 var(--sans); white-space: nowrap; pointer-events: none;
+  transition: opacity .12s ease, transform .12s ease, visibility .12s;
+}
+.claim-status-lockup:is(:hover, :focus-within, .is-open) .claim-status-mark__label { visibility: visible; opacity: 1; transform: translate(0, -50%); }
+.claim-status-mark:focus-visible { outline: 2px solid #ffe7a6; outline-offset: 3px; }
+.claim-status-mark.is-result { width: 48px; height: 48px; cursor: pointer; }
+.claim-status-lockup.is-result { z-index: 40; }
 /* Embezzle claims the card is NOT held, so its portrait is drained and struck through. */
 .verdict-portrait.is-absent img { filter: grayscale(1) brightness(.55); }
 .verdict-portrait.is-absent::after {
-  content: ""; position: absolute; inset: 0;
+  content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
   background: linear-gradient(to top right, transparent calc(50% - 2px), #e4796c calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 2px));
 }
 .verdict-panel .button { font-family: var(--sans); }
@@ -2871,7 +2919,7 @@ dialog.turn-modal:has(.verdict-panel) { width: min(980px, calc(100% - 32px)); ma
 .verdict-evidence.is-certain { color: #b3dfae; font-weight: 700; }
 /* One small card per copy in the game: seen ones face up, the rest as card backs. */
 .verdict-evidence__cards { display: flex; flex: none; gap: 5px; }
-.verdict-evidence__cards img { width: 38px; aspect-ratio: 2/3; border: 1px solid var(--role-color); border-radius: 3px; object-fit: cover; }
+.verdict-evidence__cards img { width: 38px; aspect-ratio: 2/3; border: 1px solid var(--role-color); border-radius: 3px; object-fit: contain; }
 .verdict-evidence__cards .is-revealed { filter: grayscale(.85) brightness(.6); }
 .verdict-evidence__cards .is-unseen { border-color: var(--line-bright); }
 /* One row per choice: what you do, then what happens in plain words. Information only, so no box, fill or radius that would read as a button. */
@@ -2936,7 +2984,7 @@ dialog.turn-modal:has(.verdict-panel) { width: min(980px, calc(100% - 32px)); ma
   .verdict-outcomes small { font-size: .82rem; }
   .verdict-outcomes strong { font-size: .98rem; }
   .verdict-outcomes__art { width: 38px; height: 40px; }
-  .verdict-portrait figcaption { font-size: .9rem; padding: 24px 0 5px; }
+  .verdict-portrait figcaption { font-size: .95rem; padding: 28px 4px 6px; }
   .verdict-heading p, .verdict-note, .verdict-evidence, .verdict-outcomes { font-size: .88rem; }
   .verdict-heading { padding-bottom: 10px; }
   .verdict-panel .exchange-pool { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -2970,6 +3018,14 @@ dialog.turn-modal:has(.verdict-panel) { width: min(980px, calc(100% - 32px)); ma
 .topbar--game .icon-button svg { width: 19px; height: 19px; }
 .topbar--game + .game-shell { padding-top: 8px; min-height: calc(100dvh - 44px); }
 .audio-settings__panel.game-menu { display: grid; padding: 6px; }
+/* Desktop shows every header control inline; below 900px they fold into the game menu. */
+.topbar__inline { display: flex; align-items: center; gap: 4px; }
+.topbar--game .topbar__inline .icon-button { font: 600 .78rem/1 var(--mono); }
+.topbar--game .brand.brand { gap: 10px; min-width: 0; }
+.topbar--game .brand__word { white-space: nowrap; }
+.topbar__leave { color: #efb3a8; }
+@media (min-width: 900px) { .topbar .topbar__narrow { display: none; } }
+@media (max-width: 899px) { .topbar .topbar__wide { display: none; } }
 .game-menu button { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 10px; border: 0; border-radius: 4px; background: none; color: var(--neutral-91); font: 500 .9rem/1.35 var(--sans); text-align: left; cursor: pointer; }
 .game-menu button:hover { background: color-mix(in srgb, var(--gold) 12%, transparent); color: var(--gold-hi); }
 .game-menu svg { flex: none; color: var(--gold); }
@@ -3081,9 +3137,9 @@ dialog.turn-modal:has(.verdict-panel) { width: min(980px, calc(100% - 32px)); ma
   /* Your two cards show their artwork, cropped to the face, with the name on top of it. */
   .play-dock--mobile-hud .hand-cards { gap: 8px; }
   .play-dock--mobile-hud .hand-cards > :is(.role-card, .card-back, .deck-back-card--hand) { position: relative; display: block; height: clamp(72px, 15dvh, 124px); min-height: 0; padding: 0; overflow: hidden; }
-  .play-dock--mobile-hud .hand-cards .role-card__art { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .play-dock--mobile-hud .hand-cards .role-card__art img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; }
-  .play-dock--mobile-hud .hand-cards .role-card .role-card__copy { position: absolute; inset: auto 0 0; min-height: 0; padding: 22px 10px 6px; border: 0; background: linear-gradient(transparent, rgba(8, 9, 8, .92)); }
+  .play-dock--mobile-hud .hand-cards > .role-card { display: grid; grid-template-columns: 100%; grid-template-rows: minmax(0, 1fr) auto; }
+  .play-dock--mobile-hud .hand-cards .role-card__art { width: 100%; height: auto; }
+  .play-dock--mobile-hud .hand-cards .role-card .role-card__copy { min-height: 0; padding: 4px 6px; border: 0; }
   .play-dock--mobile-hud .hand-cards .role-card__title { font-size: .95rem; }
 
   /* Setup and lobby: the main button stays in reach, and seats are short rows. */

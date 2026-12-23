@@ -1,7 +1,9 @@
+import { coinArt } from "./cardArt";
+
 import { SRGBColorSpace, TextureLoader } from "three";
 
 export function loadSunCoinTexture(onLoad?: () => void) {
-  const texture = new TextureLoader().load("assets/sun-coin.webp", onLoad);
+  const texture = new TextureLoader().load(coinArt, onLoad);
   texture.colorSpace = SRGBColorSpace;
   return texture;
 }
