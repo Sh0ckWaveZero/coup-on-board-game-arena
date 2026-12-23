@@ -2267,7 +2267,7 @@ function MainMenu({
           <div className="menu-actions">
             {!showRules && <GalleryGuide key={lang + soloReformation} lang={lang} expanded={soloReformation} />}
             <button type="button" className="text-button" onClick={() => setShowRules(true)}>{t("openRules")}</button>
-            <WhatsNew lang={lang} />
+            <WhatsNew />
             <a className="menu-scroll-link" href="#court-cards">{m["app.view_cards"]()} <span aria-hidden="true">↓</span></a>
           </div>
         </div>

@@ -479,5 +479,15 @@
     "hint_configure_livekit": "Configure LIVEKIT_URL for voice & video",
     "hint_connecting": "Connecting voice & video…",
     "hint_ready_anytime": "Mic & camera ready anytime"
+  },
+  "whats_new": {
+    "title": "What's new",
+    "answers": "Each question shows what every answer leads to. Use the details button to read more.",
+    "mobile": "Phones have a new layout with more room for the table, and the answer buttons stay at the bottom.",
+    "artwork": "See new artwork for coins, actions and the ten house crests.",
+    "draw": "Draw your replacement card, turn it over, then add it to your hand.",
+    "access": "Keyboard play is smoother and text is easier to read.",
+    "rule_change": "If you are challenged without the card you claimed, you now lose the challenge at once. All other rules are unchanged.",
+    "close": "Close"
   }
 }
