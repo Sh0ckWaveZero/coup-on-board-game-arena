@@ -1,3 +1,4 @@
+import { version } from "../../../package.json";
 import { useState } from "react";
 import type { Lang } from "../../shared/engine";
 import { ModalDialog } from "./ModalDialog";
@@ -13,7 +14,7 @@ export function WhatsNew({ lang }: { lang: Lang }) {
       <button type="button" className="text-button" aria-haspopup="dialog" onClick={() => setOpen(true)}>{title}</button>
       {open && (
         <ModalDialog className="card-dialog-modal" labelledBy="whats-new-title" onDismiss={close}>
-          <header className="profile-modal__head"><h2 id="whats-new-title">{title}</h2></header>
+          <header className="profile-modal__head"><h2 id="whats-new-title">{title} · v{version}</h2></header>
           <ul style={{ paddingInlineStart: "1.25em", lineHeight: 1.65 }}>
             <li>{th ? "ดูได้ว่าใครจะเล่นต่อ และแตะรูปผู้เล่นเพื่อดูประวัติการเล่นของคนนั้นในเกมนี้" : "See who plays next and select a player’s avatar to review their actions in this match."}</li>
             <li>{th ? "ตัวละครทั้ง 6 มีตราทองประจำตัวแบบใหม่บนไพ่ หน้าขยาย และคู่มือ" : "All six roles have new gold emblems on cards, in the card viewer, and in the role reference."}</li>
