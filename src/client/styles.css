@@ -2728,3 +2728,16 @@ body.reduce-motion .court-burn-fx { display: none; }
   .menu-modes::before { background: Highlight; border-color: Highlight; }
   .menu-modes [aria-pressed="true"] { color: HighlightText; }
 }
+
+/* Join approval: the requester's wait dialog and the players' request cards (above the chat drawer). */
+.join-wait-modal { display: grid; justify-items: center; gap: 12px; text-align: center; }
+dialog.join-wait-modal { width: min(420px, calc(100% - 32px)); }
+.join-wait-modal:not([open]) { display: none; }
+.join-wait-modal__title { display: flex; align-items: center; gap: 9px; color: var(--gold-hi); font-family: var(--serif); }
+.join-requests { position: fixed; z-index: 75; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); right: 12px; width: min(340px, calc(100vw - 24px)); max-height: calc(100dvh - 96px); overflow-y: auto; display: grid; gap: 10px; }
+.join-request-card { padding: 14px 16px; border: 1px solid var(--line-bright); background: var(--ink-2); color: var(--paper); box-shadow: var(--shadow-deep); }
+.join-request-card p { margin: 0 0 10px; overflow-wrap: anywhere; }
+.join-request-card__actions { display: flex; gap: 8px; }
+.join-request-card__actions .button { flex: 1; }
+/* The chat drawer takes the right side (a bottom sheet on phones): move the cards out of its way. */
+html:has(.chat-drawer[data-open="true"]) .join-requests { top: calc(72px + env(safe-area-inset-top, 0px)); bottom: auto; left: 12px; right: auto; }
