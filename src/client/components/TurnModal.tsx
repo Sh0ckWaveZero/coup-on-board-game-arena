@@ -448,6 +448,8 @@ function ClaimStatusLockup({ held, roleName, result = false, labelOverride }: { 
         aria-label={`${roleName}: ${label}`}
         aria-expanded={open}
         onClick={(event) => { event.stopPropagation(); setOpen((current) => !current); }}
+        // On an action card a double-click declares the action, so the badge must keep it from reaching the card.
+        onDoubleClick={(event) => event.stopPropagation()}
         onBlur={() => setOpen(false)}
       >
         <Icon size={result ? 26 : 20} strokeWidth={2} aria-hidden="true" />

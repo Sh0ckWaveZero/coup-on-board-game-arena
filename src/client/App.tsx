@@ -1353,6 +1353,7 @@ function useAppViewModel() {
           setPlayerCount(restoredCount);
           setFirstSeat(restoredFirst);
           setSoloReformation(Boolean(parsed.engine.reformation));
+          setSoloBotDifficulty(parsed.engine.botDifficulty);
           setMyId(LOCAL_ID);
           setRoomId(null);
           setGame(viewGameForPlayer(parsed.engine, LOCAL_ID));
