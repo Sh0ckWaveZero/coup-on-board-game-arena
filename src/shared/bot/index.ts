@@ -39,7 +39,7 @@ function legalActions(game: GameState, actorId: string): ActionInput[] {
   for (const targetId of targets) {
     if (actor.coins >= COUP_COST) list.push({ id: "coup", targetId });
     if (actor.coins >= ASSASSINATE_COST) list.push({ id: "assassinate", targetId });
-    list.push({ id: "steal", targetId });
+    if (playerById(game, targetId)!.coins > 0) list.push({ id: "steal", targetId });
     if (game.reformation) {
       list.push({ id: "examine", targetId });
       if (actor.coins >= CONVERT_OTHER_COST) list.push({ id: "convertOther", targetId });

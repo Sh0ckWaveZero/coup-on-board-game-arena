@@ -1,3 +1,5 @@
+import { houseCrests } from "../cardArt";
+
 import { Crown } from "lucide-react";
 import { m } from "../../paraglide/messages";
 
@@ -8,7 +10,7 @@ export function HouseCrest({ seat, damaged, winner }: { seat: number; damaged: b
   return (
     <>
       <svg className="house-crest" viewBox="0 0 40 44" aria-hidden="true" overflow="hidden">
-        <image href="assets/house-crests.webp" x={-2 - column * 44} y={-row * 44} width="220" height="88" />
+        <image href={houseCrests} x={-2 - column * 44} y={-row * 44} width="220" height="88" />
         {damaged && <path d="M36 7 24 20 29 19 17 36 32 17 27 18Z" fill="#070607" stroke="#080708" strokeWidth="1" />}
       </svg>
       {winner && <Crown className="crest-crown" size={17} aria-hidden="true" />}

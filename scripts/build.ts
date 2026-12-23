@@ -1,4 +1,5 @@
-import { cpSync, rmSync, statSync } from "fs";
+import { createHash } from "node:crypto";
+import { cpSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from "fs";
 import { relative, resolve } from "path";
 import { compileMessages } from "./paraglide";
 
@@ -14,12 +15,25 @@ rmSync(serverOutDir, { recursive: true, force: true });
 cpSync(publicDir, outDir, { recursive: true });
 await compileMessages();
 
+const artPaths: Record<string, string> = {};
+for (const dir of ["assets", "assets/cards"]) {
+  for (const name of readdirSync(resolve(outDir, dir))) {
+    if (!name.endsWith(".webp")) continue;
+    const path = `${dir}/${name}`;
+    const hash = createHash("sha256").update(readFileSync(resolve(outDir, path))).digest("hex").slice(0, 16);
+    const hashedPath = path.replace(/\.webp$/, `-${hash}.webp`);
+    renameSync(resolve(outDir, path), resolve(outDir, hashedPath));
+    artPaths[path] = hashedPath;
+  }
+}
+
 const clientResult = await Bun.build({
   entrypoints: [resolve(rootDir, "index.html")],
   outdir: outDir,
   minify: true,
   splitting: true,
   define: {
+    __ART_PATHS__: JSON.stringify(artPaths),
     "process.env.NODE_ENV": JSON.stringify("production"),
   },
   naming: {

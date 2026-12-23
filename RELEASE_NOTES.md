@@ -1,3 +1,27 @@
+# Court of Ashes — v0.3.0
+
+## มีอะไรใหม่
+
+- การ์ดการกระทำและไพ่ในหน้าบล็อกหรือหน้าโดนท้าทาย บอกชัดว่าคุณถือไพ่นั้นจริงหรือกำลังบลัฟ
+- ก่อนขโมย เห็นเลยว่าจะได้กี่เหรียญจากแต่ละคน
+- เล่นกับบอทแล้วจั่วไพ่ทดแทน บอทจะรอจนคุณเก็บไพ่เข้ามือก่อน
+- เล่นกับบอทแล้วกดเล่นอีกรอบ จะเริ่มโต๊ะใหม่ทันที ใช้การตั้งค่าเดิม
+- บนจอคอมพิวเตอร์ ปุ่มทั้งหมดอยู่บนแถบด้านบน ไม่ต้องเปิดเมนู
+
+ขโมยจากผู้เล่นที่ไม่มีเหรียญไม่ได้แล้ว ถ้ามีแค่ 1 เหรียญยังขโมยได้ 1 เหรียญ กติกาอื่นเหมือนเดิม
+
+## What's new
+
+- Action cards and the cards in the block and challenge dialogs show whether you hold the role or are bluffing.
+- Before you steal, see how many coins each player would give up.
+- When you play against bots and draw a replacement card, the bots wait until you add it to your hand.
+- Against bots, Play again starts a new table at once with the same settings.
+- On a computer, every control sits in the top bar, so you no longer open a menu.
+
+You can no longer steal from a player with no coins. A player with 1 coin still gives up that coin. All other rules are unchanged.
+
+---
+
 # Court of Ashes — v0.2.0
 
 ## มีอะไรใหม่
@@ -19,3 +43,23 @@
 - Keyboard play is smoother and text is easier to read.
 
 If you are challenged without the card you claimed, you now lose the challenge at once. All other rules are unchanged.
+
+---
+
+# Court of Ashes — v0.1.0
+
+## มีอะไรใหม่
+
+- ดูได้ว่าใครจะเล่นต่อ และแตะรูปผู้เล่นเพื่อดูประวัติการเล่นของคนนั้นในเกมนี้
+- ตัวละครทั้ง 6 มีตราทองประจำตัวแบบใหม่บนไพ่ หน้าขยาย และคู่มือ
+- ปรับภาพ Inquisitor หลังไพ่ ไพ่ฝ่าย Loyalist และ Reformist รวมถึงไอคอนเกมให้เข้าชุดกัน
+
+กติกาและความสามารถของตัวละครยังเหมือนเดิม
+
+## What's new
+
+- See who plays next and select a player’s avatar to review their actions in the current match.
+- Look for six new gold role emblems on cards, in the card viewer, and in the role reference.
+- See the new Inquisitor portrait, card back, Loyalist and Reformist artwork, and game icon.
+
+Rules and role abilities are unchanged.

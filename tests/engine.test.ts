@@ -68,6 +68,15 @@ describe("Coup rules and state transitions (TS)", () => {
     expect(viewGameForPlayer(game, "p1").nextPlayerId).toBeNull();
   });
 
+  test("cannot steal from a rival with no coins", () => {
+    const game = createGame(definitions(3), "p0");
+    player(game, "p1").coins = 0;
+    expect(() => submitAction(game, "p0", { id: "steal", targetId: "p1" })).toThrow("There are no coins to steal from this player.");
+    expect(game.phase).toBe("action");
+    submitAction(game, "p0", { id: "steal", targetId: "p2" });
+    expect(game.phase).toBe("challenge");
+  });
+
   describe("per-player history", () => {
     const historyOf = (game: GameState, viewer: string, id: string) =>
       historyEntriesOf(viewGameForPlayer(game, viewer).history, id).map((entry) => entry.line);

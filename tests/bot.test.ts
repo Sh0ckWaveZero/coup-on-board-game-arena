@@ -106,7 +106,8 @@ describe("belief-driven bots", () => {
     setBotBudgetScale(1);
     seeded(1618);
     let wins = 0;
-    const games = 12;
+    // 24 games, not 12: over 10 seeds the new bot wins about 91% of these, and one seed of 12 games swung from 9 to 12.
+    const games = 24;
     try {
       for (let index = 0; index < games; index += 1) {
         const game = play(3, false, "hard", (id) => (Number(id.slice(1)) % 2 === 0 ? "new" : "legacy"));
@@ -116,7 +117,26 @@ describe("belief-driven bots", () => {
       setBotBudgetScale(1);
       Math.random = originalRandom;
     }
-    // Two of three seats would be a fair 8 of 12; anything near that means the bot stopped reading the table.
-    expect(wins).toBeGreaterThanOrEqual(10);
+    // Two of three seats would be a fair 16 of 24; anything near that means the bot stopped reading the table.
+    expect(wins).toBeGreaterThanOrEqual(20);
+  });
+
+  test("never declares a steal against a rival with no coins", () => {
+    setBotBudgetScale(0.1);
+    try {
+      for (let seed = 1; seed <= 40; seed += 1) {
+        seeded(seed);
+        const game = createGame(definitions(3), "p0", Math.random, { reformation: false, botDifficulty: "hard" });
+        game.players[0].influence = [{ role: "captain", faceUp: false }, { role: "captain", faceUp: false }];
+        game.players[1].coins = 0;
+        game.players[2].coins = seed % 2 === 0 ? 0 : 2;
+        const action = Bot.botChooseAction(game, "p0");
+        if (action.id === "steal") expect(game.players.find((player) => player.id === action.targetId)!.coins).toBeGreaterThan(0);
+        expect(() => submitAction(game, "p0", action)).not.toThrow();
+      }
+    } finally {
+      setBotBudgetScale(1);
+      Math.random = originalRandom;
+    }
   });
 });

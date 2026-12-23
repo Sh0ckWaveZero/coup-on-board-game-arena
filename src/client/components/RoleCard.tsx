@@ -1,3 +1,4 @@
+import { cardArt, cardBackArt, roleEmblems, factionArt } from "../cardArt";
 import { memo, type CSSProperties, type PointerEvent } from "react";
 import { Info } from "lucide-react";
 import { ROLES, type FactionId, type Lang, type RoleId } from "../../shared/engine";
@@ -16,7 +17,7 @@ const emblemPositions: Record<RoleId, string> = {
 };
 
 export function RoleInsignia({ role }: { role: RoleId }) {
-  return <span aria-hidden="true" className="role-insignia" style={{ backgroundImage: "url(assets/role-emblems.webp)", backgroundPosition: emblemPositions[role] }} />;
+  return <span aria-hidden="true" className="role-insignia" style={{ backgroundImage: `url(${roleEmblems})`, backgroundPosition: emblemPositions[role] }} />;
 }
 
 export function FactionCard({ faction, lang }: { faction: FactionId; lang: Lang }) {
@@ -35,7 +36,7 @@ export function FactionCard({ faction, lang }: { faction: FactionId; lang: Lang 
           <div key={side} className={`faction-card__face faction-card__face--${side}`}>
             <img
               className="faction-card__art"
-              src={`assets/cards/${side}-faction.webp`}
+              src={factionArt(side)}
               alt=""
               aria-hidden="true"
               draggable={false}
@@ -88,7 +89,7 @@ export function TreasuryReserveCard({
 export function CardBack({ tiny = false, label = "Hidden" }: { tiny?: boolean; label?: string }) {
   return (
     <div className={`card-back${tiny ? " card-back--tiny" : ""}`} role="img" aria-label={label}>
-      <img className="card-back__art" src="assets/cards/card-back-coup-reformation-v2.webp" alt="" aria-hidden="true" decoding="async" />
+      <img className="card-back__art" src={cardBackArt} alt="" aria-hidden="true" decoding="async" />
     </div>
   );
 }
@@ -140,7 +141,6 @@ export const RoleCard = memo(function RoleCard({
 }) {
   const info = ROLES[role];
   const ability = lang === "th" ? info.abilityTh : info.ability;
-  const portrait = role === "inquisitor" ? "inquisitor-reformation.webp" : `${role}.webp`;
 
   const handleMove = (event: PointerEvent<HTMLElement>) => {
     holoPointerMove(event, reduceMotion || revealed || micro, false);
@@ -172,7 +172,7 @@ export const RoleCard = memo(function RoleCard({
       onPointerLeave={handleLeave}
     >
       <div className="role-card__art">
-        <img className="role-card__portrait" src={`assets/cards/${portrait}`} alt="" aria-hidden="true" draggable={false} loading="lazy" decoding="async" />
+        <img className="role-card__portrait" src={cardArt(role)} alt="" aria-hidden="true" draggable={false} loading="lazy" decoding="async" />
         <span className="role-card__stamp" aria-hidden="true">
           <RoleInsignia role={role} />
         </span>

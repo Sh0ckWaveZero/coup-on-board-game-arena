@@ -351,6 +351,7 @@ const TH_ERROR_MAP: Record<string, string> = {
   "A coup costs 7 coins.": "การทำรัฐประหารต้องใช้ 7 เหรียญ",
   "Assassination costs 3 coins.": "การลอบสังหารต้องใช้ 3 เหรียญ",
   "Choose an active rival to target.": "กรุณาเลือกคู่แข่งที่ยังอยู่ในเกม",
+  "There are no coins to steal from this player.": "ผู้เล่นนี้ไม่มีเหรียญให้ขโมย",
   "This player cannot block now.": "ยังไม่สามารถบล็อกได้ในขณะนี้",
   "That role cannot block this action.": "บทบาทนี้ไม่สามารถบล็อกการกระทำนี้ได้",
   "This player cannot answer now.": "ยังไม่สามารถตอบได้ในขณะนี้",
@@ -860,6 +861,7 @@ export function submitAction(game: GameState, actorId: string, action: ActionInp
     if (!canTargetPlayer(game, actorId, action.targetId)) {
       throw new Error("You cannot target a player of the same faction while both factions remain.");
     }
+    if (playerById(game, action.targetId)!.coins <= 0) throw new Error("There are no coins to steal from this player.");
     return beginClaim(game, actorId, action, "captain");
   }
   if (action.id === "exchange") return beginClaim(game, actorId, action, game.reformation ? "inquisitor" : "ambassador");
@@ -1053,7 +1055,7 @@ export function answerChallenge(game: GameState, claimantId: string, decision: "
     claimant.influence[slotIndex] = { role: drawCard(game), faceUp: false };
     pushEvent(game, { type: "proved", playerId: claimantId, role, challengerId: game.currentChallenge.challengerId });
     addLog(game, `${claimant.name} proves the ${ROLES[role].name}. Their card returns to the deck and is replaced.`, [claimantId, game.currentChallenge.challengerId]);
-    game.loss = { playerId: game.currentChallenge.challengerId, outcome: "challengerLost", context: game.currentChallenge.context, actorId: game.pending.actorId };
+    game.loss = { playerId: game.currentChallenge.challengerId, outcome: "challengerLost", context: game.currentChallenge.context, actorId: game.pending.actorId, role: game.currentChallenge.role };
   } else if (decision === "decline") {
     addLog(game, `${claimant.name} declines proof of the ${ROLES[game.currentChallenge.role].name}.`, [claimantId, game.currentChallenge.challengerId]);
     pushEvent(game, { type: "declined", playerId: claimantId, role: game.currentChallenge.role, challengerId: game.currentChallenge.challengerId });

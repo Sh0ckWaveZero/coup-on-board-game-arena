@@ -261,6 +261,7 @@ function FlipCard({ card, index, flipped, lang, muted, reduceMotion, onFlip }: {
   reduceMotion: boolean;
   onFlip: (index: number) => void;
 }) {
+  const role = ROLES[card.role];
   return (
     <div className="deal-flip-slot" key={card.index}>
       {!flipped ? (
@@ -285,7 +286,11 @@ function FlipCard({ card, index, flipped, lang, muted, reduceMotion, onFlip }: {
         </button>
       ) : (
         <div className="deal-flip-face">
-          <RoleCard role={card.role} lang={lang} compact reduceMotion={reduceMotion} />
+          <RoleCard role={card.role} lang={lang} artworkOnly reduceMotion={reduceMotion} />
+          <div className="deal-flip-caption">
+            <strong>{role.name}</strong>
+            <span>{lang === "th" ? role.abilityTh : role.ability}</span>
+          </div>
           <div className="deal-aura" style={{ "--role-color": roleColor(card.role) } as React.CSSProperties} aria-hidden="true">
             <i>✦</i><i>✦</i><i>•</i><i>✦</i><i>•</i><i>✦</i>
           </div>

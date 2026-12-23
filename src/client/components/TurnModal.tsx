@@ -1,8 +1,9 @@
+import { actionIcons, cardArt, cardBackArt, factionArt } from "../cardArt";
 import { ChronicleBadge } from "./ChronicleBadge";
 import { SunCoin } from "./SunCoin";
 import { HouseCrest } from "./HouseCrest";
 import { createContext, useContext, useEffect, useId, useRef, useState, type CSSProperties, type Dispatch, type ReactNode, type SetStateAction } from "react";
-import { AlignLeft, ArrowLeft, ArrowRight, Check, Crown, Eye, Info } from "lucide-react";
+import { AlignLeft, ArrowLeft, ArrowRight, BadgeCheck, Check, Crown, Drama, Eye, Info } from "lucide-react";
 import {
   ACTIONS,
   ROLES,
@@ -14,6 +15,7 @@ import {
   type Lang,
   roleCopiesCount,
   type RoleId,
+  STEAL_LIMIT,
 } from "../../shared/engine";
 import { playCue, startHeartbeat, stopHeartbeat } from "../audio";
 import { ModalDialog } from "./ModalDialog";
@@ -44,7 +46,7 @@ function actionTile(game: GameView, id: ActionId) {
 
 function courtArtwork(tile: number) {
   return {
-    backgroundImage: "url(assets/court-actions.webp)",
+    backgroundImage: `url(${actionIcons})`,
     backgroundPosition: `${(tile % 4) * 100 / 3}% ${Math.floor(tile / 4) * 50}%`,
     backgroundSize: "400% 300%",
   };
@@ -57,7 +59,7 @@ function getActionCost(actionId: ActionId): number {
   return actionId === "convertSelf" ? 1 : 0;
 }
 
-function deriveTurnActions(game: GameView, viewerId: string, handFaction: FactionId | null | undefined, handCoins: number, isMyAction: boolean, selectedAction: ActionId, selectedTarget: string) {
+export function deriveTurnActions(game: GameView, viewerId: string, handFaction: FactionId | null | undefined, handCoins: number, isMyAction: boolean, selectedAction: ActionId, selectedTarget: string) {
   const aliveFactions = new Set(game.players.filter((player) => player.alive && player.faction).map((player) => player.faction));
   const availableActions = ACTIONS.filter((action) => !action.reformationOnly || game.reformation).map((action) =>
     action.id === "exchange" && game.reformation
@@ -66,7 +68,8 @@ function deriveTurnActions(game: GameView, viewerId: string, handFaction: Factio
   );
   const getActionTargets = (actionId: ActionId) => {
     const restrictFaction = game.reformation && aliveFactions.size > 1 && actionId !== "convertOther";
-    return game.players.filter((player) => player.id !== viewerId && player.alive && (!restrictFaction || player.faction !== handFaction));
+    return game.players.filter((player) => player.id !== viewerId && player.alive && (!restrictFaction || player.faction !== handFaction) &&
+      (actionId !== "steal" || player.coins > 0));
   };
   const isActionUnavailable = (action: TurnAvailableAction) =>
     getActionCost(action.id) > handCoins || (handCoins >= 10 && isMyAction && action.id !== "coup") ||
@@ -140,7 +143,7 @@ interface ActionPanelProps {
   onDeclare: (actionId: ActionId, targetId?: string) => void;
 }
 
-function ActionPanel({ game, lang, forced, handCoins, availableActions, effectiveAction, t, getActionCost, isActionUnavailable, targetNeeded, hiddenCards, onSelectAction, onOpenTargets, onDeclare }: ActionPanelProps) {
+export function ActionPanel({ game, lang, forced, handCoins, availableActions, effectiveAction, t, getActionCost, isActionUnavailable, targetNeeded, hiddenCards, onSelectAction, onOpenTargets, onDeclare }: ActionPanelProps) {
   const { open: detailsOpen } = useContext(DetailsContext);
   const heading = useQuestionFocus("action");
   return (
@@ -215,11 +218,9 @@ function ActionPanel({ game, lang, forced, handCoins, availableActions, effectiv
                         {detailsOpen && <small>{lang === "th" ? action.detailTh : action.detail}</small>}
                       </span>
                       {(action.role || action.id === "foreignAid" || action.id === "embezzle") && (
-                        <span className={`action-card__tag${hasRole ? " is-truth" : action.role ? " is-bluff" : ""}`}>
+                        <span className="action-card__tag">
                           {action.role
-                            ? hasRole
-                              ? m["turn.tag_holding"]({ role: ROLES[action.role].name })
-                              : m["turn.tag_bluff"]({ role: ROLES[action.role].name })
+                            ? <ClaimTag held={hasRole} roleName={ROLES[action.role].name} />
                             : action.id === "foreignAid" ? t("tagDukeBlock") : m["turn.tag_no_duke"]()}
                         </span>
                       )}
@@ -257,7 +258,7 @@ const targetAccents: Partial<Record<ActionId, string>> = {
   examine: "#c498ef", convertOther: "#d99161",
 };
 
-function TargetPanel({ game, lang, effectiveAction: action, rivals, validTarget, t, onBack, onSelectTarget, onDeclare }:
+export function TargetPanel({ game, lang, effectiveAction: action, rivals, validTarget, t, onBack, onSelectTarget, onDeclare }:
   Pick<ActionPanelProps, "game" | "lang" | "effectiveAction" | "t" | "onDeclare"> & {
     rivals: GameView["players"];
     validTarget: string;
@@ -266,6 +267,9 @@ function TargetPanel({ game, lang, effectiveAction: action, rivals, validTarget,
   }) {
   const selected = rivals.find((rival) => rival.id === validTarget);
   const title = lang === "th" ? action.nameTh : action.name;
+  // Steal takes up to STEAL_LIMIT coins, so a rival holding fewer gives up only what they have.
+  const stealGain = (coins: number) => (action.id === "steal" ? Math.min(STEAL_LIMIT, coins) : null);
+  const selectedGain = selected ? stealGain(selected.coins) : null;
   return (
     <section className="target-picker" style={{ "--target-accent": targetAccents[action.id] } as CSSProperties}>
       <div className="target-picker__nav">
@@ -293,6 +297,11 @@ function TargetPanel({ game, lang, effectiveAction: action, rivals, validTarget,
               <HouseCrest seat={seat} damaged={left < rival.influence.length} winner={false} />
               <strong>{rival.name} {rival.faction && <span className={`faction-dot faction-dot--${rival.faction}`} title={rival.faction} />}</strong>
               <small><SunCoin size={17} />{rival.coins} · {left} {t("cardsLeft")}</small>
+              {action.id === "steal" && (
+                <small className="target-pill__gain">
+                  {stealGain(rival.coins) === 1 ? m["turn.target_steal_gain_one"]() : m["turn.target_steal_gain_many"]({ count: stealGain(rival.coins)! })}
+                </small>
+              )}
             </button>
           );
         })}
@@ -301,7 +310,10 @@ function TargetPanel({ game, lang, effectiveAction: action, rivals, validTarget,
         <button type="button" className="button button--quiet" onClick={onBack}>{m["turn.target_cancel"]()}</button>
         <button type="button" className="button button--primary" disabled={!selected}
           onClick={() => selected && onDeclare(action.id, selected.id)}>
-          {selected ? m["turn.target_confirm"]({ action: title, name: selected.name }) : t("target")}
+          {!selected ? t("target")
+            : selectedGain === null ? m["turn.target_confirm"]({ action: title, name: selected.name })
+            : selectedGain === 1 ? m["turn.target_steal_confirm_one"]({ name: selected.name })
+            : m["turn.target_steal_confirm_many"]({ count: selectedGain, name: selected.name })}
           <ArrowRight size={16} />
         </button>
       </footer>
@@ -349,7 +361,6 @@ function TurnResponsePanel(props: TurnResponsePanelProps) {
   );
 }
 
-export const cardArt = (role: RoleId) => `assets/cards/${role === "inquisitor" ? "inquisitor-reformation" : role}.webp`;
 
 function PlayerName({ game, id }: { game: GameView; id: string }) {
   const seat = game.players.findIndex((player) => player.id === id);
@@ -408,12 +419,44 @@ function VerdictPanel({ game, playerId, tile, title, line, detail, role, childre
   );
 }
 
-export function RolePortrait({ role, caption = ROLES[role].name, absent = false }: { role: RoleId; caption?: string; absent?: boolean }) {
+export function RolePortrait({ role, caption = ROLES[role].name, absent = false, held }: { role: RoleId; caption?: string; absent?: boolean; held?: boolean }) {
   return (
     <figure className={`verdict-portrait${absent ? " is-absent" : ""}`} style={{ "--role-color": roleColor(role) } as CSSProperties}>
-      <img src={cardArt(role)} alt="" />
-      <figcaption>{caption}</figcaption>
+      <div className="verdict-portrait__frame">
+        <img src={cardArt(role)} alt="" />
+        <figcaption>{caption}</figcaption>
+      </div>
+      {held !== undefined && <ClaimTag held={held} roleName={caption} />}
     </figure>
+  );
+}
+
+/** Whether the viewer really holds the role a claim would name, or would be bluffing. Only the viewer's own hand decides it. */
+function ClaimTag({ held, roleName }: { held: boolean; roleName: string }) {
+  return <ClaimStatusLockup held={held} roleName={roleName} />;
+}
+
+function ClaimStatusLockup({ held, roleName, result = false, labelOverride }: { held: boolean; roleName: string; result?: boolean; labelOverride?: string }) {
+  const [open, setOpen] = useState(false);
+  const label = labelOverride ?? (held ? m["turn.claim_held"]() : m["turn.claim_bluff"]());
+  const Icon = held ? BadgeCheck : Drama;
+  return (
+    <span className={`claim-status-lockup${result ? " is-result" : ""}${open ? " is-open" : ""}`}>
+      <button
+        type="button"
+        className={`claim-status-mark${held ? " is-held" : " is-bluff"}${result ? " is-result" : ""}`}
+        aria-label={`${roleName}: ${label}`}
+        aria-expanded={open}
+        onClick={(event) => { event.stopPropagation(); setOpen((current) => !current); }}
+        // On an action card a double-click declares the action, so the badge must keep it from reaching the card.
+        onDoubleClick={(event) => event.stopPropagation()}
+        onBlur={() => setOpen(false)}
+      >
+        <Icon size={result ? 26 : 20} strokeWidth={2} aria-hidden="true" />
+      </button>
+      <span className="claim-status-role">{roleName}</span>
+      <span className="claim-status-mark__label" role="tooltip">{label}</span>
+    </span>
   );
 }
 
@@ -462,7 +505,7 @@ function VerdictActions({ answers }: { answers: Answer[] }) {
   );
 }
 
-function BlockResponsePanel({ game, viewerId, hiddenCards, t, onBlock }: TurnResponsePanelProps) {
+export function BlockResponsePanel({ game, viewerId, hiddenCards, t, onBlock }: TurnResponsePanelProps) {
   const pending = game.pending;
   if (game.phase !== "block" || !pending) return null;
 
@@ -499,7 +542,7 @@ function BlockResponsePanel({ game, viewerId, hiddenCards, t, onBlock }: TurnRes
       line={<><PlayerName game={game} id={pending.actorId} /> {m["turn.block_trying_to"]()} <strong className="log-action">{phrase}</strong></>}>
       <div className="verdict-layout">
         <div className="verdict-hand">
-          {claims.map(({ role }) => <RolePortrait key={role} role={role} />)}
+          {claims.map(({ role, held }) => <RolePortrait key={role} role={role} held={held} />)}
         </div>
         <VerdictOutcomes rows={[
           allowOutcome,
@@ -577,12 +620,13 @@ function ChallengeResponsePanel({ game, viewerId, hiddenCards, t, onChallenge }:
           : <>{m["turn.challenge_claims"]()} <span className="log-role">{roleName}</span> {m["turn.challenge_to"]()} {actionPhrase}</>}
       </>}>
       <div className="verdict-layout">
-        <RolePortrait role={role} caption={isEmbezzle ? m["turn.challenge_no_duke"]() : roleName} absent={isEmbezzle} />
+        <RolePortrait role={role} caption={isEmbezzle ? m["turn.challenge_no_duke"]() : roleName} absent={isEmbezzle}
+          held={evidence?.certain ? false : undefined} />
         {evidence && (
           <div className={`verdict-evidence${evidence.certain ? " is-certain" : ""}`}>
             <div className="verdict-evidence__cards" aria-hidden="true">
               {evidence.cards.map((kind, index) => (
-                <img key={index} className={`is-${kind}`} src={kind === "unseen" ? "assets/cards/card-back-coup-reformation-v2.webp" : cardArt(role)} alt="" />
+                <img key={index} className={`is-${kind}`} src={kind === "unseen" ? cardBackArt : cardArt(role)} alt="" />
               ))}
             </div>
             <p>{evidence.text}</p>
@@ -621,6 +665,9 @@ function EmbezzleResponsePanel({ game, viewerId, hiddenCards, onEmbezzleResponse
   return (
     <VerdictPanel game={game} playerId={challenge.challengerId} title={m["turn.embezzle_kicker"]()}
       line={<><PlayerName game={game} id={challenge.challengerId} /> {m["turn.embezzle_challenged"]()}</>}>
+      <div className="claim-status-result">
+        <ClaimStatusLockup held roleName={m["turn.challenge_no_duke"]()} labelOverride={m["turn.claim_true"]()} result />
+      </div>
       <div className="verdict-layout">
         <div className="verdict-hand">
           {hiddenCards.map((card) => <RolePortrait key={card.index} role={card.role} />)}
@@ -652,7 +699,7 @@ function ProveResponsePanel({ game, viewerId, hiddenCards, t, onProve }: TurnRes
     <VerdictPanel game={game} playerId={challengerId} role={role} title={t("revealProofTitle")}
       line={<><PlayerName game={game} id={challengerId} /> {m["turn.proof_challenge"]({ role: name })}</>}>
       <div className="verdict-layout">
-        <RolePortrait role={role} />
+        <RolePortrait role={role} held={matching.length > 0} />
         <VerdictOutcomes rows={[
           { label: t("decline"), art: <LossCrest game={game} id={viewerId} />, result: youLose(failedContessa ? hiddenCards.length : 1), detail: failedContessa ? m["turn.proof_decline_assassinate"]() : m["turn.proof_decline"](), tone: "loss" },
           ...(matching.length > 0 ? [{ label: m["turn.proof_show"]({ role: name }), art: <LossCrest game={game} id={challengerId} />, result: m["turn.they_lose_one"]({ name: challengerName }), detail: `${m["turn.proof_loss"]({ name: challengerName })} ${m["turn.proof_draw"]()}`, tone: "win" } satisfies Outcome] : []),
@@ -729,6 +776,8 @@ function LoseInfluenceResponsePanel({ game, viewerId, lang, reduceMotion, hidden
   const actorName = game.players.find((player) => player.id === loss?.actorId)?.name ?? m["turn.rival"]();
   const embezzle = loss?.context === "embezzle";
   const caughtRole = loss?.outcome === "claimantLost" && !hiddenCards.some((card) => card.role === loss.role) ? loss.role : undefined;
+  const embezzleBluff = loss?.context === "embezzle" && loss.outcome === "embezzleHasDuke";
+  const embezzleTrue = loss?.context === "embezzle" && (loss.outcome === "challengerLost" || loss.outcome === "embezzleConceded");
   const challengerName = game.players.find((player) => player.id === loss?.challengerId)?.name ?? m["turn.rival"]();
   const title = loss?.reason === "coup"
     ? m["turn.loss_coup"]({ name: actorName })
@@ -745,10 +794,22 @@ function LoseInfluenceResponsePanel({ game, viewerId, lang, reduceMotion, hidden
               : m["turn.loss_default"]();
   const lastCard = hiddenCards.length === 1;
   const assassinationContinues = loss?.outcome === "claimantLost" && loss.context === "block" && game.pending?.action.id === "assassinate";
+  const provenClaim = loss?.outcome === "challengerLost" && loss.context !== "embezzle";
+  const caughtBluff = loss?.outcome === "claimantLost" && loss.context !== "embezzle";
 
   return (
     <VerdictPanel game={game} playerId={lossCulprit(game) ?? viewerId} title={title} line={lastCard ? m["turn.loss_last"]() : m["turn.loss_sub"]()}
       detail={lastCard ? m["turn.loss_eliminated"]() : m["turn.loss_detail"]()}>
+      {(provenClaim || caughtBluff || embezzleBluff || embezzleTrue) && (
+        <div className="claim-status-result">
+          <ClaimStatusLockup
+            held={provenClaim || embezzleTrue}
+            roleName={loss?.context === "embezzle" ? m["turn.challenge_no_duke"]() : loss?.role ? ROLES[loss.role].name : ""}
+            labelOverride={loss?.context === "embezzle" ? embezzleBluff ? m["turn.claim_bluff"]() : m["turn.claim_true"]() : undefined}
+            result
+          />
+        </div>
+      )}
       <CardChoices cards={hiddenCards} lang={lang} reduceMotion={reduceMotion} tone="danger"
         label={(role) => m["turn.loss_discard"]({ role })} onChoose={onLoseInfluence} onInspectRole={onInspectRole} />
       {assassinationContinues && !lastCard && <p className="verdict-note is-loss">{m["turn.loss_assassination_continues"]()}</p>}
@@ -1010,7 +1071,7 @@ function FactionChoice({ lang, reduceMotion, onChooseFaction }: { lang: Lang; re
       onPointerLeave={holoPointerLeave}
       onClick={() => onChooseFaction(faction)}
     >
-      <img src={`assets/cards/${faction}-faction.webp`} alt="" aria-hidden="true" draggable={false} />
+      <img src={factionArt(faction)} alt="" aria-hidden="true" draggable={false} />
       <span className="holo-sheen" aria-hidden="true" />
       <span className="holo-glare" aria-hidden="true" />
       <span className="allegiance-choice-card__caption">
