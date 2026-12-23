@@ -40,7 +40,6 @@ interface SocketData {
   isSpectator?: boolean;
   /** Client address taken at upgrade; identifies a code joiner across reconnects. */
   address?: string;
-  /** The join request this socket is waiting on, if any. */
   pendingJoin?: { roomId: string; requestId: string } | null;
 }
 
@@ -51,7 +50,6 @@ interface JoinRequest {
   socket: ServerWebSocket<SocketData>;
   /** Set when the requester is already watching as a spectator. */
   spectatorId: string | null;
-  createdAt: number;
   /** True while the game is still being played: players are asked only once it finishes. */
   waiting: boolean;
   /** Expires the current stage: the wait for the game, or the wait for an answer. */
@@ -706,12 +704,16 @@ function joinRequestMessage(request: JoinRequest) {
   return { type: "join-request", requestId: request.id, name: request.name };
 }
 
+function sendJoinRequestResolved(room: RoomRecord, request: JoinRequest): void {
+  for (const player of room.players) safeSend(player.socket, { type: "join-request-resolved", requestId: request.id });
+}
+
 /** Removes a pending request and closes its popup for the players. False if it was already resolved. */
 function closeJoinRequest(room: RoomRecord, request: JoinRequest): boolean {
   if (!room.joinRequests.delete(request.id)) return false;
   clearTimeout(request.timer);
   request.socket.data.pendingJoin = null;
-  for (const player of room.players) safeSend(player.socket, { type: "join-request-resolved", requestId: request.id });
+  sendJoinRequestResolved(room, request);
   return true;
 }
 
@@ -782,9 +784,7 @@ function sendJoinPending(request: JoinRequest): void {
 
 /** Parks a request until the game finishes, closing any popup it already raised. */
 function holdJoinRequest(room: RoomRecord, request: JoinRequest): void {
-  if (!request.waiting) {
-    for (const player of room.players) safeSend(player.socket, { type: "join-request-resolved", requestId: request.id });
-  }
+  if (!request.waiting) sendJoinRequestResolved(room, request);
   request.waiting = true;
   expireJoinRequest(room, request, JOIN_WAIT_TIMEOUT_MS, "The game took too long. Try joining again.");
   sendJoinPending(request);
@@ -810,7 +810,7 @@ function requestJoin(room: RoomRecord, socket: ServerWebSocket<SocketData>, name
     return;
   }
   // Each stage below replaces this placeholder with its own expiry.
-  const request: JoinRequest = { id, name, socket, spectatorId, createdAt: Date.now(), waiting: true, timer: setTimeout(() => {}, 0) };
+  const request: JoinRequest = { id, name, socket, spectatorId, waiting: true, timer: setTimeout(() => {}, 0) };
   room.joinRequests.set(id, request);
   socket.data.pendingJoin = { roomId: room.id, requestId: id };
   if (room.game?.phase === "finished") askPlayers(room, request);
