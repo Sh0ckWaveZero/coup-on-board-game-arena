@@ -29,6 +29,8 @@ function roomClient(url: string) {
       socket.addEventListener("error", () => reject(new Error("WebSocket error")), { once: true });
     }),
     send(message: unknown) { socket.send(JSON.stringify(message)); },
+    /** Whether a message of this type has arrived and not been consumed. */
+    has(type: string) { return inbox.some((message) => message.type === type); },
     wait(type: string, predicate: (m: Msg) => boolean = () => true): Promise<Msg> {
       const index = inbox.findIndex((message) => message.type === type && predicate(message));
       if (index >= 0) return Promise.resolve(inbox.splice(index, 1)[0]);
@@ -514,7 +516,13 @@ test("resume requires the private session token, so a spectator cannot take over
   }
 });
 
-test("a spectator who joins after the round ends keeps everyone on the match summary and is seated by the rematch", async () => {
+type RoundContext = { host: ReturnType<typeof roomClient>; joined: Msg; connect: () => Promise<ReturnType<typeof roomClient>> };
+
+/** Plays one round to the end. `duringPlay` runs while the host's first turn is still open. */
+async function withFinishedRound(
+  run: (ctx: RoundContext) => Promise<void>,
+  duringPlay?: (ctx: RoundContext) => Promise<void>,
+) {
   const port = 45000 + Math.floor(Math.random() * 12000);
   const base = `http://127.0.0.1:${port}`;
   const child = Bun.spawn(["bun", "src/server/server.ts"], {
@@ -526,7 +534,7 @@ test("a spectator who joins after the round ends keeps everyone on the match sum
       LIVEKIT_URL: "",
       LIVEKIT_API_KEY: "",
       LIVEKIT_API_SECRET: "",
-      AFK_ACTION_MS: "20",
+      AFK_ACTION_MS: duringPlay ? "1500" : "20",
       AFK_RESPONSE_MS: "20",
       AFK_CHOICE_MS: "20",
       AFK_MAX_STRIKES: "1",
@@ -545,6 +553,12 @@ test("a spectator who joins after the round ends keeps everyone on the match sum
     host.send({ type: "add-bot" });
     await host.wait("lobby", (m) => Array.isArray(m.players) && m.players.length === 2);
     host.send({ type: "start", firstPlayerId: joined.playerId });
+    const connect = async () => {
+      const client = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(client);
+      await client.opened;
+      return client;
+    };
+    await duringPlay?.({ host, joined, connect });
 
     // The idle host becomes an Auto-Bot after one timeout, so the round plays itself out.
     let finished: Msg | null = null;
@@ -554,11 +568,27 @@ test("a spectator who joins after the round ends keeps everyone on the match sum
     }
     expect(finished).not.toBeNull();
 
-    const guest = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(guest);
-    await guest.opened;
+    await run({ host, joined, connect });
+  } finally {
+    for (const client of clients) {
+      try { client.socket.close(); } catch {}
+    }
+    child.kill();
+    await child.exited;
+  }
+}
+
+test("a spectator who joins after the round ends keeps everyone on the match summary and is seated by the rematch", async () => {
+  await withFinishedRound(async ({ host, joined, connect }) => {
+    const guest = await connect();
     guest.send({ type: "spectate", roomId: joined.roomId, name: "Latecomer" });
     await guest.wait("joined", (m) => m.isSpectator === true);
     guest.send({ type: "join-as-player" });
+    await guest.wait("join-pending");
+    const request = await host.wait("join-request");
+    expect(request.name).toBe("Latecomer");
+    host.send({ type: "join-respond", requestId: request.requestId, approve: true });
+    await host.wait("join-request-resolved");
     const seated = await guest.wait("joined", (m) => m.isSpectator === false);
     expect(typeof seated.sessionToken).toBe("string");
     const guestView = await guest.wait("state");
@@ -573,14 +603,87 @@ test("a spectator who joins after the round ends keeps everyone on the match sum
     host.send({ type: "rematch", firstPlayerId: joined.playerId, turnTimeoutSec: 0 });
     const rematch = await guest.wait("state", (m) => (m.state as GameView).phase !== "finished");
     expect((rematch.state as GameView).players.map((p) => p.id)).toContain(String(seated.playerId));
-  } finally {
-    for (const client of clients) {
-      try { client.socket.close(); } catch {}
-    }
-    child.kill();
-    await child.exited;
-  }
+  });
 }, 60_000);
+
+test("joining by room code after the round ends lands on the match summary and is seated by the rematch", async () => {
+  await withFinishedRound(async ({ host, joined, connect }) => {
+    const guest = await connect();
+    guest.send({ type: "join", roomId: joined.roomId, name: "Latecomer" });
+    await guest.wait("join-pending");
+    const request = await host.wait("join-request");
+    expect(request.name).toBe("Latecomer");
+    host.send({ type: "join-respond", requestId: request.requestId, approve: true });
+    const seated = await guest.wait("joined");
+    expect(typeof seated.sessionToken).toBe("string");
+    const guestView = await guest.wait("state");
+    expect((guestView.state as GameView).phase).toBe("finished");
+
+    host.send({ type: "rematch", firstPlayerId: joined.playerId, turnTimeoutSec: 0 });
+    const rematch = await guest.wait("state", (m) => (m.state as GameView).phase !== "finished");
+    expect((rematch.state as GameView).players.map((p) => p.id)).toContain(String(seated.playerId));
+  });
+}, 60_000);
+
+test("a declined or abandoned join request after the round ends seats nobody", async () => {
+  await withFinishedRound(async ({ host, joined, connect }) => {
+    const guest = await connect();
+    guest.send({ type: "join", roomId: joined.roomId, name: "Latecomer" });
+    const request = await host.wait("join-request");
+    host.send({ type: "join-respond", requestId: request.requestId, approve: false });
+    await guest.wait("join-denied");
+
+    // The declined socket is still unattached, so it can ask again; dropping it withdraws the request.
+    guest.send({ type: "join", roomId: joined.roomId, name: "Latecomer" });
+    const second = await host.wait("join-request");
+    guest.socket.close();
+    await host.wait("join-request-resolved", (m) => m.requestId === second.requestId);
+
+    // A rematch puts an unanswered request back to waiting instead of seating it.
+    const late = await connect();
+    late.send({ type: "join", roomId: joined.roomId, name: "Latecomer" });
+    await late.wait("join-pending", (m) => m.waitingForGame === false);
+    const unanswered = await host.wait("join-request");
+    host.send({ type: "rematch", firstPlayerId: joined.playerId, turnTimeoutSec: 0 });
+    await late.wait("join-pending", (m) => m.waitingForGame === true);
+    await host.wait("join-request-resolved", (m) => m.requestId === unanswered.requestId);
+    const rematch = await host.wait("state", (m) => (m.state as GameView).phase !== "finished");
+    expect((rematch.state as GameView).players.map((p) => p.name)).not.toContain("Latecomer");
+  });
+}, 60_000);
+
+test("joining during a round waits for it to finish before the players are asked", async () => {
+  let guest!: ReturnType<typeof roomClient>;
+  let watcher!: ReturnType<typeof roomClient>;
+  await withFinishedRound(
+    async ({ host, joined }) => {
+      await guest.wait("join-pending", (m) => m.waitingForGame === false);
+      await watcher.wait("join-pending", (m) => m.waitingForGame === false);
+      const request = await host.wait("join-request", (m) => m.name === "Latecomer");
+      host.send({ type: "join-respond", requestId: request.requestId, approve: true });
+      await guest.wait("joined");
+
+      // The other request is still unanswered: it waits through the next round and is asked again.
+      host.send({ type: "rematch", firstPlayerId: joined.playerId });
+      await watcher.wait("join-pending", (m) => m.waitingForGame === true);
+      await watcher.wait("join-pending", (m) => m.waitingForGame === false);
+    },
+    async ({ host, joined, connect }) => {
+      guest = await connect();
+      guest.send({ type: "join", roomId: joined.roomId, name: "Latecomer" });
+      await guest.wait("join-pending", (m) => m.waitingForGame === true);
+      watcher = await connect();
+      watcher.send({ type: "spectate", roomId: joined.roomId, name: "Watcher" });
+      await watcher.wait("joined");
+      watcher.send({ type: "join-as-player" });
+      await watcher.wait("join-pending", (m) => m.waitingForGame === true);
+      // A round trip on the host socket: anything sent to it before this has arrived.
+      host.send({ type: "ping" });
+      await host.wait("pong");
+      expect(host.has("join-request")).toBe(false);
+    },
+  );
+}, 90_000);
 
 test("an unusable ROOMS_DB_PATH starts the server without persistence instead of crashing", async () => {
   const port = 45000 + Math.floor(Math.random() * 12000);

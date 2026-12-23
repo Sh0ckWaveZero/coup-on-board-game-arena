@@ -284,6 +284,10 @@ function useAppViewModel() {
   const [livekitEnabled, setLivekitEnabled] = useState(false);
   const [lobby, setLobby] = useState<LobbyData | null>(null);
   const [lobbyFirstId, setLobbyFirstId] = useState<string>("random");
+  /** Set while this client waits for the room to let it in; "code" joiners hold an unattached socket. forGame: the round is still being played. */
+  const [joinPending, setJoinPending] = useState<{ by: "code" | "spectator"; forGame: boolean } | null>(null);
+  /** Other people waiting for a player in this room to let them in. */
+  const [joinRequests, setJoinRequests] = useState<{ requestId: string; name: string }[]>([]);
   const [chatMessages, setChatMessages] = useState<ChatEntry[]>([]);
   const [chatOpen, setChatOpen] = useState(false);
   const [unreadChat, setUnreadChat] = useState(0);
@@ -1064,6 +1068,10 @@ function useAppViewModel() {
       if (mode !== "spectate") setIsSpectator(false);
     }
     showToast(TEXT[langRef.current].connect, false);
+    setJoinPending(null);
+    setJoinRequests([]);
+    // Local to this connection: a code joiner that drops while waiting has no seat to resume.
+    let waitingByCode = false;
 
     const prevSock = socketRef.current;
     const protocol = location.protocol === "https:" ? "wss:" : "ws:";
@@ -1111,7 +1119,28 @@ function useAppViewModel() {
       try { data = JSON.parse(String(event.data)); } catch { return; }
       const sessionPlayerId = sessionStorage.getItem("court-player-id");
 
-      if (data.type === "joined") {
+      if (data.type === "join-pending") {
+        waitingByCode = mode !== "spectate";
+        setJoinPending({ by: mode === "spectate" ? "spectator" : "code", forGame: Boolean(data.waitingForGame) });
+        setToast(null);
+      } else if (data.type === "join-denied") {
+        setJoinPending(null);
+        if (waitingByCode) {
+          waitingByCode = false;
+          socketRef.current = null;
+          socket.close();
+        }
+        showToast(localizeError(String(data.message || ""), langRef.current) || TEXT[langRef.current].error);
+      } else if (data.type === "join-request") {
+        const requestId = String(data.requestId || "");
+        setJoinRequests((prev) => [...prev.filter((item) => item.requestId !== requestId), { requestId, name: String(data.name || "") }]);
+        playCue("turnPrompt", mutedRef.current);
+      } else if (data.type === "join-request-resolved") {
+        setJoinRequests((prev) => prev.filter((item) => item.requestId !== data.requestId));
+      } else if (data.type === "joined") {
+        waitingByCode = false;
+        setJoinPending(null);
+        setJoinRequests([]);
         reconnectAttemptRef.current = 0;
         const rId = String(data.roomId);
         const pId = String(data.playerId);
@@ -1253,6 +1282,13 @@ function useAppViewModel() {
       window.clearInterval(pingTimer);
       if (pingTimerRef.current === pingTimer) pingTimerRef.current = 0;
       if (socketRef.current !== socket) return;
+      setJoinPending(null);
+      setJoinRequests([]);
+      if (waitingByCode) {
+        socketRef.current = null;
+        showToast(TEXT[langRef.current].joinLost);
+        return;
+      }
       if (ev.code === 4001 || ev.code === 4002 || ev.reason === "Session resumed in another tab" || ev.reason === "Removed by host") {
         suppressReconnectRef.current = true;
         return;
@@ -1354,6 +1390,17 @@ function useAppViewModel() {
     }
   }, []);
 
+  const cancelJoin = useCallback(() => {
+    const sock = socketRef.current;
+    if (sock?.readyState === WebSocket.OPEN) sock.send(JSON.stringify({ type: "join-cancel" }));
+    if (joinPending?.by === "code") {
+      // Null first, so the close handler treats this socket as disposed.
+      socketRef.current = null;
+      sock?.close();
+    }
+    setJoinPending(null);
+  }, [joinPending]);
+
   const restartGame = useCallback(() => {
     window.clearTimeout(botTimerRef.current);
     window.clearTimeout(reconnectTimerRef.current);
@@ -1386,6 +1433,8 @@ function useAppViewModel() {
     setRoundNumber(1);
     setSeatReactions({});
     setChatMessages([]);
+    setJoinPending(null);
+    setJoinRequests([]);
     setChatOpen(false);
     setUnreadChat(0);
     setMatchHistory([]);
@@ -1781,7 +1830,7 @@ function useAppViewModel() {
   }, [roomId, setupTab, screen, chatOpen, unreadChat, setLang, lang, muted, bgmEnabled, sfxVolume, setMuted, setSfxVolumeState, setBgmOn, bgmVolume, setBgmVolumeState, bgmTheme, setBgmThemeState, reduceMotion, setReduceMotion, showToast, setShowProfile, setShowRules, t, audioMenuRef, confirmLeaveAndRestart]);
 
   return useMemo(
-    () => ({ lang, setLang, muted, setMuted, reduceMotion, setReduceMotion, sfxVolume, setSfxVolumeState, bgmVolume, setBgmVolumeState, bgmEnabled, setBgmOn, bgmTheme, setBgmThemeState, screen, setScreen, setupTab, setSetupTab, playerCount, setPlayerCount, soloReformation, setSoloReformation, soloBotDifficulty, setSoloBotDifficulty, soloFastBots, setSoloFastBots, autoPassChallenge, setAutoPassChallenge, gyroEnabled, setGyroEnabled, gyroGranted, setGyroGranted, createPublic, setCreatePublic, createBotDifficulty, setCreateBotDifficulty, publicRooms, setPublicRooms, loadingPublicRooms, setLoadingPublicRooms, firstSeat, setFirstSeat, name, setName, roomCodeInput, setRoomCodeInput, roomId, setRoomId, myId, setMyId, isHost, setIsHost, isSpectator, setIsSpectator, spectatorCount, setSpectatorCount, roomHostId, setRoomHostId, livekitEnabled, setLivekitEnabled, lobby, setLobby, lobbyFirstId, setLobbyFirstId, chatMessages, setChatMessages, chatOpen, setChatOpen, unreadChat, setUnreadChat, matchHistory, setMatchHistory, playerStats, setPlayerStats, showProfile, setShowProfile, game, setGame, turnDeadline, setTurnDeadline, afkIds, setAfkIds, scores, setScores, roundNumber, setRoundNumber, seatReactions, setSeatReactions, selectedAction, setSelectedAction, selectedTarget, setSelectedTarget, turnModalHidden, setTurnModalHidden, dealActive, setDealActive, unopenedSlots, setUnopenedSlots, replacementDraw, setReplacementDraw, replacementQueue, setReplacementQueue, toast, setToast, inspectRole, setInspectRole, showRules, setShowRules, showReference, setShowReference, assassinationImpactId, setAssassinationImpactId, media, setMedia, engineRef, socketRef, pingTimerRef, disposeSocketRef, suppressReconnectRef, reconnectTimerRef, reconnectAttemptRef, botTimerRef, toastTimerRef, fxRef, liveMediaRef, liveMediaPromiseRef, prevGameRef, latestGameRef, audioMenuRef, chatDrawerRef, chatLogRef, chatRoomRef, seenChatIdsRef, chatOpenRef, lastPromptKeyRef, langRef, mutedRef, reduceMotionRef, myIdRef, isSpectatorRef, soloMatchIdRef, recordedMatchKeyRef, playerStatsRef, matchDeltaRef, activeBluffRef, activeChallengeRef, resetMatchTracking, t, showToast, handleInspectRole, handleGyroToggle, sendReaction, fetchPublicRooms, ensureLiveMedia, chronicleItems, saveSoloState, syncSoloView, runSoloStep, clearRoomSession, sendRoom, connectRoom, restartGame, handleSetupSubmit, isWinner, myTurn, humanResponder, isMyAction, isMyResponse, needsMyInput, promptKey, showTurnModal, confirmLeaveAndRestart, handleToggleCamera, handleToggleMic, copyInviteLink, handleChatSubmit, renderRoomUtilities, showReformationRules, renderHeader }),
+    () => ({ lang, setLang, muted, setMuted, reduceMotion, setReduceMotion, sfxVolume, setSfxVolumeState, bgmVolume, setBgmVolumeState, bgmEnabled, setBgmOn, bgmTheme, setBgmThemeState, screen, setScreen, setupTab, setSetupTab, playerCount, setPlayerCount, soloReformation, setSoloReformation, soloBotDifficulty, setSoloBotDifficulty, soloFastBots, setSoloFastBots, autoPassChallenge, setAutoPassChallenge, gyroEnabled, setGyroEnabled, gyroGranted, setGyroGranted, createPublic, setCreatePublic, createBotDifficulty, setCreateBotDifficulty, publicRooms, setPublicRooms, loadingPublicRooms, setLoadingPublicRooms, firstSeat, setFirstSeat, name, setName, roomCodeInput, setRoomCodeInput, roomId, setRoomId, myId, setMyId, isHost, setIsHost, isSpectator, setIsSpectator, spectatorCount, setSpectatorCount, roomHostId, setRoomHostId, livekitEnabled, setLivekitEnabled, lobby, setLobby, lobbyFirstId, setLobbyFirstId, chatMessages, setChatMessages, chatOpen, setChatOpen, unreadChat, setUnreadChat, matchHistory, setMatchHistory, playerStats, setPlayerStats, showProfile, setShowProfile, game, setGame, turnDeadline, setTurnDeadline, afkIds, setAfkIds, scores, setScores, roundNumber, setRoundNumber, seatReactions, setSeatReactions, selectedAction, setSelectedAction, selectedTarget, setSelectedTarget, turnModalHidden, setTurnModalHidden, dealActive, setDealActive, unopenedSlots, setUnopenedSlots, replacementDraw, setReplacementDraw, replacementQueue, setReplacementQueue, toast, setToast, inspectRole, setInspectRole, showRules, setShowRules, showReference, setShowReference, assassinationImpactId, setAssassinationImpactId, media, setMedia, engineRef, socketRef, pingTimerRef, disposeSocketRef, suppressReconnectRef, reconnectTimerRef, reconnectAttemptRef, botTimerRef, toastTimerRef, fxRef, liveMediaRef, liveMediaPromiseRef, prevGameRef, latestGameRef, audioMenuRef, chatDrawerRef, chatLogRef, chatRoomRef, seenChatIdsRef, chatOpenRef, lastPromptKeyRef, langRef, mutedRef, reduceMotionRef, myIdRef, isSpectatorRef, soloMatchIdRef, recordedMatchKeyRef, playerStatsRef, matchDeltaRef, activeBluffRef, activeChallengeRef, resetMatchTracking, t, showToast, handleInspectRole, handleGyroToggle, sendReaction, fetchPublicRooms, ensureLiveMedia, chronicleItems, saveSoloState, syncSoloView, runSoloStep, clearRoomSession, sendRoom, connectRoom, restartGame, joinPending, joinRequests, cancelJoin, handleSetupSubmit, isWinner, myTurn, humanResponder, isMyAction, isMyResponse, needsMyInput, promptKey, showTurnModal, confirmLeaveAndRestart, handleToggleCamera, handleToggleMic, copyInviteLink, handleChatSubmit, renderRoomUtilities, showReformationRules, renderHeader }),
     [
       lang,
       setLang,
@@ -1945,6 +1994,9 @@ function useAppViewModel() {
       sendRoom,
       connectRoom,
       restartGame,
+      joinPending,
+      joinRequests,
+      cancelJoin,
       handleSetupSubmit,
       isWinner,
       myTurn,
@@ -3029,7 +3081,7 @@ function AppContent() {
       )}
       {renderHeader()}
 
-      <SetupScreen />      <LobbyScreen />      <GameScreen />      <AppDialogs />
+      <SetupScreen />      <LobbyScreen />      <GameScreen />      <AppDialogs />      <JoinApprovals />
       <ChatDrawer />
     </>
   );
@@ -3508,7 +3560,7 @@ function JoinModeFields() {
                                 </small>
                               </div>
                               <div className="public-room-item__actions">
-                                {room.status === "lobby" && room.playerCount < room.maxPlayers ? (
+                                {room.playerCount < room.maxPlayers && (
                                   <button
                                     type="button"
                                     className="button button--secondary"
@@ -3523,7 +3575,8 @@ function JoinModeFields() {
                                   >
                                     {lang === "th" ? "เข้าร่วม" : "Join"}
                                   </button>
-                                ) : (
+                                )}
+                                {(room.status === "playing" || room.playerCount >= room.maxPlayers) && (
                                   <button
                                     type="button"
                                     className="button button--quiet"
@@ -3542,6 +3595,42 @@ function JoinModeFields() {
                       )}
                     </div>
                   </div>
+  );
+}
+
+
+function JoinApprovals() {
+  const { joinPending, joinRequests, cancelJoin, sendRoom, t } = useAppView();
+  const waitTitle = t(joinPending?.forGame ? "joinWaitingGame" : "joinWaiting");
+  const waitHint = t(joinPending?.forGame ? "joinWaitingGameHint" : "joinWaitingHint");
+  return (
+    <>
+      {joinPending?.by === "code" && (
+        <ModalDialog className="card-dialog-modal join-wait-modal is-entering" labelledBy="join-wait-title">
+          <p id="join-wait-title" role="status" className="join-wait-modal__title"><i className="live-dot" />{waitTitle}</p>
+          <p>{waitHint}</p>
+          <button type="button" className="button button--quiet" onClick={cancelJoin}>{t("cancel")}</button>
+        </ModalDialog>
+      )}
+
+      {joinRequests.length > 0 && (
+        <div className="join-requests" aria-live="assertive">
+          {joinRequests.map((request) => (
+            <section key={request.requestId} className="join-request-card">
+              <p><strong>{request.name}</strong> {t("joinAsks")}</p>
+              <div className="join-request-card__actions">
+                <button type="button" className="button button--primary" onClick={() => sendRoom("join-respond", { requestId: request.requestId, approve: true })}>
+                  {t("approve")}
+                </button>
+                <button type="button" className="button button--secondary" onClick={() => sendRoom("join-respond", { requestId: request.requestId, approve: false })}>
+                  {t("deny")}
+                </button>
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -4159,7 +4248,7 @@ function GameToast({  }: GameToastProps) {
 interface GameSpectatorBannerProps {
 }
 function GameSpectatorBanner({  }: GameSpectatorBannerProps) {
-  const { lang, roomId, isSpectator, game, sendRoom, isWinner } = useAppView();
+  const { lang, roomId, isSpectator, joinPending, cancelJoin, sendRoom, t } = useAppView();
   return (
     <>
 {isSpectator && (
@@ -4170,7 +4259,15 @@ function GameSpectatorBanner({  }: GameSpectatorBannerProps) {
                     ? "โหมดผู้ชม · คุณเห็นเฉพาะเหรียญและไพ่ที่เปิดเผยแล้วจนกว่าเกมจะจบ"
                     : "Spectator mode · hidden influence stays concealed until the match ends."}
                 </span>
-                {isWinner && roomId && (
+                {joinPending?.by === "spectator" ? (
+                  <>
+                    <span role="status">
+                      <strong>{t(joinPending.forGame ? "joinWaitingGame" : "joinWaiting")}</strong>{" "}
+                      {t(joinPending.forGame ? "joinWaitingGameHint" : "joinWaitingHint")}
+                    </span>
+                    <button type="button" className="button button--quiet" onClick={cancelJoin}>{t("cancel")}</button>
+                  </>
+                ) : roomId && (
                   <button type="button" className="button button--primary" onClick={() => sendRoom("join-as-player")}>
                     {lang === "th" ? "เข้าร่วมเล่นรอบถัดไป" : "Join next round"} <ArrowRight size={14} />
                   </button>

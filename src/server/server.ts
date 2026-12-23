@@ -38,6 +38,22 @@ interface SocketData {
   roomId: string | null;
   playerId: string | null;
   isSpectator?: boolean;
+  /** The join request this socket is waiting on, if any. */
+  pendingJoin?: { roomId: string; requestId: string } | null;
+}
+
+/** Someone waiting to be let into a room that has a game. Never persisted. */
+interface JoinRequest {
+  id: string;
+  name: string;
+  socket: ServerWebSocket<SocketData>;
+  /** Set when the requester is already watching as a spectator. */
+  spectatorId: string | null;
+  createdAt: number;
+  /** True while the game is still being played: players are asked only once it finishes. */
+  waiting: boolean;
+  /** Expires the current stage: the wait for the game, or the wait for an answer. */
+  timer: ReturnType<typeof setTimeout>;
 }
 
 interface SpectatorClient {
@@ -86,6 +102,7 @@ interface RoomRecord {
   botDifficulty: BotDifficulty;
   players: RoomPlayer[];
   spectators: SpectatorClient[];
+  joinRequests: Map<string, JoinRequest>;
   game: GameState | null;
   conference: RoomConference;
   turnTimer: ReturnType<typeof setTimeout> | null;
@@ -110,6 +127,9 @@ const AFK_RESPONSE_MS = Number(process.env.AFK_RESPONSE_MS || 27_000);
 const AFK_CHOICE_MS = Number(process.env.AFK_CHOICE_MS || 36_000);
 const AFK_AUTOBOT_DELAY_MS = Number(process.env.AFK_AUTOBOT_DELAY_MS || 900);
 const AFK_MAX_STRIKES = Number(process.env.AFK_MAX_STRIKES || 2);
+const JOIN_REQUEST_TIMEOUT_MS = Number(process.env.JOIN_REQUEST_TIMEOUT_MS || 60_000);
+const JOIN_WAIT_TIMEOUT_MS = Number(process.env.JOIN_WAIT_TIMEOUT_MS || 30 * 60_000);
+const MAX_JOIN_REQUESTS = 10;
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const execDir = dirname(process.execPath);
@@ -222,6 +242,7 @@ function restorePersistedRooms(): void {
         sessionToken: typeof p.sessionToken === "string" ? p.sessionToken : undefined,
       })),
       spectators: [],
+      joinRequests: new Map(),
       game: snap.game ?? null,
       conference: new RoomConference(snap.id, snap.conferenceRoomName),
       turnTimer: null,
@@ -315,6 +336,7 @@ function clearDisconnectTimer(player: RoomPlayer): void {
 function destroyRoom(room: RoomRecord): void {
   clearTurnTimer(room);
   for (const p of room.players) clearDisconnectTimer(p);
+  denyAllJoinRequests(room, "The room was closed.");
   for (const s of room.spectators) {
     try { s.socket.close(1000, "Room closed"); } catch {}
   }
@@ -558,6 +580,12 @@ function emitGame(room: RoomRecord): void {
     if (isFinished) payload.history = room.history;
     safeSend(spec.socket, payload);
   }
+  // Every way a game can end passes through here. After the state, so players see the result before the request.
+  if (isFinished) {
+    for (const request of [...room.joinRequests.values()]) {
+      if (request.waiting) askPlayers(room, request);
+    }
+  }
 }
 
 function sendError(socket: ServerWebSocket<SocketData>, message: string): void {
@@ -596,6 +624,9 @@ function attachPlayer(socket: ServerWebSocket<SocketData>, room: RoomRecord, pla
     });
   } else emitLobby(room);
   emitRoomRoster(room);
+  for (const request of room.joinRequests.values()) {
+    if (!request.waiting) safeSend(socket, joinRequestMessage(request));
+  }
 
   if (isLiveKitEnabled()) {
     void room.conference
@@ -641,7 +672,118 @@ function attachSpectator(socket: ServerWebSocket<SocketData>, room: RoomRecord, 
   emitRoomRoster(room);
 }
 
+function seatPlayer(room: RoomRecord, socket: ServerWebSocket<SocketData>, name: string): void {
+  const player: RoomPlayer = {
+    id: crypto.randomUUID(),
+    name,
+    isBot: false,
+    sessionToken: crypto.randomUUID(),
+    socket,
+    media: { audioOn: false, videoOn: false },
+    afkStrikes: 0,
+    autoBot: false,
+    wins: 0,
+  };
+  room.lastActivity = Date.now();
+  room.players.push(player);
+  attachPlayer(socket, room, player);
+}
+
+/** A finished game stays in place, so the others keep their match summary; the next start/rematch seats the newcomer. */
+function seatSpectator(room: RoomRecord, spectator: SpectatorClient): void {
+  room.spectators = room.spectators.filter((s) => s.id !== spectator.id);
+  spectator.socket.data.isSpectator = false;
+  seatPlayer(room, spectator.socket, spectator.name);
+}
+
+function joinRequestMessage(request: JoinRequest) {
+  return { type: "join-request", requestId: request.id, name: request.name };
+}
+
+/** Removes a pending request and closes its popup for the players. False if it was already resolved. */
+function closeJoinRequest(room: RoomRecord, request: JoinRequest): boolean {
+  if (!room.joinRequests.delete(request.id)) return false;
+  clearTimeout(request.timer);
+  request.socket.data.pendingJoin = null;
+  for (const player of room.players) safeSend(player.socket, { type: "join-request-resolved", requestId: request.id });
+  return true;
+}
+
+function denyJoinRequest(room: RoomRecord, request: JoinRequest, reason: string): void {
+  if (closeJoinRequest(room, request)) safeSend(request.socket, { type: "join-denied", requestId: request.id, message: reason });
+}
+
+function denyAllJoinRequests(room: RoomRecord, reason: string): void {
+  for (const request of [...room.joinRequests.values()]) denyJoinRequest(room, request, reason);
+}
+
+function cancelJoinRequest(socket: ServerWebSocket<SocketData>): void {
+  const pending = socket.data.pendingJoin;
+  if (!pending) return;
+  const room = rooms.get(pending.roomId);
+  const request = room?.joinRequests.get(pending.requestId);
+  if (room && request) closeJoinRequest(room, request);
+}
+
+function approveJoinRequest(room: RoomRecord, request: JoinRequest): void {
+  const spectator = room.spectators.find((s) => s.id === request.spectatorId && s.socket === request.socket);
+  if (request.socket.readyState !== 1 || (request.spectatorId && !spectator)) {
+    closeJoinRequest(room, request);
+    return;
+  }
+  if (room.game?.phase !== "finished") return holdJoinRequest(room, request);
+  if (room.players.length >= 10) return denyJoinRequest(room, request, "Room is full.");
+  // Close first, so the newcomer is not replayed their own request.
+  closeJoinRequest(room, request);
+  if (spectator) seatSpectator(room, spectator);
+  else seatPlayer(room, request.socket, request.name);
+}
+
+function expireJoinRequest(room: RoomRecord, request: JoinRequest, ms: number, reason: string): void {
+  clearTimeout(request.timer);
+  request.timer = setTimeout(() => denyJoinRequest(room, request, reason), ms);
+}
+
+function sendJoinPending(request: JoinRequest): void {
+  safeSend(request.socket, { type: "join-pending", requestId: request.id, waitingForGame: request.waiting });
+}
+
+/** Parks a request until the game finishes, closing any popup it already raised. */
+function holdJoinRequest(room: RoomRecord, request: JoinRequest): void {
+  if (!request.waiting) {
+    for (const player of room.players) safeSend(player.socket, { type: "join-request-resolved", requestId: request.id });
+  }
+  request.waiting = true;
+  expireJoinRequest(room, request, JOIN_WAIT_TIMEOUT_MS, "The game took too long. Try joining again.");
+  sendJoinPending(request);
+}
+
+/** Puts a request in front of the players. Only valid once the game has finished. */
+function askPlayers(room: RoomRecord, request: JoinRequest): void {
+  const approvers = room.players.filter((p) => !p.isBot && p.socket?.readyState === 1);
+  if (approvers.length === 0) return denyJoinRequest(room, request, "No player is online to approve the request.");
+  request.waiting = false;
+  expireJoinRequest(room, request, JOIN_REQUEST_TIMEOUT_MS, "Nobody answered the join request in time.");
+  sendJoinPending(request);
+  for (const player of approvers) safeSend(player.socket, joinRequestMessage(request));
+}
+
+function requestJoin(room: RoomRecord, socket: ServerWebSocket<SocketData>, name: string, spectatorId: string | null): void {
+  if (socket.data.pendingJoin) return sendError(socket, "A join request is already waiting.");
+  if (room.joinRequests.size >= MAX_JOIN_REQUESTS) return sendError(socket, "Too many join requests are waiting. Try again shortly.");
+  const id = crypto.randomUUID();
+  // Each stage below replaces this placeholder with its own expiry.
+  const request: JoinRequest = { id, name, socket, spectatorId, createdAt: Date.now(), waiting: true, timer: setTimeout(() => {}, 0) };
+  room.joinRequests.set(id, request);
+  socket.data.pendingJoin = { roomId: room.id, requestId: id };
+  if (room.game?.phase === "finished") askPlayers(room, request);
+  else holdJoinRequest(room, request);
+}
+
 function handleInitial(socket: ServerWebSocket<SocketData>, message: Record<string, unknown>): void {
+  if (message.type === "join-cancel") return cancelJoinRequest(socket);
+  // A waiting socket must not attach elsewhere, or a later approval would seat it twice.
+  if (socket.data.pendingJoin) return sendError(socket, "A join request is already waiting.");
   if (message.type === "create") {
     const id = generateRoomCode();
     const hostId = crypto.randomUUID();
@@ -652,6 +794,7 @@ function handleInitial(socket: ServerWebSocket<SocketData>, message: Record<stri
       botDifficulty: message.botDifficulty === "hard" ? "hard" : "normal",
       players: [],
       spectators: [],
+      joinRequests: new Map(),
       game: null,
       conference: new RoomConference(id),
       turnTimer: null,
@@ -682,24 +825,13 @@ function handleInitial(socket: ServerWebSocket<SocketData>, message: Record<stri
   }
   if (message.type === "join") {
     const room = rooms.get(String(message.roomId || "").toUpperCase());
-    if (!room || room.game || room.players.length >= 10) {
-      sendError(socket, "Room code not found, already in play, or full.");
+    if (!room || room.players.length >= 10) {
+      sendError(socket, "Room code not found or full.");
       return;
     }
-    const player: RoomPlayer = {
-      id: crypto.randomUUID(),
-      name: String(message.name || "Guest").trim().slice(0, 22) || "Guest",
-      isBot: false,
-      sessionToken: crypto.randomUUID(),
-      socket,
-      media: { audioOn: false, videoOn: false },
-      afkStrikes: 0,
-      autoBot: false,
-      wins: 0,
-    };
-    room.lastActivity = Date.now();
-    room.players.push(player);
-    attachPlayer(socket, room, player);
+    const name = String(message.name || "Guest").trim().slice(0, 22) || "Guest";
+    if (room.game) requestJoin(room, socket, name, null);
+    else seatPlayer(room, socket, name);
     return;
   }
   if (message.type === "spectate") {
@@ -760,7 +892,9 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
   try {
     room.lastActivity = Date.now();
     if (spectator) {
+      if (message.type === "join-cancel") return cancelJoinRequest(socket);
       if (message.type === "leave") {
+        cancelJoinRequest(socket);
         room.spectators = room.spectators.filter((s) => s.id !== spectator.id);
         socket.data.roomId = null;
         socket.data.playerId = null;
@@ -794,29 +928,25 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
         return;
       }
       if (message.type === "join-as-player") {
-        if (room.game && room.game.phase !== "finished") throw new Error("Wait for the current round to finish before joining as a player.");
         if (room.players.length >= 10) throw new Error("Room is full.");
-        room.spectators = room.spectators.filter((s) => s.id !== spectator.id);
-        socket.data.isSpectator = false;
-        const joinedPlayer: RoomPlayer = {
-          id: crypto.randomUUID(),
-          name: spectator.name,
-          isBot: false,
-          sessionToken: crypto.randomUUID(),
-          socket,
-          media: { audioOn: false, videoOn: false },
-          afkStrikes: 0,
-          autoBot: false,
-          wins: 0,
-        };
-        room.players.push(joinedPlayer);
-        // Keep a finished game in place so the others stay on their match summary; the next start/rematch seats this player.
-        attachPlayer(socket, room, joinedPlayer);
+        if (room.game) requestJoin(room, socket, spectator.name, spectator.id);
+        else seatSpectator(room, spectator);
         return;
       }
       throw new Error("Spectators cannot perform player actions.");
     }
     if (!player) return;
+    // A cancel that lost the race against an approval.
+    if (message.type === "join-cancel") return;
+    if (message.type === "join-respond") {
+      const request = room.joinRequests.get(String(message.requestId || "").slice(0, 64));
+      // Unknown id: another player answered first, or it expired. Waiting: a rematch overtook the popup.
+      if (!request || request.waiting) return;
+      if (typeof message.approve !== "boolean") throw new Error("Invalid join response.");
+      if (message.approve) approveJoinRequest(room, request);
+      else denyJoinRequest(room, request, "The room declined your request to join.");
+      return;
+    }
     if (message.type === "leave") {
       departPlayer(room, player, true);
       try { socket.close(1000, "Left room"); } catch {}
@@ -948,6 +1078,7 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
         Math.random,
         { reformation: room.reformation, botDifficulty: room.botDifficulty },
       );
+      for (const request of room.joinRequests.values()) holdJoinRequest(room, request);
       emitGame(room);
       emitRoomRoster(room);
       return;
@@ -1132,6 +1263,8 @@ const server = Bun.serve<SocketData>({
       else handleRoomMessage(socket, message);
     },
     close(socket) {
+      // Before the room lookup: a code joiner who is still waiting belongs to no room yet.
+      cancelJoinRequest(socket);
       const room = roomFor(socket);
       if (!room) return;
       if (socket.data.isSpectator) {
