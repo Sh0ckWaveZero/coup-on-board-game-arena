@@ -1125,7 +1125,8 @@ function useAppViewModel() {
         setToast(null);
       } else if (data.type === "join-denied") {
         setJoinPending(null);
-        if (waitingByCode) {
+        // A code joiner holds no seat on this socket, whether or not it got as far as waiting.
+        if (mode === "join") {
           waitingByCode = false;
           socketRef.current = null;
           socket.close();

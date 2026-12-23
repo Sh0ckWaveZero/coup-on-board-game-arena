@@ -38,6 +38,8 @@ interface SocketData {
   roomId: string | null;
   playerId: string | null;
   isSpectator?: boolean;
+  /** Client address taken at upgrade; identifies a code joiner across reconnects. */
+  address?: string;
   /** The join request this socket is waiting on, if any. */
   pendingJoin?: { roomId: string; requestId: string } | null;
 }
@@ -103,6 +105,8 @@ interface RoomRecord {
   players: RoomPlayer[];
   spectators: SpectatorClient[];
   joinRequests: Map<string, JoinRequest>;
+  /** Requester key to the time it may ask again. Never persisted. */
+  joinCooldowns: Map<string, number>;
   game: GameState | null;
   conference: RoomConference;
   turnTimer: ReturnType<typeof setTimeout> | null;
@@ -129,6 +133,7 @@ const AFK_AUTOBOT_DELAY_MS = Number(process.env.AFK_AUTOBOT_DELAY_MS || 900);
 const AFK_MAX_STRIKES = Number(process.env.AFK_MAX_STRIKES || 2);
 const JOIN_REQUEST_TIMEOUT_MS = Number(process.env.JOIN_REQUEST_TIMEOUT_MS || 60_000);
 const JOIN_WAIT_TIMEOUT_MS = Number(process.env.JOIN_WAIT_TIMEOUT_MS || 30 * 60_000);
+const JOIN_COOLDOWN_MS = Number(process.env.JOIN_COOLDOWN_MS || 30_000);
 const MAX_JOIN_REQUESTS = 10;
 
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -243,6 +248,7 @@ function restorePersistedRooms(): void {
       })),
       spectators: [],
       joinRequests: new Map(),
+      joinCooldowns: new Map(),
       game: snap.game ?? null,
       conference: new RoomConference(snap.id, snap.conferenceRoomName),
       turnTimer: null,
@@ -717,12 +723,34 @@ function denyAllJoinRequests(room: RoomRecord, reason: string): void {
   for (const request of [...room.joinRequests.values()]) denyJoinRequest(room, request, reason);
 }
 
+function joinCooldownKeys(socket: ServerWebSocket<SocketData>, spectatorId: string | null): string[] {
+  const keys: string[] = [];
+  if (socket.data.address) keys.push(`address:${socket.data.address}`);
+  if (spectatorId) keys.push(`spectator:${spectatorId}`);
+  return keys;
+}
+
+function startJoinCooldown(room: RoomRecord, request: JoinRequest): void {
+  for (const key of joinCooldownKeys(request.socket, request.spectatorId)) room.joinCooldowns.set(key, Date.now() + JOIN_COOLDOWN_MS);
+}
+
+function joinCooldownRemainingMs(room: RoomRecord, socket: ServerWebSocket<SocketData>, spectatorId: string | null): number {
+  const now = Date.now();
+  for (const [key, expiresAt] of room.joinCooldowns) {
+    if (expiresAt <= now) room.joinCooldowns.delete(key);
+  }
+  return Math.max(0, ...joinCooldownKeys(socket, spectatorId).map((key) => (room.joinCooldowns.get(key) ?? now) - now));
+}
+
 function cancelJoinRequest(socket: ServerWebSocket<SocketData>): void {
   const pending = socket.data.pendingJoin;
   if (!pending) return;
   const room = rooms.get(pending.roomId);
   const request = room?.joinRequests.get(pending.requestId);
-  if (room && request) closeJoinRequest(room, request);
+  if (!room || !request) return;
+  // Only once players have seen a popup, so that asking and cancelling in a loop cannot flash it.
+  if (!request.waiting) startJoinCooldown(room, request);
+  closeJoinRequest(room, request);
 }
 
 function approveJoinRequest(room: RoomRecord, request: JoinRequest): void {
@@ -741,7 +769,11 @@ function approveJoinRequest(room: RoomRecord, request: JoinRequest): void {
 
 function expireJoinRequest(room: RoomRecord, request: JoinRequest, ms: number, reason: string): void {
   clearTimeout(request.timer);
-  request.timer = setTimeout(() => denyJoinRequest(room, request, reason), ms);
+  request.timer = setTimeout(() => {
+    // Ignoring a popup counts as a refusal; running out of time while the game is played does not.
+    if (!request.waiting) startJoinCooldown(room, request);
+    denyJoinRequest(room, request, reason);
+  }, ms);
 }
 
 function sendJoinPending(request: JoinRequest): void {
@@ -772,6 +804,11 @@ function requestJoin(room: RoomRecord, socket: ServerWebSocket<SocketData>, name
   if (socket.data.pendingJoin) return sendError(socket, "A join request is already waiting.");
   if (room.joinRequests.size >= MAX_JOIN_REQUESTS) return sendError(socket, "Too many join requests are waiting. Try again shortly.");
   const id = crypto.randomUUID();
+  const remaining = joinCooldownRemainingMs(room, socket, spectatorId);
+  if (remaining > 0) {
+    safeSend(socket, { type: "join-denied", requestId: id, message: `Please wait ${Math.ceil(remaining / 1000)}s before asking to join again.` });
+    return;
+  }
   // Each stage below replaces this placeholder with its own expiry.
   const request: JoinRequest = { id, name, socket, spectatorId, createdAt: Date.now(), waiting: true, timer: setTimeout(() => {}, 0) };
   room.joinRequests.set(id, request);
@@ -795,6 +832,7 @@ function handleInitial(socket: ServerWebSocket<SocketData>, message: Record<stri
       players: [],
       spectators: [],
       joinRequests: new Map(),
+      joinCooldowns: new Map(),
       game: null,
       conference: new RoomConference(id),
       turnTimer: null,
@@ -944,7 +982,10 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
       if (!request || request.waiting) return;
       if (typeof message.approve !== "boolean") throw new Error("Invalid join response.");
       if (message.approve) approveJoinRequest(room, request);
-      else denyJoinRequest(room, request, "The room declined your request to join.");
+      else {
+        startJoinCooldown(room, request);
+        denyJoinRequest(room, request, "The room declined your request to join.");
+      }
       return;
     }
     if (message.type === "leave") {
@@ -1224,7 +1265,9 @@ const server = Bun.serve<SocketData>({
       return Response.json({ rooms: list }, { headers: { "cache-control": "no-store" } });
     }
     if (routePath === "/ws") {
-      if (serverInstance.upgrade(request, { data: { roomId: null, playerId: null } })) return undefined;
+      const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0].trim().slice(0, 64);
+      const address = forwarded || serverInstance.requestIP(request)?.address;
+      if (serverInstance.upgrade(request, { data: { roomId: null, playerId: null, address } })) return undefined;
       return new Response("WebSocket upgrade required", { status: 426 });
     }
     let pathname: string;
