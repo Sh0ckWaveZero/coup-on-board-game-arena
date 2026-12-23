@@ -286,7 +286,6 @@ function useAppViewModel() {
   const [lobbyFirstId, setLobbyFirstId] = useState<string>("random");
   /** Set while this client waits for the room to let it in; "code" joiners hold an unattached socket. forGame: the round is still being played. */
   const [joinPending, setJoinPending] = useState<{ by: "code" | "spectator"; forGame: boolean } | null>(null);
-  /** Other people waiting for a player in this room to let them in. */
   const [joinRequests, setJoinRequests] = useState<{ requestId: string; name: string }[]>([]);
   const [chatMessages, setChatMessages] = useState<ChatEntry[]>([]);
   const [chatOpen, setChatOpen] = useState(false);
