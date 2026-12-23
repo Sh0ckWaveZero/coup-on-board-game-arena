@@ -522,6 +522,8 @@ type RoundContext = { host: ReturnType<typeof roomClient>; joined: Msg; connect:
 async function withFinishedRound(
   run: (ctx: RoundContext) => Promise<void>,
   duringPlay?: (ctx: RoundContext) => Promise<void>,
+  // Every test client shares one address, so the cooldown is off unless a test is about it.
+  cooldownMs = 0,
 ) {
   const port = 45000 + Math.floor(Math.random() * 12000);
   const base = `http://127.0.0.1:${port}`;
@@ -539,6 +541,7 @@ async function withFinishedRound(
       AFK_CHOICE_MS: "20",
       AFK_MAX_STRIKES: "1",
       AFK_AUTOBOT_DELAY_MS: "1",
+      JOIN_COOLDOWN_MS: String(cooldownMs),
     },
     stdout: "ignore",
     stderr: "ignore",
@@ -684,6 +687,33 @@ test("joining during a round waits for it to finish before the players are asked
     },
   );
 }, 90_000);
+
+test("a declined requester has to wait before asking again", async () => {
+  await withFinishedRound(
+    async ({ host, joined, connect }) => {
+      const guest = await connect();
+      guest.send({ type: "join", roomId: joined.roomId, name: "Latecomer" });
+      const request = await host.wait("join-request");
+      host.send({ type: "join-respond", requestId: request.requestId, approve: false });
+      await guest.wait("join-denied");
+
+      // A fresh socket does not get around it.
+      const retry = await connect();
+      retry.send({ type: "join", roomId: joined.roomId, name: "Latecomer" });
+      const blocked = await retry.wait("join-denied");
+      expect(blocked.message).toMatch(/^Please wait \d+s before asking to join again\.$/);
+      host.send({ type: "ping" });
+      await host.wait("pong");
+      expect(host.has("join-request")).toBe(false);
+
+      await Bun.sleep(1600);
+      retry.send({ type: "join", roomId: joined.roomId, name: "Latecomer" });
+      await host.wait("join-request");
+    },
+    undefined,
+    1500,
+  );
+}, 60_000);
 
 test("an unusable ROOMS_DB_PATH starts the server without persistence instead of crashing", async () => {
   const port = 45000 + Math.floor(Math.random() * 12000);

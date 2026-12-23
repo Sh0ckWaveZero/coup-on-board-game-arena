@@ -387,6 +387,8 @@ export function localizeError(message: string | undefined, lang: Lang = "en"): s
     const detail = message.slice("Unable to connect to LiveKit media server.".length).trim();
     return detail ? `ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เสียงและวิดีโอได้ ${detail}` : "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เสียงและวิดีโอได้";
   }
+  const cooldown = /^Please wait (\d+)s before asking to join again\.$/.exec(message);
+  if (cooldown) return `กรุณารอ ${cooldown[1]} วินาทีก่อนขอเข้าร่วมอีกครั้ง`;
   return TH_ERROR_MAP[message] ?? message;
 }
 
