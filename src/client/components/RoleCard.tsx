@@ -1,8 +1,10 @@
 import { memo, type CSSProperties, type PointerEvent } from "react";
+import { Info } from "lucide-react";
 import { ROLES, type FactionId, type Lang, type RoleId } from "../../shared/engine";
 import { applyHoloAtPoint, clearHoloTilt } from "../gyro";
 import { roleColor } from "../theme";
 import { Reserve3D } from "./Reserve3D";
+import { m } from "../../paraglide/messages";
 
 const emblemPositions: Record<RoleId, string> = {
   duke: "0% 0%",
@@ -19,10 +21,7 @@ export function RoleInsignia({ role }: { role: RoleId }) {
 
 export function FactionCard({ faction, lang }: { faction: FactionId; lang: Lang }) {
   const reformist = faction === "reformist";
-  const label = reformist ? "Reformist" : "Loyalist";
-  const accessibleLabel = lang === "th"
-    ? (reformist ? "การ์ดฝ่ายปฏิรูป" : "การ์ดฝ่ายผู้ภักดี")
-    : `${label} faction card`;
+  const accessibleLabel = reformist ? m["role_card.faction_reformist"]() : m["role_card.faction_loyalist"]();
 
   return (
     <div
@@ -61,8 +60,8 @@ export function TreasuryReserveCard({
   reduceMotion?: boolean;
   active?: boolean;
 }) {
-  const label = lang === "th" ? "คลังกลาง" : "Treasury Reserve";
-  const amount = lang === "th" ? `${coins} เหรียญ` : `${coins} coins`;
+  const label = m["role_card.treasury_reserve"]();
+  const amount = m["role_card.coins"]({ coins: coins ?? 0 });
   return (
     <div
       data-treasury-reserve={coins === null ? undefined : true}
@@ -109,7 +108,7 @@ export function holoPointerLeave(event: PointerEvent<HTMLElement>) {
 
 function inspectionProps(role: RoleId, lang: Lang, imageOnly: boolean, revealed: boolean, inspect?: (role: RoleId) => void) {
   if (!inspect) return {};
-  const status = lang === "th" ? "เปิดเผยแล้ว" : "Revealed";
+  const status = m["role_card.revealed"]();
   const name = ROLES[role].name;
   return {
     type: "button" as const,
@@ -164,7 +163,7 @@ export const RoleCard = memo(function RoleCard({
   return (
     <Card
       {...inspectionProps(role, lang, micro || artworkOnly, revealed, onInspect)}
-      className={`role-card holo-card role--${role}${compact ? " role-card--compact" : ""}${micro ? " role-card--micro" : ""}${revealed ? " role-card--revealed" : ""}`}
+      className={`role-card holo-card role--${role}${compact ? " role-card--compact" : ""}${micro ? " role-card--micro" : ""}${revealed ? " role-card--revealed" : ""}${showAbility ? "" : " role-card--bare"}`}
       style={{ "--role-color": roleColor(role) } as CSSProperties}
       onPointerDown={handleDown}
       onPointerMove={handleMove}
@@ -183,7 +182,7 @@ export const RoleCard = memo(function RoleCard({
       </div>
       {!micro && !artworkOnly && (
         <div className="role-card__copy">
-          <p className="role-card__title">{info.name}</p>
+          <p className="role-card__title">{info.name}{onInspect && !showAbility && <Info size={14} aria-hidden="true" />}</p>
           {showAbility && <p className="role-card__ability">{ability}</p>}
         </div>
       )}

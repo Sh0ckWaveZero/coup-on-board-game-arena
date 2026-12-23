@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { Mic, MicOff, Video, VideoOff } from "lucide-react";
 import { TEXT, type Lang } from "../../shared/engine";
 import type { MediaSnapshot } from "../live-media";
+import { m } from "../../paraglide/messages";
 
 export interface MediaPlayerInfo {
   id: string;
@@ -119,10 +120,10 @@ function MediaHeading({
 }
 
 function getMediaHint(lang: Lang, livekitEnabled: boolean, connecting: boolean, hasActivity: boolean, readyHint: string) {
-  if (!livekitEnabled) return lang === "th" ? "ตั้งค่า LIVEKIT_URL เพื่อเปิดเสียง/วิดีโอ" : "Configure LIVEKIT_URL for voice & video";
-  if (connecting) return lang === "th" ? "กำลังเชื่อมต่อเซิร์ฟเวอร์เสียง/วิดีโอ…" : "Connecting voice & video…";
+  if (!livekitEnabled) return m["media.hint_configure_livekit"]();
+  if (connecting) return m["media.hint_connecting"]();
   if (hasActivity) return readyHint;
-  return lang === "th" ? "กดเปิดไมค์หรือกล้องได้ทุกเมื่อ" : "Mic & camera ready anytime";
+  return m["media.hint_ready_anytime"]();
 }
 
 function MediaTile({

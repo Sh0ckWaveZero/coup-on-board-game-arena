@@ -1,3 +1,4 @@
+import { loadSunCoinTexture } from "../sunCoinTexture";
 import {
   AmbientLight,
   CanvasTexture,
@@ -28,7 +29,7 @@ export interface ReserveSubscriber {
 }
 
 const RENDER_SIZE = 160;
-/** Stately turntable cap matching Coin3D so the stack stays smooth and light. */
+/** Stately turntable cap so the stack stays smooth and light. */
 const FRAME_INTERVAL_MS = 1000 / 30;
 const DEFAULT_SHOWCASE_COINS = 9;
 const MAX_VISIBLE_COINS = 12;
@@ -67,104 +68,6 @@ const COIN_SLOTS: CoinPlacement[] = [
   { x: -0.34, y: 4, z: -0.21, rotY: 0.35, tiltX: 0, tiltZ: 0 },
   { x: 0.47, y: 3, z: -0.01, rotY: 0.35, tiltX: 0, tiltZ: 0 },
 ];
-
-function makeCoinFaceTextures(): { map: CanvasTexture; bumpMap: CanvasTexture } {
-  const size = 256;
-  const cx = size / 2;
-  const cy = size / 2;
-
-  const colorCanvas = document.createElement("canvas");
-  colorCanvas.width = size;
-  colorCanvas.height = size;
-  const c = colorCanvas.getContext("2d")!;
-
-  const bumpCanvas = document.createElement("canvas");
-  bumpCanvas.width = size;
-  bumpCanvas.height = size;
-  const b = bumpCanvas.getContext("2d")!;
-
-  // Base brushed radial gold
-  const grad = c.createRadialGradient(cx - 28, cy - 32, 12, cx, cy, cx);
-  grad.addColorStop(0, "#fff8d6");
-  grad.addColorStop(0.38, "#f8d478");
-  grad.addColorStop(0.78, "#daa33a");
-  grad.addColorStop(1, "#aa761b");
-  c.fillStyle = grad;
-  c.fillRect(0, 0, size, size);
-
-  b.fillStyle = "#555555";
-  b.fillRect(0, 0, size, size);
-
-  // Outer recessed ring groove
-  c.beginPath();
-  c.arc(cx, cy, 106, 0, Math.PI * 2);
-  c.strokeStyle = "rgba(92,55,10,0.65)";
-  c.lineWidth = 5;
-  c.stroke();
-
-  b.beginPath();
-  b.arc(cx, cy, 106, 0, Math.PI * 2);
-  b.strokeStyle = "#181818";
-  b.lineWidth = 6;
-  b.stroke();
-
-  // Raised beaded border
-  const beads = 28;
-  for (let i = 0; i < beads; i += 1) {
-    const a = (i / beads) * Math.PI * 2;
-    const x = cx + Math.cos(a) * 94;
-    const y = cy + Math.sin(a) * 94;
-    c.beginPath();
-    c.arc(x, y, 3.8, 0, Math.PI * 2);
-    c.fillStyle = "#ffecae";
-    c.fill();
-
-    b.beginPath();
-    b.arc(x, y, 4, 0, Math.PI * 2);
-    b.fillStyle = "#dcdcdc";
-    b.fill();
-  }
-
-  // Inner engraved ring
-  c.beginPath();
-  c.arc(cx, cy, 80, 0, Math.PI * 2);
-  c.strokeStyle = "rgba(255,240,185,0.68)";
-  c.lineWidth = 3;
-  c.stroke();
-
-  b.beginPath();
-  b.arc(cx, cy, 80, 0, Math.PI * 2);
-  b.strokeStyle = "#c8c8c8";
-  b.lineWidth = 4;
-  b.stroke();
-
-  // Crisp embossed "$" emblem with deep bevel shadow + bright top face
-  c.textAlign = "center";
-  c.textBaseline = "middle";
-  c.font = "900 128px Georgia, 'Times New Roman', serif";
-  c.fillStyle = "rgba(62,34,4,0.72)";
-  c.fillText("$", cx + 3, cy + 8);
-  c.fillStyle = "#fffbe4";
-  c.fillText("$", cx, cy + 4);
-  c.strokeStyle = "rgba(116,72,12,0.55)";
-  c.lineWidth = 3;
-  c.strokeText("$", cx, cy + 4);
-
-  b.textAlign = "center";
-  b.textBaseline = "middle";
-  b.font = "900 128px Georgia, 'Times New Roman', serif";
-  b.fillStyle = "#ffffff";
-  b.fillText("$", cx, cy + 4);
-
-  const map = new CanvasTexture(colorCanvas);
-  map.colorSpace = SRGBColorSpace;
-  map.minFilter = LinearFilter;
-
-  const bumpMap = new CanvasTexture(bumpCanvas);
-  bumpMap.minFilter = LinearFilter;
-
-  return { map, bumpMap };
-}
 
 function makeMilledEdgeBump(): CanvasTexture {
   const w = 256;
@@ -301,7 +204,7 @@ class SharedReserveEngine {
 
     this.scene.add(ambient, keyLight, rimLight, warmFill, topGlint, this.depositLight, this.rootGroup);
 
-    const { map: faceMap, bumpMap: faceBump } = makeCoinFaceTextures();
+    const faceMap = loadSunCoinTexture(() => this.repaint());
     const edgeBump = makeMilledEdgeBump();
     const velvetMap = makeVelvetTrayTexture();
 
@@ -372,7 +275,7 @@ class SharedReserveEngine {
     });
     const faceMat = new MeshStandardMaterial({
       map: faceMap,
-      bumpMap: faceBump,
+      bumpMap: faceMap,
       bumpScale: 0.045,
       metalness: 0.56,
       roughness: 0.28,

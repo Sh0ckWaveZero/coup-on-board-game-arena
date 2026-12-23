@@ -77,7 +77,6 @@ describe("blockHeldOnTransition", () => {
       () => respondBlock(game, "p1", "block", "contessa"),
       () => passCurrent(game),
       () => respondChallenge(game, "p0", "challenge"),
-      () => answerChallenge(game, "p1", "decline"),
       () => chooseInfluence(game, "p1", 0),
       () => chooseInfluence(game, "p1", 1),
     ]);

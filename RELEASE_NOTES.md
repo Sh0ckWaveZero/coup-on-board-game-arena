@@ -1,17 +1,21 @@
-# Court of Ashes — v0.1.0
+# Court of Ashes — v0.2.0
 
 ## มีอะไรใหม่
 
-- ดูได้ว่าใครจะเล่นต่อ และแตะรูปผู้เล่นเพื่อดูประวัติการเล่นของคนนั้นในเกมนี้
-- ตัวละครทั้ง 6 มีตราทองประจำตัวแบบใหม่บนไพ่ หน้าขยาย และคู่มือ
-- ปรับภาพ Inquisitor หลังไพ่ ไพ่ฝ่าย Loyalist และ Reformist รวมถึงไอคอนเกมให้เข้าชุดกัน
+- หน้าตอบคำถามบอกชัดว่าเลือกแต่ละข้อแล้วเกิดอะไรขึ้น อยากอ่านละเอียดกดปุ่มคำอธิบาย
+- จัดหน้าจอมือถือใหม่ โต๊ะกว้างขึ้น ปุ่มตอบอยู่ด้านล่างเสมอ
+- ภาพใหม่สำหรับเหรียญ การกระทำ และตราประจำตระกูลทั้ง 10 แบบ
+- จั่วไพ่ทดแทนแบบใหม่ จั่ว เปิด แล้วเก็บเข้ามือ
+- ใช้คีย์บอร์ดเล่นได้ลื่นขึ้น และตัวหนังสืออ่านง่ายขึ้น
 
-กติกาและความสามารถของตัวละครยังเหมือนเดิม
+ถ้าถูกท้าทายแล้วไม่มีไพ่ที่อ้าง จะแพ้การท้าทายทันที ไม่ต้องกดยอมรับก่อน กติกาอื่นเหมือนเดิม
 
 ## What's new
 
-- See who plays next and select a player’s avatar to review their actions in the current match.
-- Look for six new gold role emblems on cards, in the card viewer, and in the role reference.
-- See the new Inquisitor portrait, card back, Loyalist and Reformist artwork, and game icon.
+- Each question shows what every answer leads to. Use the details button to read more.
+- Phones have a new layout with more room for the table, and the answer buttons stay at the bottom.
+- See new artwork for coins, actions and the ten house crests.
+- Draw your replacement card, turn it over, then add it to your hand.
+- Keyboard play is smoother and text is easier to read.
 
-Rules and role abilities are unchanged.
+If you are challenged without the card you claimed, you now lose the challenge at once. All other rules are unchanged.

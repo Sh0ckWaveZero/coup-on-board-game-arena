@@ -1,7 +1,11 @@
+import { SunCoin } from "./SunCoin";
 import { X } from "lucide-react";
 import { historyOf, type GameView, type Lang } from "../../shared/engine";
+import { CrestStory } from "./HouseCrest";
+import { ChronicleBadge } from "./ChronicleBadge";
 import { classifyLog, renderLogTokens } from "../logFormat";
 import { ModalDialog } from "./ModalDialog";
+import { m } from "../../paraglide/messages";
 
 interface PlayerHistoryModalProps {
   game: GameView;
@@ -14,7 +18,6 @@ interface PlayerHistoryModalProps {
 export function PlayerHistoryModal({ game, playerId, lang, onClose }: PlayerHistoryModalProps) {
   const player = game.players.find((p) => p.id === playerId);
   if (!player) return null;
-  const th = lang === "th";
   const names = game.players.map((p) => p.name);
   const entries = historyOf(game.history, playerId);
   const turns: { turn: number; items: typeof entries }[] = [];
@@ -29,35 +32,34 @@ export function PlayerHistoryModal({ game, playerId, lang, onClose }: PlayerHist
 
   return (
     <ModalDialog className="card-dialog-modal player-history-modal is-entering" labelledBy="player-history-title" onDismiss={onClose}>
-      <button type="button" className="card-viewer__close" onClick={onClose} aria-label={th ? "ปิด" : "Close"}>
+      <button type="button" className="card-viewer__close" onClick={onClose} aria-label={m["history.close"]()}>
         <X size={20} />
       </button>
       <div className="panel-card__heading">
         <span id="player-history-title" className="eyebrow">
-          {th ? "ประวัติของ" : "History of"} {player.name}
+          {m["history.title"]({ name: player.name })}
         </span>
         <span className="reference-count">{String(entries.length).padStart(2, "0")}</span>
       </div>
       <p className="player-history__summary">
-        {th
-          ? `${player.coins} เหรียญ · เปิดไพ่แล้ว ${revealed}/${player.influence.length} · อ้างบทบาท ${claims.length} ครั้ง`
-          : `${player.coins} coins · ${revealed}/${player.influence.length} influence revealed · ${claims.length} role claims`}
+        {m["history.summary"]({ coins: player.coins, revealed, total: player.influence.length, claims: claims.length })}
       </p>
+      <CrestStory seat={game.players.indexOf(player)} />
       {entries.length === 0 ? (
-        <p className="player-history__empty">{th ? "ยังไม่มีการกระทำในเกมนี้" : "No moves yet this game."}</p>
+        <p className="player-history__empty">{m["history.empty"]()}</p>
       ) : (
         <ol className="player-history__turns">
           {turns.map(({ turn, items }) => (
             <li key={turn} className="player-history__turn">
-              <span className="player-history__turn-label">{th ? "ตา" : "Turn"} {String(turn).padStart(2, "0")}</span>
+              <span className="player-history__turn-label">{m["history.turn"]({ turn: String(turn).padStart(2, "0") })}</span>
               {items.map((entry, index) => {
-                const { kind, tag } = classifyLog(entry.line);
+                const { kind } = classifyLog(entry.line);
                 return (
                   <p key={index} className={`chronicle-entry chronicle-entry--${kind}`}>
-                    <span className="chronicle-badge" aria-hidden="true">{tag}</span>
+                    <ChronicleBadge kind={kind} line={entry.line} />
                     <span className="chronicle-text">{renderLogTokens(entry.line, lang, names)}</span>
-                    <span className="player-history__coins" title={th ? "เหรียญหลังจากนี้" : "Coins after this"}>
-                      {entry.coins[playerId] ?? "–"}
+                    <span className="player-history__coins" title={m["history.coins_after"]()}>
+                      <SunCoin size={14} />{entry.coins[playerId] ?? "–"}
                     </span>
                   </p>
                 );

@@ -117,15 +117,14 @@ test("a 3-player Bun TS WebSocket room keeps hidden hands private and advances a
     const challengerState = await c.wait("state", (m) => (m.state as GameView).phase === "challenge");
     expect((challengerState.state as GameView).currentResponderId).toBe(String(third.playerId));
     c.send({ type: "challenge", decision: "challenge" });
-    const proofState = await b.wait("state", (m) => (m.state as GameView).phase === "prove");
+    const proofState = await b.wait("state", (m) => ["prove", "loseInfluence"].includes((m.state as GameView).phase));
     const secondHand = (proofState.state as GameView).players.find((item) => item.id === second.playerId)!.influence;
     const duke = secondHand.find((card) => !card.faceUp && card.role === "duke");
-    b.send(duke ? { type: "prove", decision: "prove", slotIndex: duke.index } : { type: "prove", decision: "decline" });
     if (duke) {
+      b.send({ type: "prove", decision: "prove", slotIndex: duke.index });
       await c.wait("state", (m) => (m.state as GameView).phase === "loseInfluence");
       c.send({ type: "lose", slotIndex: 0 });
     } else {
-      await b.wait("state", (m) => (m.state as GameView).phase === "loseInfluence");
       b.send({ type: "lose", slotIndex: 0 });
     }
     const finalStates = await Promise.all(players.map((client) => client.wait("state", (m) => (m.state as GameView).turnNumber === 2)));

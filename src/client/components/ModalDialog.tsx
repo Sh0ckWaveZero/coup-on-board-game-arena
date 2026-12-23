@@ -81,6 +81,10 @@ export function ModalDialog({ className, labelledBy, label, backdrop = "default"
       const index = shownModals.indexOf(shown);
       if (index >= 0) shownModals.splice(index, 1);
       if (dialog.open) dialog.close();
+      // The control that opened it may be gone by now; without this the keyboard starts over from the top of the page.
+      if (document.activeElement !== document.body) return;
+      const below = shownModals[shownModals.length - 1]?.dialog.querySelector<HTMLElement>("button:not(:disabled)");
+      (below ?? document.getElementById("main-content"))?.focus({ preventScroll: true });
     };
   }, []);
 

@@ -5,6 +5,7 @@ import { playCue } from "../audio";
 import { applyHoloAtPoint, clearHoloTilt, getStoredGyroEnabled, isGyroGranted, subscribeGyroTilt } from "../gyro";
 import { holoPointerLeave, holoPointerMove, RoleCard } from "./RoleCard";
 import { roleColor } from "../theme";
+import { m } from "../../paraglide/messages";
 
 function drawCitadel(canvas: HTMLCanvasElement, started: number, duration: number, still: boolean) {
   const ctx = canvas.getContext("2d");
@@ -218,11 +219,9 @@ function useRevealGyro(stage: DealStage, reduceMotion: boolean) {
 
 function prologueStory(beat: number, lang: Lang, playerCount: number) {
   if (beat === 0) {
-    return lang === "th"
-      ? "คืนนี้ ผู้ทรงอิทธิพล " + playerCount + " คนมารวมตัวกันในราชสำนัก"
-      : "Tonight, " + playerCount + " rivals gather in the court of secrets";
+    return m["deal.prologue_gather"]({ count: playerCount });
   }
-  return lang === "th" ? "มีเพียงหนึ่งเดียวเท่านั้น… ที่จะครองบัลลังก์" : "Only one… will remain standing";
+  return m["deal.prologue_one_remains"]();
 }
 
 function DealPrologue({ lang, countdown, beat, playerCount, canvasRef, onSkip }: {
@@ -240,12 +239,12 @@ function DealPrologue({ lang, countdown, beat, playerCount, canvasRef, onSkip }:
         <canvas ref={canvasRef} aria-hidden="true" />
         <div className="prologue__story">
           <div className="prologue__chapter">✦ &nbsp; COUP · COURT OF ASHES &nbsp; ✦</div>
-          <h2>{th ? "ราชสำนักแห่งเถ้าถ่าน" : "Court of Ashes"}</h2>
+          <h2>{m["deal.prologue_title"]()}</h2>
           <div className="prologue__prophecy is-whisper" key={beat}>{prologueStory(beat, lang, playerCount)}</div>
         </div>
-        <div className="prologue__time">{th ? "เริ่มแจกไพ่ใน " + countdown + " วินาที" : "Dealing cards in " + countdown + "s"}</div>
+        <div className="prologue__time">{m["deal.prologue_countdown"]({ seconds: countdown })}</div>
         <button type="button" className="prologue__skip" onClick={onSkip}>
-          {th ? "ข้ามบทนำ" : "Skip intro"} <ChevronsRight size={16} />
+          {m["deal.skip_intro"]()} <ChevronsRight size={16} />
         </button>
         <div className="prologue__progress" />
       </section>
@@ -282,7 +281,7 @@ function FlipCard({ card, index, flipped, lang, muted, reduceMotion, onFlip }: {
           <span className="holo-sheen" aria-hidden="true" />
           <span className="holo-glare" aria-hidden="true" />
           <span className="deck-back-card__crest"><Crown size={24} /></span>
-          <span className="deck-back-card__label">{lang === "th" ? "แตะเพื่อพลิกไพ่" : "Tap to flip"}</span>
+          <span className="deck-back-card__label">{m["deal.tap_to_flip"]()}</span>
         </button>
       ) : (
         <div className="deal-flip-face">
@@ -304,8 +303,18 @@ function RevealCards({ cards, flipped, lang, muted, reduceMotion, onFlip }: {
   reduceMotion: boolean;
   onFlip: (index: number) => void;
 }) {
+  const stage = useRef<HTMLDivElement>(null);
+  const opened = cards.filter((_, index) => flipped[index]);
+  // Turning a card removes its button, so the keyboard moves on to the next card, then to Continue.
+  useEffect(() => {
+    if (opened.length === 0) return;
+    const next = stage.current?.querySelector<HTMLElement>(".deck-back-card")
+      ?? stage.current?.closest("dialog")?.querySelector<HTMLElement>(".deal-ritual__actions .button");
+    next?.focus({ preventScroll: true });
+  }, [opened.length]);
   return (
-    <div className="deal-flip-stage">
+    <div className="deal-flip-stage" ref={stage}>
+      <p className="visually-hidden" aria-live="polite">{opened.map((card) => ROLES[card.role].name).join(", ")}</p>
       <div className="deal-flip-grid">
         {cards.map((card, index) => (
           <FlipCard key={card.index} card={card} index={index} flipped={Boolean(flipped[index])} lang={lang} muted={muted} reduceMotion={reduceMotion} onFlip={onFlip} />
@@ -327,7 +336,7 @@ function RevealContinue({ cards, flipped, lang, onDone }: {
     <button type="button" className="button button--primary" disabled={!allFlipped} onClick={onDone}>
       {allFlipped
         ? <>{TEXT[lang].dealContinue} <ArrowRight size={16} /></>
-        : (lang === "th" ? "แตะเปิดไพ่ให้ครบ (" + flippedCount + " / " + cards.length + ")" : "Flip all cards (" + flippedCount + " / " + cards.length + ")")}
+        : m["deal.flip_all_progress"]({ flipped: flippedCount, total: cards.length })}
     </button>
   );
 }
@@ -340,11 +349,10 @@ function DealFooter({ stage, lang, firstPlayer, cards, flipped, onDone }: {
   flipped: Record<number, boolean>;
   onDone: () => void;
 }) {
-  const th = lang === "th";
   return (
     <div className="deal-ritual__foot">
       {stage === "shuffle" ? (
-        <p className="deal-first-player">{th ? "กำลังสุ่มแจกไพ่อิทธิพลให้ผู้เล่นทุกคน…" : "Randomly dealing secret influence to every seat…"}</p>
+        <p className="deal-first-player">{m["deal.shuffle_status"]()}</p>
       ) : (
         <div className="deal-ritual__actions">
           <p className="deal-first-player">{TEXT[lang].dealFirstPlayer}: <strong>{firstPlayer?.name ?? ""}</strong></p>
@@ -370,12 +378,10 @@ function DealRitual({ game, lang, stage, dealPhase, reduceMotion, muted, cards, 
   onDone: () => void;
 }) {
   const th = lang === "th";
-  const phaseTitles = th
-    ? ["สำรับราชสำนัก", "กำลังสับไพ่", "แจกไพ่ให้ทุกคน", "ชะตาถูกกำหนดแล้ว"]
-    : ["The Court Deck", "Shuffling the Deck", "Dealing to the Court", "Your Fate is Sealed"];
+  const phaseTitles = [m["deal.phase_court_deck"](), m["deal.phase_shuffling"](), m["deal.phase_dealing"](), m["deal.phase_fate_sealed"]()];
   const title = stage === "shuffle"
     ? (phaseTitles[dealPhase] ?? phaseTitles[phaseTitles.length - 1])
-    : (th ? "เปิดไพ่อิทธิพลของคุณ" : "Reveal Your Influence");
+    : m["deal.reveal_title"]();
   const firstPlayer = game.players.find((player) => player.id === game.currentPlayerId);
 
   return (

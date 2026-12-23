@@ -1,5 +1,6 @@
 import { cpSync, rmSync, statSync } from "fs";
 import { relative, resolve } from "path";
+import { compileMessages } from "./paraglide";
 
 const startMs = performance.now();
 const rootDir = resolve(import.meta.dir, "..");
@@ -11,6 +12,7 @@ const publicDir = resolve(rootDir, "public");
 rmSync(outDir, { recursive: true, force: true });
 rmSync(serverOutDir, { recursive: true, force: true });
 cpSync(publicDir, outDir, { recursive: true });
+await compileMessages();
 
 const clientResult = await Bun.build({
   entrypoints: [resolve(rootDir, "index.html")],

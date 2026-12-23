@@ -1,3 +1,4 @@
+import { loadSunCoinTexture } from "./sunCoinTexture";
 import {
   AmbientLight,
   AdditiveBlending,
@@ -276,8 +277,9 @@ export class ThreeFxEngine {
   /** True while the stand-ins' shaders compile in the background: nothing is drawn until they are ready. */
   private compiling = false;
 
-  private coinGeo = new CylinderGeometry(13, 13, 3.8, 8);
-  private coinInnerGeo = new CylinderGeometry(9.4, 9.4, 4.15, 8);
+  private coinFace = loadSunCoinTexture();
+  private coinGeo = new CylinderGeometry(13, 13, 3.8, 32);
+  private coinInnerGeo = new CylinderGeometry(12.6, 12.6, 4.15, 32);
   private ringGeo = new TorusGeometry(36, 2.2, 12, 40);
   private hexRingGeo = new TorusGeometry(42, 2.5, 8, 6);
   private planeGeo = new PlaneGeometry(1, 1);
@@ -635,14 +637,13 @@ export class ThreeFxEngine {
     mesh.scale.set(len + thickness * 0.35, thickness, 1);
   }
 
-  /** 3D spinning beveled octagonal coins arcing with luminous trails */
+  /** 3D spinning golden coins arcing with luminous trails */
   spawnCoins(from: ScreenPoint, to: ScreenPoint, count = 1, tone: "gain" | "steal" | "loss" = "gain"): void {
     if (!this.renderer || this.reducedMotion) return;
     const start = this.toWorld(from);
     const end = this.toWorld(to);
     const total = Math.max(1, Math.min(count, 5));
     const rimPalette = tone === "steal" ? 0x62d4ff : tone === "loss" ? 0xdf6b5e : 0xf4cf76;
-    const innerPalette = tone === "steal" ? 0xf5d47a : tone === "loss" ? 0x9b3930 : 0xc79538;
     const sparkColor = tone === "steal" ? 0x5ccfff : tone === "loss" ? 0xff7b6b : 0xffdf8c;
 
     for (let i = 0; i < total; i += 1) {
@@ -654,11 +655,8 @@ export class ThreeFxEngine {
         transparent: true,
         opacity: 1,
       });
-      const innerMat = new MeshStandardMaterial({
-        color: innerPalette,
-        metalness: 0.78,
-        roughness: 0.28,
-        emissive: new Color(innerPalette).multiplyScalar(0.18),
+      const innerMat = new MeshBasicMaterial({
+        map: this.coinFace,
         transparent: true,
         opacity: 1,
       });
@@ -1449,11 +1447,8 @@ export class ThreeFxEngine {
         transparent: true,
         opacity: 1,
       });
-      const innerMat = new MeshStandardMaterial({
-        color: 0xc9942e,
-        metalness: 0.82,
-        roughness: 0.24,
-        emissive: new Color(0xc9942e).multiplyScalar(0.22),
+      const innerMat = new MeshBasicMaterial({
+        map: this.coinFace,
         transparent: true,
         opacity: 1,
       });
@@ -1701,6 +1696,7 @@ export class ThreeFxEngine {
       });
     }
     this.warmupObjects = [];
+    this.coinFace.dispose();
     this.coinGeo.dispose();
     this.coinInnerGeo.dispose();
     this.ringGeo.dispose();

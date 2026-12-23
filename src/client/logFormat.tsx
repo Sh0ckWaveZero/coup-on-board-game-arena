@@ -1,30 +1,35 @@
 import type { CSSProperties, ReactNode } from "react";
 import { ALL_ROLE_IDS, ROLES, formatLog, type Lang } from "../shared/engine";
-import { roleColor } from "./theme";
+import { playerColor, roleColor } from "./theme";
 
-export function classifyLog(rawLine: string): { kind: string; tag: string } {
-  if (/wins the court/i.test(rawLine)) return { kind: "win", tag: "★" };
-  if (/reveals the|must choose an influence|declines proof|shows .* and has no Duke/i.test(rawLine)) return { kind: "reveal", tag: "✕" };
-  if (/pays 7 coins to Coup|target is no longer/i.test(rawLine)) return { kind: "attack", tag: "⚡" };
-  if (/challenges /i.test(rawLine)) return { kind: "challenge", tag: "!" };
-  if (/block/i.test(rawLine)) return { kind: "block", tag: "◈" };
-  if (/steals /i.test(rawLine)) return { kind: "steal", tag: "⇄" };
-  if (/takes \d+ coin|receives \d+ coin/i.test(rawLine)) return { kind: "coin", tag: "+" };
-  if (/declares |proves the |draws (?:one|two) cards?|exchanges? |keeps their|converts |embezzles |shows one card|forces .*swap|asks .*show|concedes the Embezzle challenge|may concede the Embezzle challenge/i.test(rawLine)) return { kind: "claim", tag: "✦" };
-  if (/passes\.|allows the action\./i.test(rawLine)) return { kind: "quiet", tag: "·" };
-  return { kind: "info", tag: "•" };
+export function classifyLog(rawLine: string): { kind: string } {
+  if (/wins the court/i.test(rawLine)) return { kind: "win" };
+  if (/reveals the|must choose an influence|declines proof|shows .* and has no Duke/i.test(rawLine)) return { kind: "reveal" };
+  if (/pays 7 coins to Coup|target is no longer/i.test(rawLine)) return { kind: "attack" };
+  if (/challenges /i.test(rawLine)) return { kind: "challenge" };
+  if (/block/i.test(rawLine)) return { kind: "block" };
+  if (/steals /i.test(rawLine)) return { kind: "steal" };
+  if (/takes \d+ coin|receives \d+ coin/i.test(rawLine)) return { kind: "coin" };
+  if (/declares |proves the |draws (?:one|two) cards?|exchanges? |keeps their|converts |embezzles |shows one card|forces .*swap|asks .*show|concedes the Embezzle challenge|may concede the Embezzle challenge/i.test(rawLine)) return { kind: "claim" };
+  if (/passes\.|allows the action\./i.test(rawLine)) return { kind: "quiet" };
+  return { kind: "info" };
 }
 
 export function renderLogTokens(rawLine: string, lang: Lang, playerNames: string[]) {
-  const text = formatLog(rawLine, lang);
+  return highlightLogText(formatLog(rawLine, lang), playerNames);
+}
+
+/** Highlights player names, role names and coin amounts in already-localized text. */
+export function highlightLogText(text: string, playerNames: string[]) {
   const roleMap = new Map(ALL_ROLE_IDS.map((id) => [ROLES[id].name, roleColor(id)]));
   const sortedNames = [...new Set(playerNames.filter(Boolean))].sort((a, b) => b.length - a.length);
-  const nameSet = new Set(sortedNames);
+
   const parts: ReactNode[] = [];
   const escapedNames = sortedNames.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const rolePattern = ALL_ROLE_IDS.map((id) => ROLES[id].name).join("|");
   const tokenRegex = new RegExp(
-    `(\\d+\\s*(?:เหรียญ|coins?)|\\b(?:${rolePattern})\\b${escapedNames.length ? `|${escapedNames.join("|")}` : ""})`,
+    // A name swallows a trailing possessive so "Vela's" renders as one highlighted chip.
+    `(\\d+\\s*(?:เหรียญ|coins?)|\\b(?:${rolePattern})\\b${escapedNames.length ? `|(?:${escapedNames.join("|")})(?:'s\\b)?` : ""})`,
     "gi",
   );
   let lastIndex = 0;
@@ -38,10 +43,13 @@ export function renderLogTokens(rawLine: string, lang: Lang, playerNames: string
       parts.push(<span key={key++} className="log-role" style={{ "--role-color": roleColor } as CSSProperties}>{token}</span>);
     } else if (/^\d+\s*(?:เหรียญ|coins?)$/i.test(token)) {
       parts.push(<span key={key++} className="log-coin">{token}</span>);
-    } else if (nameSet.has(token)) {
-      parts.push(<strong key={key++} className="log-player">{token}</strong>);
     } else {
-      parts.push(token);
+      const seat = playerNames.indexOf(token.replace(/'s$/, ""));
+      parts.push(seat < 0 ? token : (
+        <strong key={key++} className="log-player" style={{ "--player-color": playerColor(seat) } as CSSProperties}>
+          {token}
+        </strong>
+      ));
     }
     lastIndex = match.index + token.length;
   }

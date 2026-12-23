@@ -159,14 +159,14 @@ describe("Coup rules and state transitions (TS)", () => {
     expect(player(game, "p0").influence[1].faceUp).toBe(true);
   });
 
-  test("a false action claim fails after the claimant declines proof", () => {
+  test("a challenged claim with no matching card fails at once, without a proof step", () => {
     const game = createGame(definitions(3), "p0");
     setHand(game, "p0", ["captain", "ambassador"]);
     submitAction(game, "p0", { id: "taxes" });
     respondChallenge(game, "p1", "challenge");
-    const decline = botChooseProof(game, "p0");
-    expect(decline.decision).toBe("decline");
-    answerChallenge(game, "p0", decline.decision);
+    expect(game.phase).toBe("loseInfluence");
+    expect(game.currentResponderId).toBe("p0");
+    expect(game.loss).toMatchObject({ playerId: "p0", outcome: "claimantLost", challengerId: "p1", role: "duke" });
     chooseInfluence(game, "p0", 0);
     expect(player(game, "p0").coins).toBe(2);
     expect(game.players[game.turnIndex].id).toBe("p1");
@@ -184,7 +184,6 @@ describe("Coup rules and state transitions (TS)", () => {
     respondBlock(game, "p1", "block", "contessa");
     passCurrent(game);
     respondChallenge(game, "p0", "challenge");
-    answerChallenge(game, "p1", "decline");
     chooseInfluence(game, "p1", 0);
     expect(game.phase).toBe("loseInfluence");
     chooseInfluence(game, "p1", 1);
