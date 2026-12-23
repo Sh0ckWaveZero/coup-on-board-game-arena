@@ -70,7 +70,6 @@ describe("bot belief tracking", () => {
     setHand(game, "p0", ["captain", "ambassador"]);
     submitAction(game, "p0", { id: "taxes" });
     respondChallenge(game, "p1", "challenge");
-    answerChallenge(game, "p0", "decline");
     chooseInfluence(game, "p0", 0);
     expect(weight(game, "p0", "duke")).toBe(0);
     pushEvent(game, { type: "exchange", playerId: "p0", swapped: 2 });

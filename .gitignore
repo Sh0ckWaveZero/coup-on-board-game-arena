@@ -6,3 +6,5 @@ data/
 .env.local
 .env.*.local
 .DS_Store
+src/paraglide/
+project.inlang/cache/

@@ -4,6 +4,7 @@ import "./styles.css";
 import "./menu-motion.css";
 import { unlockAudio } from "./audio";
 import { App } from "./App";
+import { m } from "../paraglide/messages";
 
 const RELOAD_KEY = "court-chunk-reload-ts";
 
@@ -32,17 +33,16 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { hasError: bo
 
   render() {
     if (this.state.hasError) {
-      const th = document.documentElement.lang === "th";
       return (
         <main className="page-shell" style={{ paddingTop: "14vh", maxWidth: 460, textAlign: "center" }}>
           <div className="setup-panel">
             <p className="eyebrow">COUP · COURT OF ASHES</p>
-            <h2 style={{ margin: "10px 0 8px" }}>{th ? "มีการอัปเดตเวอร์ชันใหม่" : "A new version is available"}</h2>
+            <h2 style={{ margin: "10px 0 8px" }}>{m["common.update_available_title"]()}</h2>
             <p className="field-hint" style={{ marginBottom: 18 }}>
-              {th ? "กรุณารีโหลดหน้าเว็บเพื่อเข้าสู่เกมต่อ" : "Please reload the page to load the latest files."}
+              {m["common.update_available_hint"]()}
             </p>
             <button type="button" className="button button--primary" onClick={() => location.reload()}>
-              {th ? "รีโหลดหน้าเว็บ" : "Reload page"}
+              {m["common.reload_page"]()}
             </button>
           </div>
         </main>

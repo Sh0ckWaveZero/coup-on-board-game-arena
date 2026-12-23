@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { ROLES, type Lang, type RoleId } from "../../shared/engine";
 import { RoleCard } from "./RoleCard";
+import { m } from "../../paraglide/messages";
 
 export function RoleCarousel({
   roles,
@@ -112,7 +113,7 @@ export function RoleCarousel({
         <button
           type="button"
           className="role-carousel__nav role-carousel__nav--prev"
-          aria-label={lang === "th" ? "ไพ่ก่อนหน้า" : "Previous card"}
+          aria-label={m["carousel.previous_card"]()}
           disabled={activeIndex <= 0}
           onClick={() => scrollToSlide(activeIndex - 1)}
         >
@@ -183,7 +184,7 @@ export function RoleCarousel({
         <button
           type="button"
           className="role-carousel__nav role-carousel__nav--next"
-          aria-label={lang === "th" ? "ไพ่ถัดไป" : "Next card"}
+          aria-label={m["carousel.next_card"]()}
           disabled={activeIndex >= roles.length - 1}
           onClick={() => scrollToSlide(activeIndex + 1)}
         >
@@ -192,7 +193,7 @@ export function RoleCarousel({
       )}
 
       {isOverflowing && (
-        <div className="role-carousel__dots" role="group" aria-label={lang === "th" ? "เลือกดูไพ่" : "Card slides"}>
+        <div className="role-carousel__dots" role="group" aria-label={m["carousel.slides"]()}>
           {roles.map((role, idx) => (
             <button
               key={role}

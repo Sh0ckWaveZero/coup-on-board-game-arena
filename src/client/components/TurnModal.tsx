@@ -1,5 +1,8 @@
-import { useEffect, useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
-import { ArrowRight, Crown, Eye, Zap } from "lucide-react";
+import { ChronicleBadge } from "./ChronicleBadge";
+import { SunCoin } from "./SunCoin";
+import { HouseCrest } from "./HouseCrest";
+import { createContext, useContext, useEffect, useId, useRef, useState, type CSSProperties, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { AlignLeft, ArrowLeft, ArrowRight, Check, Crown, Eye, Info } from "lucide-react";
 import {
   ACTIONS,
   ROLES,
@@ -9,14 +12,15 @@ import {
   type FactionId,
   type GameView,
   type Lang,
+  roleCopiesCount,
   type RoleId,
 } from "../../shared/engine";
 import { playCue, startHeartbeat, stopHeartbeat } from "../audio";
-import { Coin3D } from "./Coin3D";
 import { ModalDialog } from "./ModalDialog";
-import { holoPointerLeave, holoPointerMove, RoleCard, RoleInsignia } from "./RoleCard";
+import { holoPointerLeave, holoPointerMove, RoleCard } from "./RoleCard";
 import { TurnTimerBadge } from "./TurnCountdown";
-import { factionColor, roleColor } from "../theme";
+import { factionColor, playerColor, roleColor } from "../theme";
+import { m } from "../../paraglide/messages";
 
 function selectKeptRoles(indices: number[], pool: { key: number; role: RoleId }[], expectedCount: number): RoleId[] | null {
   const roles = indices.map((key) => pool.find((card) => card.key === key)?.role).filter((role): role is RoleId => Boolean(role));
@@ -25,6 +29,26 @@ function selectKeptRoles(indices: number[], pool: { key: number; role: RoleId }[
 
 type HiddenCard = { index: number; role: RoleId; faceUp: boolean };
 type TurnAvailableAction = (typeof ACTIONS)[number];
+
+// Tile order in the 4 × 3 court-actions artwork.
+const actionTiles: Record<ActionId, number> = {
+  income: 0, foreignAid: 1, coup: 2, taxes: 3,
+  assassinate: 4, steal: 5, exchange: 6, examine: 7,
+  convertSelf: 8, convertOther: 9, embezzle: 10,
+};
+
+/** Exchange has its own picture in Reformation, where the Inquisitor does it. */
+function actionTile(game: GameView, id: ActionId) {
+  return id === "exchange" && game.reformation ? 11 : actionTiles[id];
+}
+
+function courtArtwork(tile: number) {
+  return {
+    backgroundImage: "url(assets/court-actions.webp)",
+    backgroundPosition: `${(tile % 4) * 100 / 3}% ${Math.floor(tile / 4) * 50}%`,
+    backgroundSize: "400% 300%",
+  };
+}
 
 function getActionCost(actionId: ActionId): number {
   if (actionId === "coup") return 7;
@@ -37,7 +61,7 @@ function deriveTurnActions(game: GameView, viewerId: string, handFaction: Factio
   const aliveFactions = new Set(game.players.filter((player) => player.alive && player.faction).map((player) => player.faction));
   const availableActions = ACTIONS.filter((action) => !action.reformationOnly || game.reformation).map((action) =>
     action.id === "exchange" && game.reformation
-      ? { ...action, role: "inquisitor" as RoleId, detail: "Claim the Inquisitor to draw 1 card and swap if desired.", detailTh: "อ้างว่าเป็น Inquisitor จั่ว 1 ใบ แล้วเลือกสลับหรือไม่ก็ได้" }
+      ? { ...action, role: "inquisitor" as RoleId, detail: m["turn.inquisitor_exchange_detail"]({}, { locale: "en" }), detailTh: m["turn.inquisitor_exchange_detail"]({}, { locale: "th" }) }
       : action,
   );
   const getActionTargets = (actionId: ActionId) => {
@@ -54,8 +78,8 @@ function deriveTurnActions(game: GameView, viewerId: string, handFaction: Factio
     : availableActions.find((action) => action.id === selectedAction && !isActionUnavailable(action)) ?? defaultAction;
   const targetNeeded = effectiveAction.kind.includes("target");
   const rivals = targetNeeded ? getActionTargets(effectiveAction.id) : [];
-  const validTarget = rivals.some((player) => player.id === selectedTarget) ? selectedTarget : rivals.length === 1 ? rivals[0].id : "";
-  return { availableActions, getActionTargets, getActionCost, isActionUnavailable, effectiveAction, targetNeeded, rivals, validTarget, forced };
+  const validTarget = rivals.some((player) => player.id === selectedTarget) ? selectedTarget : "";
+  return { availableActions, getActionCost, isActionUnavailable, effectiveAction, targetNeeded, rivals, validTarget, forced };
 }
 
 function useTurnModel({ game, viewerId, lang, selectedAction, selectedTarget, muted }: {
@@ -102,7 +126,6 @@ function useTurnModel({ game, viewerId, lang, selectedAction, selectedTarget, mu
 interface ActionPanelProps {
   game: GameView;
   lang: Lang;
-  reduceMotion: boolean;
   forced: boolean;
   handCoins: number;
   availableActions: TurnAvailableAction[];
@@ -110,34 +133,31 @@ interface ActionPanelProps {
   t: (key: string) => string;
   getActionCost: (actionId: ActionId) => number;
   isActionUnavailable: (action: TurnAvailableAction) => boolean;
-  getActionTargets: (actionId: ActionId) => GameView["players"];
-  validTarget: string;
   targetNeeded: boolean;
-  rivals: GameView["players"];
   hiddenCards: HiddenCard[];
   onSelectAction: (id: ActionId) => void;
-  onSelectTarget: (id: string) => void;
+  onOpenTargets: (id: ActionId) => void;
   onDeclare: (actionId: ActionId, targetId?: string) => void;
 }
 
-function ActionPanel({ game, lang, reduceMotion, forced, handCoins, availableActions, effectiveAction, t, getActionCost, isActionUnavailable, getActionTargets, validTarget, targetNeeded, rivals, hiddenCards, onSelectAction, onSelectTarget, onDeclare }: ActionPanelProps) {
+function ActionPanel({ game, lang, forced, handCoins, availableActions, effectiveAction, t, getActionCost, isActionUnavailable, targetNeeded, hiddenCards, onSelectAction, onOpenTargets, onDeclare }: ActionPanelProps) {
+  const { open: detailsOpen } = useContext(DetailsContext);
+  const heading = useQuestionFocus("action");
   return (
             <section className="action-panel">
               <div className="action-panel__heading">
-                <div>
-                  <p className="eyebrow">02 / {t("chooseAction")}</p>
-                  <h2>{t("chooseAction")}</h2>
-                  <p>{t("actionHint")}</p>
-                </div>
+                <h2 ref={heading} tabIndex={-1}>{t("chooseAction")}</h2>
+                <DetailsToggle />
                 <span className="turn-stamp">{t("turn")} {String(game.turnNumber).padStart(2, "0")}</span>
               </div>
               {forced && (
                 <div className="mandatory-banner">
-                  <Zap size={16} /> {t("mustCoup")}
+                  <span className="court-warning" aria-hidden="true" style={courtArtwork(actionTiles.coup)} /> {t("mustCoup")}
                 </div>
               )}
               <div className="action-grid">
                 {availableActions.map((action) => {
+                  const tile = actionTile(game, action.id);
                   const costs = getActionCost(action.id);
                   const unavailable = isActionUnavailable(action);
                   const selected = effectiveAction.id === action.id;
@@ -151,7 +171,7 @@ function ActionPanel({ game, lang, reduceMotion, forced, handCoins, availableAct
                         : action.id === "taxes"
                           ? "+3"
                           : action.id === "steal"
-                            ? (lang === "th" ? "ขโมย 2" : "Steal 2")
+                            ? m["turn.stat_steal"]()
                             : action.id === "assassinate"
                               ? "-3"
                               : action.id === "coup"
@@ -163,8 +183,8 @@ function ActionPanel({ game, lang, reduceMotion, forced, handCoins, availableAct
                                     : action.id === "embezzle"
                                       ? `+${game.treasuryReserve}`
                                       : action.id === "examine"
-                                        ? (lang === "th" ? "ตรวจ 1" : "Look 1")
-                                        : (lang === "th" ? (game.reformation ? "จั่ว 1" : "จั่ว 2") : (game.reformation ? "Draw 1" : "Draw 2"));
+                                        ? m["turn.stat_look"]()
+                                        : m["turn.stat_draw"]({ count: game.reformation ? 1 : 2 });
                   return (
                     <button
                       key={action.id}
@@ -173,44 +193,36 @@ function ActionPanel({ game, lang, reduceMotion, forced, handCoins, availableAct
                       style={{ "--role-color": actionColor } as CSSProperties}
                       disabled={unavailable}
                       aria-pressed={selected}
-                      onClick={() => onSelectAction(action.id)}
+                      onClick={() => action.kind.includes("target") ? onOpenTargets(action.id) : onSelectAction(action.id)}
+                      title={lang === "th" ? action.detailTh : action.detail}
                       onDoubleClick={() => {
-                        if (unavailable) return;
-                        if (!action.kind.includes("target")) {
-                          onDeclare(action.id);
-                          return;
-                        }
-                        const targets = getActionTargets(action.id);
-                        if (targets.length === 1) {
-                          onDeclare(action.id, targets[0].id);
-                        } else if (selected && validTarget) {
-                          onDeclare(action.id, validTarget);
-                        }
+                        if (!unavailable && !action.kind.includes("target")) onDeclare(action.id);
                       }}
                     >
-                      <span className={`action-seal${action.role ? "" : " action-seal--plain"}`} style={{ "--role-color": actionColor } as CSSProperties}>
-                        {action.role ? <RoleInsignia role={action.role} /> : action.id === "income" ? <Coin3D size={22} reduceMotion={reduceMotion} /> : action.id === "coup" ? <Zap size={18} /> : <Crown size={18} />}
-                      </span>
+                      <span
+                        aria-hidden="true"
+                        className="action-seal"
+                        style={{
+                          "--role-color": actionColor,
+                          ...courtArtwork(tile),
+                        } as CSSProperties}
+                      />
                       <span className="action-card__body">
                         <span className="action-card__title-row">
                           <strong>{lang === "th" ? action.nameTh : action.name}</strong>
                           <span className={`action-stat${costs > 0 ? " is-cost" : ""}`}>{quickStat}</span>
                         </span>
-                        <small>{lang === "th" ? action.detailTh : action.detail}</small>
+                        {detailsOpen && <small>{lang === "th" ? action.detailTh : action.detail}</small>}
                       </span>
-                      <span className={`action-card__tag${hasRole ? " is-truth" : action.role ? " is-bluff" : ""}`}>
-                        {action.role
-                          ? hasRole
-                            ? (lang === "th" ? `มีไพ่จริง ✓ · ${ROLES[action.role].name.toUpperCase()}` : `HOLDING ✓ · ${ROLES[action.role].name.toUpperCase()}`)
-                            : (lang === "th" ? `บลัฟ · ${ROLES[action.role].name.toUpperCase()}` : `BLUFF · ${ROLES[action.role].name.toUpperCase()}`)
-                          : action.id === "coup"
-                            ? t("tagNoChallenge")
-                            : action.id === "foreignAid"
-                              ? t("tagDukeBlock")
-                              : action.id === "embezzle"
-                                ? (lang === "th" ? "ทุกคนท้าทายได้" : "ANYONE MAY CHALLENGE")
-                              : t("tagOpenAction")}
-                      </span>
+                      {(action.role || action.id === "foreignAid" || action.id === "embezzle") && (
+                        <span className={`action-card__tag${hasRole ? " is-truth" : action.role ? " is-bluff" : ""}`}>
+                          {action.role
+                            ? hasRole
+                              ? m["turn.tag_holding"]({ role: ROLES[action.role].name })
+                              : m["turn.tag_bluff"]({ role: ROLES[action.role].name })
+                            : action.id === "foreignAid" ? t("tagDukeBlock") : m["turn.tag_no_duke"]()}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
@@ -220,58 +232,85 @@ function ActionPanel({ game, lang, reduceMotion, forced, handCoins, availableAct
                 <div className="action-confirm__copy">
                   <span>
                     {effectiveAction.role
-                      ? `${lang === "th" ? "อ้างบทบาท" : "CLAIM THE ROLE"} · ${ROLES[effectiveAction.role].name}`
+                      ? m["turn.confirm_claim_role"]({ role: ROLES[effectiveAction.role].name })
                       : effectiveAction.id === "embezzle"
-                        ? (lang === "th" ? "อ้างว่าไม่มี Duke" : "CLAIM NO DUKE")
-                      : lang === "th" ? "การกระทำที่เลือก" : "SELECTED MOVE"}
+                        ? m["turn.confirm_claim_no_duke"]()
+                      : m["turn.confirm_selected_move"]()}
                   </span>
                   <strong>{lang === "th" ? effectiveAction.nameTh : effectiveAction.name}</strong>
                 </div>
 
-                {targetNeeded && (
-                  <div className="target-picker" role="group" aria-label={t("target")}>
-                    <span className="target-picker__label">{t("target")}</span>
-                    <div className="target-pills">
-                      {rivals.map((rival) => {
-                        const cardsLeft = rival.influence.filter((c) => !c.faceUp).length;
-                        const picked = rival.id === validTarget;
-                        return (
-                          <button
-                            key={rival.id}
-                            type="button"
-                            className={`target-pill${picked ? " is-selected" : ""}`}
-                            aria-pressed={picked}
-                            onClick={() => onSelectTarget(rival.id)}
-                            onDoubleClick={() => onDeclare(effectiveAction.id, rival.id)}
-                          >
-                            <strong>
-                              {rival.name}
-                              {rival.faction && (
-                                <span className={`faction-dot faction-dot--${rival.faction}`} title={rival.faction} />
-                              )}
-                            </strong>
-                            <small><Coin3D size={15} reduceMotion={reduceMotion} />{rival.coins} · {cardsLeft} {t("cardsLeft")}</small>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
                 <button
                   type="button"
                   className="button button--primary"
-                  disabled={targetNeeded && !validTarget}
-                  onClick={() => onDeclare(effectiveAction.id, targetNeeded ? validTarget : undefined)}
+                  onClick={() => targetNeeded ? onOpenTargets(effectiveAction.id) : onDeclare(effectiveAction.id)}
                 >
-                  {t("confirm")} <ArrowRight size={16} />
+                  {targetNeeded ? t("target") : t("confirm")} <ArrowRight size={16} />
                 </button>
               </div>
             </section>
   );
 }
 
+const targetAccents: Partial<Record<ActionId, string>> = {
+  coup: "#efb968", assassinate: "#ed776b", steal: "#70bce5",
+  examine: "#c498ef", convertOther: "#d99161",
+};
+
+function TargetPanel({ game, lang, effectiveAction: action, rivals, validTarget, t, onBack, onSelectTarget, onDeclare }:
+  Pick<ActionPanelProps, "game" | "lang" | "effectiveAction" | "t" | "onDeclare"> & {
+    rivals: GameView["players"];
+    validTarget: string;
+    onSelectTarget: (id: string) => void;
+    onBack: () => void;
+  }) {
+  const selected = rivals.find((rival) => rival.id === validTarget);
+  const title = lang === "th" ? action.nameTh : action.name;
+  return (
+    <section className="target-picker" style={{ "--target-accent": targetAccents[action.id] } as CSSProperties}>
+      <div className="target-picker__nav">
+        <button type="button" className="button button--quiet" onClick={onBack}>
+          <ArrowLeft size={16} /> {m["turn.target_back"]()}
+        </button>
+        <span className="turn-stamp">{t("turn")} {String(game.turnNumber).padStart(2, "0")}</span>
+      </div>
+      <header className="target-picker__hero">
+        <span aria-hidden="true" className="target-art" style={courtArtwork(actionTiles[action.id])} />
+        <h2>{title}</h2>
+        <p>{lang === "th" ? action.detailTh : action.detail}</p>
+      </header>
+      <h3 className="target-picker__label">{t("target")}</h3>
+      <div className="target-pills" role="group" aria-label={t("target")}>
+        {rivals.map((rival) => {
+          const seat = game.players.findIndex((player) => player.id === rival.id);
+          const left = rival.influence.filter((card) => !card.faceUp).length;
+          const picked = rival.id === validTarget;
+          return (
+            <button key={rival.id} type="button" className={`target-pill${picked ? " is-selected" : ""}`}
+              style={{ "--player-color": playerColor(seat) } as CSSProperties}
+              aria-pressed={picked} onClick={() => onSelectTarget(rival.id)}>
+              {picked && <Check className="target-check" size={18} aria-hidden="true" />}
+              <HouseCrest seat={seat} damaged={left < rival.influence.length} winner={false} />
+              <strong>{rival.name} {rival.faction && <span className={`faction-dot faction-dot--${rival.faction}`} title={rival.faction} />}</strong>
+              <small><SunCoin size={17} />{rival.coins} · {left} {t("cardsLeft")}</small>
+            </button>
+          );
+        })}
+      </div>
+      <footer className="target-picker__footer">
+        <button type="button" className="button button--quiet" onClick={onBack}>{m["turn.target_cancel"]()}</button>
+        <button type="button" className="button button--primary" disabled={!selected}
+          onClick={() => selected && onDeclare(action.id, selected.id)}>
+          {selected ? m["turn.target_confirm"]({ action: title, name: selected.name }) : t("target")}
+          <ArrowRight size={16} />
+        </button>
+      </footer>
+    </section>
+  );
+}
+
 interface TurnResponsePanelProps {
+  onInspectRole: (role: RoleId) => void;
   game: GameView;
   viewerId: string;
   lang: Lang;
@@ -310,359 +349,445 @@ function TurnResponsePanel(props: TurnResponsePanelProps) {
   );
 }
 
-function BlockResponsePanel({ game, viewerId, lang, hiddenCards, t, onBlock }: TurnResponsePanelProps) {
-  const pending = game.pending;
+export const cardArt = (role: RoleId) => `assets/cards/${role === "inquisitor" ? "inquisitor-reformation" : role}.webp`;
+
+function PlayerName({ game, id }: { game: GameView; id: string }) {
+  const seat = game.players.findIndex((player) => player.id === id);
+  return <strong className="log-player" style={{ "--player-color": playerColor(seat) } as CSSProperties}>{game.players[seat]?.name}</strong>;
+}
+
+/** Whether full explanations are shown. Off by default and remembered on this device. */
+const DetailsContext = createContext({ open: false, toggle: () => {} });
+
+function DetailsToggle() {
+  const { open, toggle } = useContext(DetailsContext);
   return (
-    <>
-{game.phase === "block" && pending && (() => {
-                const actor = game.players.find((p) => p.id === pending.actorId);
-                const actId = pending.action.id;
-                const isFA = actId === "foreignAid" || actId === "embezzle";
-                const thPhrase = actId === "foreignAid"
-                  ? <>ขอรับ <strong className="log-action">เงินช่วยเหลือ (+2 เหรียญ)</strong></>
-                  : actId === "embezzle"
-                    ? <>กำลัง <strong className="log-action">ยักยอกคลังกลาง (+{game.treasuryReserve} เหรียญ)</strong></>
-                    : actId === "assassinate"
-                      ? <>กำลัง <strong className="log-action">ลอบสังหารคุณ</strong></>
-                      : <>กำลัง <strong className="log-action">ขโมยเหรียญจากคุณ</strong></>;
-                const enPhrase = actId === "foreignAid"
-                  ? <>is taking <strong className="log-action">Foreign Aid (+2 coins)</strong></>
-                  : actId === "embezzle"
-                    ? <>is trying to <strong className="log-action">Embezzle (+{game.treasuryReserve} coins)</strong></>
-                    : actId === "assassinate"
-                      ? <>is trying to <strong className="log-action">Assassinate you</strong></>
-                      : <>is trying to <strong className="log-action">Steal from you</strong></>;
-                return (
-                  <div className="decision-panel decision-panel--prompt">
-                    <div className="decision-copy">
-                      <span className="decision-kicker">{t("blockOptions")}</span>
-                      <h3>
-                        <strong className="log-player">{actor?.name}</strong>{" "}
-                        {lang === "th" ? thPhrase : enPhrase}
-                      </h3>
-                      <p>
-                        {isFA
-                          ? (lang === "th" ? "อ้าง Duke เพื่อบล็อกไม่ให้รับ 2 เหรียญ หรือปล่อยผ่าน" : "Claim Duke to block the 2 coins, or allow it.")
-                          : (lang === "th" ? "เลือกบทบาทเพื่อบล็อก (อีกฝ่ายอาจท้าทายได้) หรือยอมให้ทำ" : "Claim a matching role to block (can be challenged), or allow it.")}
-                      </p>
-                    </div>
-                    <div className="decision-buttons">
-                      {pending.blockRoles.map((role) => {
-                        const holdsBlock = hiddenCards.some((c) => c.role === role);
-                        return (
-                          <button
-                            key={role}
-                            type="button"
-                            className={`button ${holdsBlock ? "button--primary" : "button--secondary"}`}
-                            onClick={() => onBlock("block", role)}
-                          >
-                            {t("block")} · {ROLES[role].name}
-                            <span className={`block-truth-chip${holdsBlock ? " is-truth" : ""}`}>
-                              {holdsBlock ? (lang === "th" ? "มีไพ่จริง ✓" : "Holding ✓") : (lang === "th" ? "บลัฟ" : "Bluff")}
-                            </span>
-                          </button>
-                        );
-                      })}
-                      <button type="button" className="button button--quiet" onClick={() => onBlock("allow")}>
-                        {t("allow")}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })()}
-    </>
+    <button type="button" className="details-toggle" aria-pressed={open} onClick={toggle}>
+      <AlignLeft size={16} aria-hidden="true" /> {m["turn.details"]()}
+    </button>
   );
 }
 
-function ChallengeResponsePanel({ game, viewerId, lang, t, onChallenge }: TurnResponsePanelProps) {
-  const pending = game.pending;
+/** Starts each new question on its heading, so it is read out and Tab goes on to the answers. */
+function useQuestionFocus(question: string) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus({ preventScroll: true }), [question]);
+  return heading;
+}
+
+/** The frame every answer shares: who is involved, what happened, then the choices. */
+function VerdictPanel({ game, playerId, tile, title, line, detail, role, children }: {
+  game: GameView;
+  playerId?: string | null;
+  tile?: number;
+  title: ReactNode;
+  line: ReactNode;
+  detail?: string;
+  role?: RoleId;
+  children: ReactNode;
+}) {
+  const seat = game.players.findIndex((player) => player.id === playerId);
+  const { open } = useContext(DetailsContext);
+  const heading = useQuestionFocus(`${playerId ?? ""} ${typeof title === "string" ? title : ""}`);
+  const lineId = useId();
   return (
-    <>
-{game.phase === "challenge" && pending && game.challengeRole && (() => {
-                const isBlock = game.challengeContext === "block";
-                const isEmbezzle = game.challengeContext === "embezzle";
-                const claimantId = isBlock ? pending.blockerId : pending.actorId;
-                const claimant = game.players.find((p) => p.id === claimantId);
-                const actor = game.players.find((p) => p.id === pending.actorId);
-                const target = pending.action.targetId ? game.players.find((p) => p.id === pending.action.targetId) : null;
-                const actId = pending.action.id;
-                const roleObj = ROLES[game.challengeRole];
-                const targetNameTh = target ? (target.id === viewerId ? "คุณ" : target.name) : "";
-                const targetNameEn = target ? (target.id === viewerId ? "you" : target.name) : "";
-                const actorOwnerTh = actor?.id === viewerId ? "ของคุณ" : `ของ ${actor?.name ?? ""}`;
-                const actorOwnerEn = actor?.id === viewerId ? "your" : `${actor?.name ?? ""}'s`;
-
-                const actionPhraseTh = isBlock
-                  ? actId === "foreignAid"
-                    ? <>บล็อก <strong className="log-action">เงินช่วยเหลือ</strong> {actorOwnerTh}</>
-                    : actId === "embezzle"
-                      ? <>บล็อก <strong className="log-action">การยักยอกคลังกลาง</strong> {actorOwnerTh}</>
-                      : actId === "assassinate"
-                        ? <>บล็อก <strong className="log-action">การลอบสังหาร</strong> {actorOwnerTh}</>
-                        : <>บล็อก <strong className="log-action">การขโมย</strong> {actorOwnerTh}</>
-                  : actId === "steal"
-                    ? <><strong className="log-action">ขโมยเหรียญ</strong> จาก <strong className="log-player">{targetNameTh}</strong></>
-                    : actId === "assassinate"
-                      ? <><strong className="log-action">ลอบสังหาร</strong> <strong className="log-player">{targetNameTh}</strong></>
-                      : actId === "examine"
-                        ? <><strong className="log-action">ตรวจไพ่</strong> ของ <strong className="log-player">{targetNameTh}</strong></>
-                        : actId === "taxes"
-                          ? <><strong className="log-action">เก็บภาษี (+3 เหรียญ)</strong></>
-                          : <><strong className="log-action">สลับไพ่</strong></>;
-
-                const actionPhraseEn = isBlock
-                  ? actId === "foreignAid"
-                    ? <>block {actorOwnerEn} <strong className="log-action">Foreign Aid</strong></>
-                    : actId === "embezzle"
-                      ? <>block {actorOwnerEn} <strong className="log-action">Embezzle</strong></>
-                      : actId === "assassinate"
-                        ? <>block {actorOwnerEn} <strong className="log-action">Assassination</strong></>
-                        : <>block {actorOwnerEn} <strong className="log-action">Steal</strong></>
-                  : actId === "steal"
-                    ? <><strong className="log-action">Steal</strong> from <strong className="log-player">{targetNameEn}</strong></>
-                    : actId === "assassinate"
-                      ? <><strong className="log-action">Assassinate</strong> <strong className="log-player">{targetNameEn}</strong></>
-                      : actId === "examine"
-                        ? <><strong className="log-action">Examine</strong> <strong className="log-player">{targetNameEn}</strong>'s card</>
-                        : actId === "taxes"
-                          ? <>collect <strong className="log-action">Tax (+3 coins)</strong></>
-                          : <><strong className="log-action">Exchange cards</strong></>;
-
-                return (
-                  <div className="decision-panel decision-panel--prompt">
-                    <div className="decision-copy">
-                      <span className="decision-kicker" style={{ color: isEmbezzle ? "var(--kicker-gold)" : roleColor(game.challengeRole) }}>
-                        {isEmbezzle
-                          ? (lang === "th" ? "ท้าทายการยักยอก · อ้างว่าไม่มี Duke" : "CHALLENGE EMBEZZLEMENT · CLAIMS NO DUKE")
-                          : `${isBlock ? t("block") : t("challenge")} · ${roleObj.name}`}
-                      </span>
-                      <h3>
-                        {isEmbezzle ? (
-                          lang === "th"
-                            ? <><strong className="log-player">{claimant?.name}</strong> อ้างว่าไม่มี Duke เพื่อยักยอกเหรียญ {game.treasuryReserve} เหรียญจากคลังกลาง</>
-                            : <><strong className="log-player">{claimant?.name}</strong> claims to have no Duke and embezzle {game.treasuryReserve} Reserve coins</>
-                        ) : (
-                          <>
-                            <strong className="log-player">{claimant?.name}</strong>{" "}
-                            {lang === "th" ? "อ้าง " : "claims "}
-                            <span className="log-role" style={{ "--role-color": roleColor(game.challengeRole) } as CSSProperties}>{roleObj.name}</span>{" "}
-                            {lang === "th" ? "เพื่อ " : "to "}
-                            {lang === "th" ? actionPhraseTh : actionPhraseEn}
-                          </>
-                        )}
-                      </h3>
-                      <p>
-                        {isEmbezzle
-                          ? (lang === "th"
-                              ? `ถ้ามี Duke ผู้กล่าวอ้างเสียไพ่ 1 ใบ · ถ้าไม่มี Duke ผู้กล่าวอ้างเลือกยอมเสียไพ่ หรือเปิดไพ่คว่ำทั้งหมดเพื่อสับและจั่วทดแทน ซึ่งทำให้คุณเสียไพ่ 1 ใบ`
-                              : `If they have Duke, ${claimant?.name ?? "they"} lose an influence. Without Duke, they may concede and lose one, or show and replace all hidden cards so you lose one.`)
-                          : lang === "th"
-                            ? `จับโกหกได้ → ${claimant?.name ?? "อีกฝ่าย"} เสียไพ่ 1 ใบ · ถ้ามีจริง → คุณเสียไพ่ 1 ใบ`
-                            : `If bluffing, ${claimant?.name ?? "they"} lose a card · If true, you lose one.`}
-                      </p>
-                    </div>
-                    <div className="decision-buttons">
-                      <button type="button" className="button button--danger" onClick={() => onChallenge("challenge")}>
-                        {t("challenge")}
-                      </button>
-                      <button type="button" className="button button--quiet" onClick={() => onChallenge("pass")}>
-                        {t("pass")}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })()}
-    </>
+    <section className="verdict-panel" style={role ? { "--role-color": roleColor(role) } as CSSProperties : undefined}>
+      <header className="verdict-heading">
+        {tile !== undefined
+          ? <span className="verdict-heading__art" aria-hidden="true" style={courtArtwork(tile)} />
+          : seat >= 0 && <HouseCrest seat={seat} damaged={game.players[seat].influence.some((card) => card.faceUp)} winner={false} />}
+        <div>
+          <h2 ref={heading} tabIndex={-1} aria-describedby={lineId}>{title}</h2>
+          <p id={lineId}>{line}</p>
+        </div>
+        <DetailsToggle />
+      </header>
+      {open && detail && <p className="verdict-detail">{detail}</p>}
+      {children}
+    </section>
   );
 }
 
-function EmbezzleResponsePanel({ game, viewerId, lang, onEmbezzleResponse }: TurnResponsePanelProps) {
-  const pending = game.pending;
+export function RolePortrait({ role, caption = ROLES[role].name, absent = false }: { role: RoleId; caption?: string; absent?: boolean }) {
   return (
-    <>
-{game.phase === "embezzleResponse" && game.currentChallenge?.context === "embezzle" && game.currentChallenge.claimantId === viewerId && (() => (
-                <div className="decision-panel decision-panel--stack">
-                  <div className="decision-copy">
-                    <span className="decision-kicker" style={{ color: "var(--kicker-gold)" }}>
-                      {lang === "th" ? "ตอบคำท้า Embezzle" : "ANSWER THE EMBEZZLE CHALLENGE"}
-                    </span>
-                    <h3>{lang === "th" ? "คุณไม่มี Duke จะเปิดไพ่หรือยอมแพ้คำท้า?" : "You have no Duke. Show your cards or concede?"}</h3>
-                    <p>
-                      {lang === "th"
-                        ? "เปิดไพ่คว่ำทั้งหมดเพื่อสับและจั่วทดแทน แล้วผู้ท้าทายจะเสียไพ่ 1 ใบและคุณรับเหรียญในคลังกลาง หรือยอมแพ้คำท้าและเสียไพ่ 1 ใบโดยไม่รับเหรียญ"
-                        : "Show all hidden cards to shuffle and replace them; the challenger then loses an influence and you take the Reserve. Or concede, lose an influence, and leave the Reserve untouched."}
-                    </p>
-                  </div>
-                  <div className="decision-buttons">
-                    <button type="button" className="button button--primary" onClick={() => onEmbezzleResponse("show")}>
-                      {lang === "th" ? "เปิดไพ่และยักยอก" : "Show cards and Embezzle"}
-                    </button>
-                    <button type="button" className="button button--danger" onClick={() => onEmbezzleResponse("concede")}>
-                      {lang === "th" ? "ยอมแพ้คำท้า" : "Concede the challenge"}
-                    </button>
-                  </div>
-                </div>
-              ))()}
-    </>
+    <figure className={`verdict-portrait${absent ? " is-absent" : ""}`} style={{ "--role-color": roleColor(role) } as CSSProperties}>
+      <img src={cardArt(role)} alt="" />
+      <figcaption>{caption}</figcaption>
+    </figure>
   );
 }
 
-function ProveResponsePanel({ game, lang, reduceMotion, hiddenCards, t, onProve }: TurnResponsePanelProps) {
-  const pending = game.pending;
+export const actionArt = (game: GameView, id: ActionId) => <span className="verdict-art" style={courtArtwork(actionTile(game, id))} />;
+const emblem = (kind: string) => <ChronicleBadge kind={kind} line="" />;
+
+/** The cracked crest of whoever loses a card. */
+function LossCrest({ game, id }: { game: GameView; id: string }) {
+  return <HouseCrest seat={game.players.findIndex((player) => player.id === id)} damaged winner={false} />;
+}
+
+/** One choice and what follows from it, in plain words. `detail` is the full sentence, shown on request. */
+type Outcome = { label: string; art: ReactNode; result: string; detail: string; tone?: "win" | "loss" };
+
+const youLose = (cards: number) => cards > 1 ? m["turn.you_lose_two"]() : m["turn.you_lose_one"]();
+
+function VerdictOutcomes({ rows }: { rows: Outcome[] }) {
+  const { open } = useContext(DetailsContext);
   return (
-    <>
-{game.phase === "prove" && game.currentChallenge && (() => {
-                const matching = hiddenCards.filter((c) => c.role === game.currentChallenge?.role);
-                return (
-                  <div className="decision-panel decision-panel--stack">
-                    <div className="decision-copy">
-                      <span className="decision-kicker">{t("revealProofTitle")} · {ROLES[game.currentChallenge.role].name}</span>
-                      <h3>{t("revealProofHint")}</h3>
-                      <p>{t("proveHint")}</p>
-                    </div>
-                    <div className="proof-options">
-                      {matching.map((card) => (
-                        <button key={card.index} type="button" className="proof-choice" onClick={() => onProve("prove", card.index)}>
-                          <RoleCard role={card.role} lang={lang} compact reduceMotion={reduceMotion} />
-                          <span>{t("prove")}</span>
-                        </button>
-                      ))}
-                      {matching.length === 0 && <p className="field-hint">{t("declineHint")}</p>}
-                    </div>
-                    <button type="button" className="button button--quiet" onClick={() => onProve("decline")}>
-                      {t("decline")}
-                    </button>
-                  </div>
-                );
-              })()}
-    </>
+    <ul className="verdict-outcomes">
+      {rows.map(({ label, art, result, detail, tone }, index) => (
+        <li key={index} className={tone && `is-${tone}`}>
+          <span className="verdict-outcomes__art" aria-hidden="true">{art}</span>
+          <small>{label}</small>
+          <strong>{result}</strong>
+          {open && <p>{detail}</p>}
+        </li>
+      ))}
+    </ul>
   );
 }
 
-function LoseInfluenceResponsePanel({ game, lang, reduceMotion, hiddenCards, onLoseInfluence }: TurnResponsePanelProps) {
-  const pending = game.pending;
+type Answer = { icon: string; label: ReactNode; tone: "quiet" | "primary" | "secondary" | "danger"; disabled?: boolean; onClick: () => void };
+
+/** The answers, always side by side at the bottom of the dialog. */
+function VerdictActions({ answers }: { answers: Answer[] }) {
   return (
-    <>
-{game.phase === "loseInfluence" && (() => {
-                const loss = game.loss;
-                const actor = game.players.find((p) => p.id === loss?.actorId);
-                const reasonTitle = loss?.reason === "coup"
-                  ? (lang === "th" ? `${actor?.name ?? "คู่แข่ง"} ทำรัฐประหารใส่คุณ` : `${actor?.name ?? "A rival"} launched a Coup on you`)
-                  : loss?.reason === "assassinate"
-                    ? (lang === "th" ? `${actor?.name ?? "คู่แข่ง"} ลอบสังหารคุณสำเร็จ` : `${actor?.name ?? "A rival"}'s Assassination succeeded`)
-                    : loss?.context === "embezzle" && loss.outcome === "embezzleHasDuke"
-                      ? (lang === "th" ? "คุณมี Duke คลังกลางจึงไม่ถูกยักยอก" : "You had the Duke; the Reserve stays untouched")
-                      : loss?.context === "embezzle" && loss.outcome === "challengerLost"
-                        ? (lang === "th" ? "ท้าทายผิด อีกฝ่ายไม่มี Duke และยักยอกสำเร็จ" : "Challenge failed — they had no Duke and embezzled")
-                    : loss?.context === "embezzle" && loss.outcome === "embezzleConceded"
-                      ? (lang === "th" ? "คุณยอมแพ้คำท้า คลังกลางจึงไม่ถูกยักยอก" : "You conceded the challenge; the Reserve stays untouched")
-                    : loss?.outcome === "challengerLost"
-                      ? (lang === "th" ? "คุณท้าทายผิด! อีกฝ่ายมีไพ่จริง" : "Challenge failed — they proved the card")
-                      : loss?.outcome === "claimantLost"
-                        ? (lang === "th" ? "คุณไม่พิสูจน์คำกล่าวอ้าง" : "You declined proof")
-                        : (lang === "th" ? "คุณต้องเสียไพ่ 1 ใบ" : "You lose an influence");
-                const subText = lang === "th"
-                  ? "เลือกไพ่ 1 ใบที่จะทิ้ง (ใบที่เลือกจะถูกหงายออกและใช้ไม่ได้อีก)"
-                  : "Choose 1 card to discard (it turns face-up and cannot be used again).";
-                return (
-                  <div className="decision-panel decision-panel--stack">
-                    <div className="decision-copy">
-                      <span className="decision-kicker" style={{ color: "var(--attack)" }}>
-                        {lang === "th" ? "เสียไพ่ 1 ใบ" : "LOSE AN INFLUENCE"}
-                      </span>
-                      <h3>{reasonTitle}</h3>
-                      <p>{subText}</p>
-                    </div>
-                    <div className="proof-options">
-                      {hiddenCards.map((card) => (
-                        <button key={card.index} type="button" className="proof-choice" onClick={() => onLoseInfluence(card.index)}>
-                          <RoleCard role={card.role} lang={lang} compact reduceMotion={reduceMotion} />
-                          <span className="proof-choice__cta">{lang === "th" ? "ทิ้งใบนี้" : "Discard"}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })()}
-    </>
+    <div className="verdict-footer" data-answers={answers.length}>
+      {answers.map(({ icon, label, tone, disabled, onClick }, index) => (
+        <button key={index} type="button" className={`button button--${tone}`} disabled={disabled} onClick={onClick}>
+          <span className="verdict-footer__art">{emblem(icon)}</span>
+          <span>{label}</span>
+        </button>
+      ))}
+    </div>
   );
 }
 
-function ExamineSelectResponsePanel({ game, viewerId, lang, reduceMotion, hiddenCards, onExamineSelect }: TurnResponsePanelProps) {
+function BlockResponsePanel({ game, viewerId, hiddenCards, t, onBlock }: TurnResponsePanelProps) {
   const pending = game.pending;
+  if (game.phase !== "block" || !pending) return null;
+
+  const actor = game.players.find((player) => player.id === pending.actorId);
+  const name = actor?.name ?? "";
+  const viewer = game.players.find((player) => player.id === viewerId);
+  const { phrase, caught, allowed } = pending.action.id === "assassinate"
+    ? { phrase: m["turn.block_assassinate"](), caught: m["turn.block_caught_assassinate"](), allowed: m["turn.block_allow_assassinate"]() }
+    : pending.action.id === "steal"
+      ? { phrase: m["turn.block_steal"](), caught: m["turn.block_caught"](), allowed: m["turn.block_allow_steal"]({ name, count: Math.min(2, viewer?.coins ?? 0) }) }
+      : { phrase: m["turn.block_foreign_aid"](), caught: m["turn.block_caught"](), allowed: m["turn.block_allow_foreign_aid"]({ name }) };
+
+  // A caught Contessa bluff costs a card, and the Assassination then takes another.
+  const caughtLoss = pending.action.id === "assassinate" ? Math.min(2, hiddenCards.length) : 1;
+  const claims = pending.blockRoles.map((role) => ({ role, held: hiddenCards.some((card) => card.role === role) }));
+  const real = claims.filter((claim) => claim.held);
+  const bluffs = claims.filter((claim) => !claim.held);
+  const blockLabel = (group: typeof claims) => m["turn.block_with"]({ role: group.map(({ role }) => ROLES[role].name).join(" / ") });
+  const stolen = Math.min(2, viewer?.coins ?? 0);
+  const allowOutcome: Outcome = {
+    label: t("allow"),
+    art: actionArt(game, pending.action.id),
+    detail: allowed,
+    ...(pending.action.id === "foreignAid"
+      ? { result: m["turn.they_gain_two"]({ name }) }
+      : pending.action.id === "assassinate"
+        ? { result: youLose(1), tone: "loss" }
+        : stolen > 0
+          ? { result: m["turn.you_lose_coins"]({ count: stolen }), tone: "loss" }
+          : { result: m["turn.no_coins_to_lose"]() }),
+  };
   return (
-    <>
-{game.phase === "examineSelect" && pending?.examine?.targetId === viewerId && (() => {
-                const actor = game.players.find((p) => p.id === pending.actorId);
-                return (
-                  <div className="decision-panel decision-panel--stack">
-                    <div className="decision-copy">
-                      <span className="decision-kicker" style={{ color: roleColor("inquisitor") }}>
-                        {ROLES.inquisitor.name} · {lang === "th" ? "เลือกไพ่ให้ตรวจ" : "CHOOSE A CARD TO SHOW"}
-                      </span>
-                      <h3>
-                        {lang === "th" ? `${actor?.name ?? "Inquisitor"} ขอให้คุณเลือกไพ่คว่ำหนึ่งใบ` : `${actor?.name ?? "The Inquisitor"} asks you to choose one hidden card`}
-                      </h3>
-                      <p>{lang === "th" ? "ไพ่ที่เลือกจะแสดงให้ Inquisitor ดูเป็นการส่วนตัว" : "Only the Inquisitor will see the selected card."}</p>
-                    </div>
-                    <div className="proof-options">
-                      {hiddenCards.map((card) => (
-                        <button key={card.index} type="button" className="proof-choice" onClick={() => onExamineSelect(card.index)}>
-                          <RoleCard role={card.role} lang={lang} compact reduceMotion={reduceMotion} />
-                          <span>{lang === "th" ? "เลือกใบนี้ให้ดู" : "Show this card"}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })()}
-    </>
+    <VerdictPanel game={game} playerId={pending.actorId} title={t("blockOptions")}
+      line={<><PlayerName game={game} id={pending.actorId} /> {m["turn.block_trying_to"]()} <strong className="log-action">{phrase}</strong></>}>
+      <div className="verdict-layout">
+        <div className="verdict-hand">
+          {claims.map(({ role }) => <RolePortrait key={role} role={role} />)}
+        </div>
+        <VerdictOutcomes rows={[
+          allowOutcome,
+          ...(real.length > 0 ? [{ label: blockLabel(real), art: emblem("proof"), result: m["turn.block_real_result"](), detail: m["turn.block_proven"](), tone: "win" } satisfies Outcome] : []),
+          ...(bluffs.length > 0 ? [{ label: blockLabel(bluffs), art: <LossCrest game={game} id={viewerId} />, result: caughtLoss > 1 ? m["turn.block_bluff_result_two"]() : m["turn.block_bluff_result"](), detail: caught, tone: "loss" } satisfies Outcome] : []),
+        ]} />
+      </div>
+      <VerdictActions answers={[
+        { icon: "quiet", label: t("allow"), tone: "quiet", onClick: () => onBlock("allow") },
+        ...claims.map(({ role, held }): Answer => ({
+          icon: "block", label: m["turn.block_with"]({ role: ROLES[role].name }), tone: held ? "primary" : "secondary", onClick: () => onBlock("block", role),
+        })),
+      ]} />
+    </VerdictPanel>
   );
 }
 
-function ExamineResponsePanel({ game, lang, reduceMotion, onExamine }: TurnResponsePanelProps) {
+/** How many copies of the claimed role the viewer can already account for. */
+function claimEvidence(game: GameView, hiddenCards: TurnResponsePanelProps["hiddenCards"], role: RoleId) {
+  const total = roleCopiesCount(game.players.length);
+  const revealed = game.players.flatMap((player) => player.influence).filter((card) => card.faceUp && card.role === role).length;
+  const mine = hiddenCards.filter((card) => card.role === role).length;
+  const cards = Array.from({ length: total }, (_, index) => index < revealed ? "revealed" : index < revealed + mine ? "mine" : "unseen");
+  const seen = Math.min(total, revealed + mine);
+  const detail = m["turn.evidence_detail"]({ role: ROLES[role].name, total, revealed, mine });
+  return seen === total
+    ? { cards, detail, certain: true, text: m["turn.evidence_all"]() }
+    : { cards, detail, certain: false, text: m["turn.evidence_seen"]({ seen, total }) };
+}
+
+function ChallengeResponsePanel({ game, viewerId, hiddenCards, t, onChallenge }: TurnResponsePanelProps) {
   const pending = game.pending;
+  const role = game.challengeRole;
+  if (game.phase !== "challenge" || !pending || !role) return null;
+
+  const isBlock = game.challengeContext === "block";
+  const isEmbezzle = game.challengeContext === "embezzle";
+  const claimantId = (isBlock ? pending.blockerId : pending.actorId) ?? "";
+  const name = game.players.find((player) => player.id === claimantId)?.name ?? m["turn.they"]();
+  const actor = game.players.find((player) => player.id === pending.actorId);
+  const targetId = pending.action.targetId ?? "";
+  const target = targetId === viewerId ? <strong className="log-player">{m["turn.you"]()}</strong> : <PlayerName game={game} id={targetId} />;
+  const actId = pending.action.id;
+  const roleName = ROLES[role].name;
+  const evidence = isEmbezzle ? null : claimEvidence(game, hiddenCards, role);
+  const actorOwner = actor?.id === viewerId ? m["turn.owner_yours"]() : m["turn.owner_player"]({ name: actor?.name ?? "" });
+  const blockAfter = m["turn.challenge_block_after"]({ owner: actorOwner });
+  const examineMid = m["turn.challenge_examine_mid"]();
+  const taxesPrefix = m["turn.challenge_taxes_prefix"]();
+
+  const blockActionName = actId === "foreignAid"
+    ? m["turn.challenge_block_foreign_aid"]()
+    : actId === "assassinate"
+      ? m["turn.challenge_block_assassinate"]()
+      : m["turn.challenge_block_steal"]();
+  const actionPhrase = isBlock
+    ? <>{m["turn.challenge_block_before"]({ owner: actorOwner })} <strong className="log-action">{blockActionName}</strong>{blockAfter && <> {blockAfter}</>}</>
+    : actId === "steal"
+      ? <><strong className="log-action">{m["turn.challenge_steal"]()}</strong> {m["turn.challenge_from"]()} {target}</>
+      : actId === "assassinate"
+        ? <><strong className="log-action">{m["turn.challenge_assassinate"]()}</strong> {target}</>
+        : actId === "examine"
+          ? <><strong className="log-action">{m["turn.challenge_examine"]()}</strong> {examineMid && <>{examineMid} </>}{target}{m["turn.challenge_examine_tail"]()}</>
+          : actId === "taxes"
+            ? <>{taxesPrefix && <>{taxesPrefix} </>}<strong className="log-action">{m["turn.challenge_taxes"]()}</strong></>
+            : <strong className="log-action">{m["turn.challenge_exchange"]()}</strong>;
+
   return (
-    <>
-{game.phase === "examine" && pending?.examine?.role && (() => {
-                const exTarget = game.players.find((p) => p.id === pending.examine!.targetId);
-                const exRole = pending.examine.role;
-                return (
-                  <div className="decision-panel decision-panel--stack">
-                    <div className="decision-copy">
-                      <span className="decision-kicker" style={{ color: roleColor("inquisitor") }}>
-                        {ROLES.inquisitor.name} · {lang === "th" ? "ตรวจไพ่คู่แข่ง" : "EXAMINE CARD"}
-                      </span>
-                      <h3>
-                        {lang === "th"
-                          ? `${exTarget?.name ?? ""} เปิดไพ่ ${ROLES[exRole].name} ให้คุณดู`
-                          : `${exTarget?.name ?? ""} showed you ${ROLES[exRole].name}`}
-                      </h3>
-                      <p>
-                        {lang === "th"
-                          ? "เลือกว่าจะคืนไพ่ใบนี้เข้ากองและบังคับให้จั่วใบใหม่ หรือคืนไพ่ใบเดิมให้เจ้าของ"
-                          : "Force them to shuffle this card back and draw a new one, or let them keep it."}
-                      </p>
-                    </div>
-                    <div className="draw-ritual-modal__revealed" style={{ marginInline: "auto" }}>
-                      <RoleCard role={exRole} lang={lang} compact reduceMotion={reduceMotion} />
-                    </div>
-                    <div className="decision-buttons">
-                      <button type="button" className="button button--primary" onClick={() => onExamine("forceSwap")}>
-                        {lang === "th" ? "สั่งเปลี่ยนไพ่ใบใหม่" : "Force swap"} <ArrowRight size={15} />
-                      </button>
-                      <button type="button" className="button button--quiet" onClick={() => onExamine("keep")}>
-                        {lang === "th" ? "ปล่อยให้เก็บไว้" : "Let them keep"}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })()}
-    </>
+    <VerdictPanel game={game} playerId={claimantId} role={role} detail={[evidence?.detail, m["turn.challenge_pass_result"]()].filter(Boolean).join(" ")}
+      title={isEmbezzle ? m["turn.challenge_embezzle_title"]() : isBlock ? m["turn.challenge_block_title"]() : m["turn.challenge_title"]()}
+      line={<>
+        <PlayerName game={game} id={claimantId} />{" "}
+        {isEmbezzle
+          ? m["turn.challenge_embezzle_claim"]({ count: game.treasuryReserve })
+          : <>{m["turn.challenge_claims"]()} <span className="log-role">{roleName}</span> {m["turn.challenge_to"]()} {actionPhrase}</>}
+      </>}>
+      <div className="verdict-layout">
+        <RolePortrait role={role} caption={isEmbezzle ? m["turn.challenge_no_duke"]() : roleName} absent={isEmbezzle} />
+        {evidence && (
+          <div className={`verdict-evidence${evidence.certain ? " is-certain" : ""}`}>
+            <div className="verdict-evidence__cards" aria-hidden="true">
+              {evidence.cards.map((kind, index) => (
+                <img key={index} className={`is-${kind}`} src={kind === "unseen" ? "assets/cards/card-back-coup-reformation-v2.webp" : cardArt(role)} alt="" />
+              ))}
+            </div>
+            <p>{evidence.text}</p>
+          </div>
+        )}
+        <VerdictOutcomes rows={[
+          {
+            label: isEmbezzle ? m["turn.short_has_duke"]({ name }) : m["turn.short_if_bluff"]({ name }),
+            art: <LossCrest game={game} id={claimantId} />,
+            result: m["turn.they_lose_one"]({ name }),
+            detail: isEmbezzle ? m["turn.challenge_duke_result"]({ name }) : isBlock ? m["turn.challenge_bluff_block"]({ name }) : m["turn.challenge_bluff_action"]({ name }),
+            tone: "win",
+          },
+          {
+            label: isEmbezzle ? m["turn.short_no_duke"]({ name }) : m["turn.short_if_real"]({ name }),
+            art: <LossCrest game={game} id={viewerId} />,
+            result: youLose(1),
+            detail: isEmbezzle ? m["turn.challenge_no_duke_result"]({ name }) : m["turn.challenge_true_result"](),
+            tone: "loss",
+          },
+        ]} />
+      </div>
+      <VerdictActions answers={[
+        { icon: "quiet", label: t("pass"), tone: "quiet", onClick: () => onChallenge("pass") },
+        { icon: "challenge", label: t("challenge"), tone: "danger", onClick: () => onChallenge("challenge") },
+      ]} />
+    </VerdictPanel>
   );
 }
 
-function ExchangeResponsePanel({ game, lang, reduceMotion, muted, hiddenCards, t, onExchange, keptPoolIndices, setKeptPoolIndices, hasDrawnExchange, setHasDrawnExchange, revealedDraws, setRevealedDraws }: TurnResponsePanelProps) {
+function EmbezzleResponsePanel({ game, viewerId, hiddenCards, onEmbezzleResponse }: TurnResponsePanelProps) {
+  const challenge = game.currentChallenge;
+  if (game.phase !== "embezzleResponse" || challenge?.context !== "embezzle" || challenge.claimantId !== viewerId) return null;
+
+  const name = game.players.find((player) => player.id === challenge.challengerId)?.name ?? "";
+  return (
+    <VerdictPanel game={game} playerId={challenge.challengerId} title={m["turn.embezzle_kicker"]()}
+      line={<><PlayerName game={game} id={challenge.challengerId} /> {m["turn.embezzle_challenged"]()}</>}>
+      <div className="verdict-layout">
+        <div className="verdict-hand">
+          {hiddenCards.map((card) => <RolePortrait key={card.index} role={card.role} />)}
+        </div>
+        <VerdictOutcomes rows={[
+          { label: m["turn.embezzle_concede"](), art: <LossCrest game={game} id={viewerId} />, result: youLose(1), detail: m["turn.embezzle_concede_result"](), tone: "loss" },
+          { label: m["turn.embezzle_show"](), art: <LossCrest game={game} id={challenge.challengerId} />, result: m["turn.they_lose_one"]({ name }), detail: `${m["turn.embezzle_show_result"]({ name, count: game.treasuryReserve })} ${m["turn.embezzle_redraw"]()}`, tone: "win" },
+        ]} />
+      </div>
+      <VerdictActions answers={[
+        { icon: "quiet", label: m["turn.embezzle_concede"](), tone: "quiet", onClick: () => onEmbezzleResponse("concede") },
+        { icon: "proof", label: m["turn.embezzle_show"](), tone: "primary", onClick: () => onEmbezzleResponse("show") },
+      ]} />
+    </VerdictPanel>
+  );
+}
+
+function ProveResponsePanel({ game, viewerId, hiddenCards, t, onProve }: TurnResponsePanelProps) {
+  const challenge = game.currentChallenge;
+  if (game.phase !== "prove" || !challenge) return null;
+
+  const { role, challengerId } = challenge;
+  const challengerName = game.players.find((player) => player.id === challengerId)?.name ?? "";
+  const matching = hiddenCards.filter((card) => card.role === role);
+  const name = ROLES[role].name;
+  const failedContessa = challenge.context === "block" && game.pending?.action.id === "assassinate";
+
+  return (
+    <VerdictPanel game={game} playerId={challengerId} role={role} title={t("revealProofTitle")}
+      line={<><PlayerName game={game} id={challengerId} /> {m["turn.proof_challenge"]({ role: name })}</>}>
+      <div className="verdict-layout">
+        <RolePortrait role={role} />
+        <VerdictOutcomes rows={[
+          { label: t("decline"), art: <LossCrest game={game} id={viewerId} />, result: youLose(failedContessa ? hiddenCards.length : 1), detail: failedContessa ? m["turn.proof_decline_assassinate"]() : m["turn.proof_decline"](), tone: "loss" },
+          ...(matching.length > 0 ? [{ label: m["turn.proof_show"]({ role: name }), art: <LossCrest game={game} id={challengerId} />, result: m["turn.they_lose_one"]({ name: challengerName }), detail: `${m["turn.proof_loss"]({ name: challengerName })} ${m["turn.proof_draw"]()}`, tone: "win" } satisfies Outcome] : []),
+        ]} />
+      </div>
+      <VerdictActions answers={[
+        { icon: "quiet", label: t("decline"), tone: "quiet", onClick: () => onProve("decline") },
+        ...matching.map((card): Answer => ({
+          icon: "proof",
+          label: `${m["turn.proof_show"]({ role: name })}${matching.length > 1 ? ` · ${m["turn.proof_slot"]({ slot: card.index + 1 })}` : ""}`,
+          tone: "primary",
+          onClick: () => onProve("prove", card.index),
+        })),
+      ]} />
+    </VerdictPanel>
+  );
+}
+
+/** Tapping a card here picks it, so what the card does sits behind its own button. */
+function InspectableChoice({ role, inspectable = true, onInspectRole, children }: {
+  role: RoleId;
+  inspectable?: boolean;
+  onInspectRole: (role: RoleId) => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="choice-slot">
+      {children}
+      {inspectable && (
+        <button type="button" className="choice-slot__info" aria-label={m["role_card.inspect"]({ role: ROLES[role].name })} onClick={() => onInspectRole(role)}>
+          <Info size={18} aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function CardChoices({ cards, lang, reduceMotion, tone, label, onChoose, onInspectRole }: {
+  cards: HiddenCard[];
+  lang: Lang;
+  reduceMotion: boolean;
+  tone: "danger" | "primary";
+  label: (role: string) => string;
+  onChoose: (slotIndex: number) => void;
+  onInspectRole: (role: RoleId) => void;
+}) {
+  return (
+    <div className="verdict-cards">
+      {cards.map((card) => (
+        <InspectableChoice key={card.index} role={card.role} onInspectRole={onInspectRole}>
+          <button type="button" className="proof-choice" onClick={() => onChoose(card.index)}>
+            <RoleCard role={card.role} lang={lang} compact showAbility={false} reduceMotion={reduceMotion} />
+            <span className={`button button--${tone}`}>{label(ROLES[card.role].name)}</span>
+          </button>
+        </InspectableChoice>
+      ))}
+    </div>
+  );
+}
+
+/** Who cost the viewer this card. Losing to one's own Embezzle claim has no culprit the view still names. */
+function lossCulprit(game: GameView): string | null {
+  const loss = game.loss;
+  if (loss?.reason) return loss.actorId;
+  if (loss?.outcome === "claimantLost") return loss.challengerId ?? null;
+  if (loss?.outcome !== "challengerLost") return null;
+  return (loss.context === "block" ? game.pending?.blockerId : loss.actorId) ?? null;
+}
+
+function LoseInfluenceResponsePanel({ game, viewerId, lang, reduceMotion, hiddenCards, onLoseInfluence, onInspectRole }: TurnResponsePanelProps) {
+  if (game.phase !== "loseInfluence") return null;
+
+  const loss = game.loss;
+  const actorName = game.players.find((player) => player.id === loss?.actorId)?.name ?? m["turn.rival"]();
+  const embezzle = loss?.context === "embezzle";
+  const caughtRole = loss?.outcome === "claimantLost" && !hiddenCards.some((card) => card.role === loss.role) ? loss.role : undefined;
+  const challengerName = game.players.find((player) => player.id === loss?.challengerId)?.name ?? m["turn.rival"]();
+  const title = loss?.reason === "coup"
+    ? m["turn.loss_coup"]({ name: actorName })
+    : loss?.reason === "assassinate"
+      ? m["turn.loss_assassinate"]({ name: actorName })
+      : loss?.outcome === "embezzleHasDuke"
+        ? m["turn.loss_embezzle_has_duke"]()
+        : loss?.outcome === "embezzleConceded"
+          ? m["turn.loss_embezzle_conceded"]()
+          : loss?.outcome === "challengerLost"
+            ? embezzle ? m["turn.loss_embezzle_challenger_lost"]() : m["turn.loss_challenger_lost"]()
+            : loss?.outcome === "claimantLost"
+              ? caughtRole ? m["turn.loss_caught"]({ name: challengerName, role: ROLES[caughtRole].name }) : m["turn.loss_claimant_lost"]()
+              : m["turn.loss_default"]();
+  const lastCard = hiddenCards.length === 1;
+  const assassinationContinues = loss?.outcome === "claimantLost" && loss.context === "block" && game.pending?.action.id === "assassinate";
+
+  return (
+    <VerdictPanel game={game} playerId={lossCulprit(game) ?? viewerId} title={title} line={lastCard ? m["turn.loss_last"]() : m["turn.loss_sub"]()}
+      detail={lastCard ? m["turn.loss_eliminated"]() : m["turn.loss_detail"]()}>
+      <CardChoices cards={hiddenCards} lang={lang} reduceMotion={reduceMotion} tone="danger"
+        label={(role) => m["turn.loss_discard"]({ role })} onChoose={onLoseInfluence} onInspectRole={onInspectRole} />
+      {assassinationContinues && !lastCard && <p className="verdict-note is-loss">{m["turn.loss_assassination_continues"]()}</p>}
+    </VerdictPanel>
+  );
+}
+
+function ExamineSelectResponsePanel({ game, viewerId, lang, reduceMotion, hiddenCards, onExamineSelect, onInspectRole }: TurnResponsePanelProps) {
+  const pending = game.pending;
+  if (game.phase !== "examineSelect" || pending?.examine?.targetId !== viewerId) return null;
+  return (
+    <VerdictPanel game={game} playerId={pending.actorId} title={m["turn.examine_select_kicker"]()} detail={m["turn.examine_select_hint"]()}
+      line={<><PlayerName game={game} id={pending.actorId} /> {m["turn.examine_select_title"]()}</>}>
+      <CardChoices cards={hiddenCards} lang={lang} reduceMotion={reduceMotion} tone="primary"
+        label={(role) => m["turn.examine_select_show"]({ role })} onChoose={onExamineSelect} onInspectRole={onInspectRole} />
+    </VerdictPanel>
+  );
+}
+
+function ExamineResponsePanel({ game, onExamine }: TurnResponsePanelProps) {
+  const examine = game.pending?.examine;
+  if (game.phase !== "examine" || !examine?.role) return null;
+
+  const name = game.players.find((player) => player.id === examine.targetId)?.name ?? "";
+  return (
+    <VerdictPanel game={game} playerId={examine.targetId} role={examine.role} title={m["turn.examine_kicker"]()} detail={m["turn.examine_detail"]({ name })}
+      line={<><PlayerName game={game} id={examine.targetId} /> {m["turn.examine_title"]({ role: ROLES[examine.role].name })}</>}>
+      <div className="verdict-layout">
+        <RolePortrait role={examine.role} />
+      </div>
+      <VerdictActions answers={[
+        { icon: "quiet", label: m["turn.examine_keep"](), tone: "quiet", onClick: () => onExamine("keep") },
+        { icon: "choose", label: m["turn.examine_force_swap"](), tone: "primary", onClick: () => onExamine("forceSwap") },
+      ]} />
+    </VerdictPanel>
+  );
+}
+
+function ExchangeResponsePanel({ game, onInspectRole, lang, reduceMotion, muted, hiddenCards, t, onExchange, keptPoolIndices, setKeptPoolIndices, hasDrawnExchange, setHasDrawnExchange, revealedDraws, setRevealedDraws }: TurnResponsePanelProps) {
   const pending = game.pending;
   // The drawn cards wait face down until tapped. Decode their portraits up front, so the art is
   // there on the first frame a card turns face up instead of popping in a few frames late.
@@ -676,7 +801,6 @@ function ExchangeResponsePanel({ game, lang, reduceMotion, muted, hiddenCards, t
 {game.phase === "exchange" && pending?.draw && (() => {
                 const needCount = hiddenCards.length;
                 const drawCount = pending.draw.length;
-                const exchangeRole = game.reformation ? ROLES.inquisitor : ROLES.ambassador;
                 const poolCards: { key: number; role: RoleId; isDrawn: boolean; drawIdx?: number }[] = [
                   ...hiddenCards.map((c, i) => ({ key: i, role: c.role, isDrawn: false })),
                   ...pending.draw.map((role, i) => ({ key: hiddenCards.length + i, role, isDrawn: true, drawIdx: i })),
@@ -691,28 +815,19 @@ function ExchangeResponsePanel({ game, lang, reduceMotion, muted, hiddenCards, t
                   });
                 };
                 return (
-                  <div className="decision-panel decision-panel--stack decision-panel--exchange">
-                    <div className="decision-copy">
-                      <span className="decision-kicker">{exchangeRole.name} · {t("chooseSwap")}</span>
-                      <h3>{hasDrawnExchange
-                        ? (lang === "th" ? `จั่วไพ่ ${drawCount} ใบจากกองกลางแล้ว` : `Drew ${drawCount} card${drawCount === 1 ? "" : "s"} from the Court deck`)
-                        : (lang === "th" ? `กดสุ่มจั่วไพ่ ${drawCount} ใบจากกองกลาง` : `Draw ${drawCount} card${drawCount === 1 ? "" : "s"} from the Court deck`)}</h3>
-                      <p>
-                        {!hasDrawnExchange
-                          ? (lang === "th" ? `กดที่กองไพ่เพื่อสุ่มจั่ว ${drawCount} ใบ จากนั้นแตะพลิกเปิดดูเองทีละใบ` : `Click the deck to draw ${drawCount} random card${drawCount === 1 ? "" : "s"}, then flip them yourself.`)
+                  <VerdictPanel
+                    game={game}
+                    tile={game.reformation ? 11 : actionTiles.exchange}
+                    detail={m["turn.exchange_detail"]()}
+                    title={hasDrawnExchange
+                        ? (drawCount === 1 ? m["turn.exchange_drew_one"]({ count: drawCount }) : m["turn.exchange_drew_other"]({ count: drawCount }))
+                        : (drawCount === 1 ? m["turn.exchange_draw_title_one"]({ count: drawCount }) : m["turn.exchange_draw_title_other"]({ count: drawCount }))}
+                    line={!hasDrawnExchange
+                          ? (drawCount === 1 ? m["turn.exchange_draw_hint_one"]({ count: drawCount }) : m["turn.exchange_draw_hint_other"]({ count: drawCount }))
                           : !allDrawsFlipped
-                            ? (lang === "th"
-                                ? (drawCount === 1
-                                    ? "แตะพลิกเปิดดูไพ่ที่จั่วมาก่อน แล้วค่อยเลือกเก็บไพ่ที่ต้องการ"
-                                    : `แตะพลิกเปิดดูไพ่ ${drawCount} ใบที่จั่วมาก่อน แล้วค่อยเลือกเก็บไพ่ที่ต้องการ`)
-                                : (drawCount === 1
-                                    ? "Tap to flip the drawn card first, then pick which cards to keep."
-                                    : `Tap to flip all ${drawCount} drawn cards first, then pick which cards to keep.`))
-                            : (lang === "th"
-                                ? `เลือกเก็บไว้ ${needCount} ใบจากทั้งหมด ${poolCards.length} ใบ (เลือกแล้ว ${keptPoolIndices.length} / ${needCount})`
-                                : `Pick ${needCount} of ${poolCards.length} cards to keep (${keptPoolIndices.length} / ${needCount} selected)`)}
-                      </p>
-                    </div>
+                            ? (drawCount === 1 ? m["turn.exchange_flip_hint_one"]() : m["turn.exchange_flip_hint_other"]({ count: drawCount }))
+                            : m["turn.exchange_pick_hint"]({ need: needCount })}
+                  >
                     {!hasDrawnExchange ? (
                       <div className="deck-draw-stage">
                         <button
@@ -732,8 +847,7 @@ function ExchangeResponsePanel({ game, lang, reduceMotion, muted, hiddenCards, t
                             <span className="holo-sheen" aria-hidden="true" />
                             <span className="holo-glare" aria-hidden="true" />
                             <span className="deck-back-card__crest"><Crown size={24} /></span>
-                            <strong>{lang === "th" ? `กดสุ่มจั่วไพ่ ${drawCount} ใบ` : `Draw ${drawCount} card${drawCount === 1 ? "" : "s"}`}</strong>
-                            <small>{lang === "th" ? "สำรับกองกลาง" : "Court deck"}</small>
+                            <strong>{drawCount === 1 ? m["turn.exchange_deck_draw_one"]({ count: drawCount }) : m["turn.exchange_deck_draw_other"]({ count: drawCount })}</strong>
                           </span>
                         </button>
                       </div>
@@ -742,16 +856,18 @@ function ExchangeResponsePanel({ game, lang, reduceMotion, muted, hiddenCards, t
                         {poolCards.map((item) => {
                           const picked = keptPoolSet.has(item.key);
                           const label = picked
-                            ? (lang === "th" ? `เก็บไว้ ✓ · ${ROLES[item.role].name}` : `Keep ✓ · ${ROLES[item.role].name}`)
+                            ? m["turn.exchange_keep"]({ role: ROLES[item.role].name })
                             : item.isDrawn
-                              ? (lang === "th" ? `จั่วใหม่ · ${ROLES[item.role].name}` : `New · ${ROLES[item.role].name}`)
-                              : (lang === "th" ? `ในมือ · ${ROLES[item.role].name}` : `In hand · ${ROLES[item.role].name}`);
+                              ? m["turn.exchange_new"]({ role: ROLES[item.role].name })
+                              : m["turn.exchange_in_hand"]({ role: ROLES[item.role].name });
                           if (!item.isDrawn || item.drawIdx === undefined) {
                             return (
-                              <button key={item.key} type="button" className={`proof-choice${picked ? " is-picked" : ""}`} aria-pressed={picked} disabled={!allDrawsFlipped} onClick={() => toggleKeep(item.key)}>
-                                <RoleCard role={item.role} lang={lang} compact reduceMotion={reduceMotion} />
-                                <span>{label}</span>
-                              </button>
+                              <InspectableChoice key={item.key} role={item.role} onInspectRole={onInspectRole}>
+                                <button type="button" className={`proof-choice${picked ? " is-picked" : ""}`} aria-pressed={picked} disabled={!allDrawsFlipped} onClick={() => toggleKeep(item.key)}>
+                                  <RoleCard role={item.role} lang={lang} compact showAbility={false} reduceMotion={reduceMotion} />
+                                  <span>{label}</span>
+                                </button>
+                              </InspectableChoice>
                             );
                           }
                           // A drawn card is one rigid card with two faces: tapping turns it over in place,
@@ -759,68 +875,67 @@ function ExchangeResponsePanel({ game, lang, reduceMotion, muted, hiddenCards, t
                           const drawIndex = item.drawIdx;
                           const revealed = Boolean(revealedDraws[drawIndex]);
                           return (
-                            <button
-                              key={item.key}
-                              type="button"
-                              className={`proof-choice exchange-draw${revealed ? " is-flipped" : ""}${picked ? " is-picked" : ""}`}
-                              data-no-tap={revealed ? undefined : true}
-                              aria-pressed={revealed ? picked : undefined}
-                              disabled={revealed && !allDrawsFlipped}
-                              onClick={() => {
-                                if (revealed) {
-                                  toggleKeep(item.key);
-                                  return;
-                                }
-                                playCue("reveal", muted);
-                                setRevealedDraws((prev) => ({ ...prev, [drawIndex]: true }));
-                              }}
-                            >
-                              <span className="exchange-flip">
-                                <span className="exchange-flip__inner">
-                                  <span className="exchange-flip__face exchange-flip__face--back" aria-hidden={revealed}>
-                                    <span
-                                      className="deck-back-card deck-back-card--inline holo-card"
-                                      onPointerMove={(e) => holoPointerMove(e, reduceMotion || revealed)}
-                                      onPointerLeave={holoPointerLeave}
-                                    >
-                                      <span className="holo-sheen" aria-hidden="true" />
-                                      <span className="holo-glare" aria-hidden="true" />
-                                      <span className="deck-back-card__crest"><Crown size={20} /></span>
-                                      <span className="deck-back-card__label">{lang === "th" ? "แตะเพื่อพลิกไพ่" : "Tap to flip"}</span>
+                            <InspectableChoice key={item.key} role={item.role} inspectable={revealed} onInspectRole={onInspectRole}>
+                              <button
+                                type="button"
+                                className={`proof-choice exchange-draw${revealed ? " is-flipped" : ""}${picked ? " is-picked" : ""}`}
+                                data-no-tap={revealed ? undefined : true}
+                                aria-pressed={revealed ? picked : undefined}
+                                // Not `disabled`: that would throw away the keyboard focus the moment the card turns over.
+                                aria-disabled={revealed && !allDrawsFlipped}
+                                onClick={() => {
+                                  if (revealed) {
+                                    if (allDrawsFlipped) toggleKeep(item.key);
+                                    return;
+                                  }
+                                  playCue("reveal", muted);
+                                  setRevealedDraws((prev) => ({ ...prev, [drawIndex]: true }));
+                                }}
+                              >
+                                <span className="exchange-flip">
+                                  <span className="exchange-flip__inner">
+                                    <span className="exchange-flip__face exchange-flip__face--back" aria-hidden={revealed}>
+                                      <span
+                                        className="deck-back-card deck-back-card--inline holo-card"
+                                        onPointerMove={(e) => holoPointerMove(e, reduceMotion || revealed)}
+                                        onPointerLeave={holoPointerLeave}
+                                      >
+                                        <span className="holo-sheen" aria-hidden="true" />
+                                        <span className="holo-glare" aria-hidden="true" />
+                                        <span className="deck-back-card__crest"><Crown size={20} /></span>
+                                        <span className="deck-back-card__label">{m["turn.exchange_tap_to_flip"]()}</span>
+                                      </span>
+                                      <span className="exchange-flip__foot" aria-hidden="true" />
                                     </span>
-                                    <span className="exchange-flip__foot" aria-hidden="true" />
-                                  </span>
-                                  <span className="exchange-flip__face exchange-flip__face--front" aria-hidden={!revealed}>
-                                    <RoleCard role={item.role} lang={lang} compact reduceMotion={reduceMotion} />
+                                    <span className="exchange-flip__face exchange-flip__face--front" aria-hidden={!revealed}>
+                                      <RoleCard role={item.role} lang={lang} compact showAbility={false} reduceMotion={reduceMotion} />
+                                    </span>
                                   </span>
                                 </span>
-                              </span>
-                              <span className="exchange-tag">
-                                <span className="exchange-tag__back" aria-hidden={revealed}>{lang === "th" ? "ไพ่ที่จั่ว · แตะเปิด" : "Drawn · Tap to flip"}</span>
-                                <span className="exchange-tag__front" aria-hidden={!revealed}>{label}</span>
-                              </span>
-                            </button>
+                                <span className="exchange-tag">
+                                  <span className="exchange-tag__back" aria-hidden={revealed}>{m["turn.exchange_drawn_tag"]()}</span>
+                                  <span className="exchange-tag__front" aria-hidden={!revealed}>{label}</span>
+                                </span>
+                              </button>
+                            </InspectableChoice>
                           );
                         })}
                       </div>
                     )}
-                    <div className="decision-buttons">
-                      <button type="button" className="button button--quiet" onClick={() => onExchange(null)}>
-                        {t("keepCurrent")}
-                      </button>
-                      <button
-                        type="button"
-                        className="button button--primary"
-                        disabled={!hasDrawnExchange || !allDrawsFlipped || keptPoolIndices.length !== needCount}
-                        onClick={() => {
+                    <VerdictActions answers={[
+                      { icon: "quiet", label: t("keepCurrent"), tone: "quiet", onClick: () => onExchange(null) },
+                      {
+                        icon: "choose",
+                        label: `${t("finishSwap")} (${keptPoolIndices.length}/${needCount})`,
+                        tone: "primary",
+                        disabled: !hasDrawnExchange || !allDrawsFlipped || keptPoolIndices.length !== needCount,
+                        onClick: () => {
                           const keepRoles = selectKeptRoles(keptPoolIndices, poolCards, needCount);
                           if (keepRoles) onExchange({ keepRoles });
-                        }}
-                      >
-                        {t("finishSwap")} ({keptPoolIndices.length}/{needCount}) <ArrowRight size={16} />
-                      </button>
-                    </div>
-                  </div>
+                        },
+                      },
+                    ]} />
+                  </VerdictPanel>
                 );
               })()}
     </>
@@ -829,7 +944,7 @@ function ExchangeResponsePanel({ game, lang, reduceMotion, muted, hiddenCards, t
 
 type TurnInfluence = { index: number; role: RoleId; faceUp: boolean };
 
-function TurnHeader({ game, hand, handCoins, isMyAction, effectiveAction, blockRoles, t, reduceMotion, turnDeadline, onMinimize, onInspectRole, isAssassinateThreat }: {
+function TurnHeader({ game, hand, handCoins, isMyAction, effectiveAction, blockRoles, t, turnDeadline, onMinimize, onInspectRole, isAssassinateThreat }: {
   game: GameView;
   hand?: GameView["players"][number];
   handCoins: number;
@@ -837,7 +952,6 @@ function TurnHeader({ game, hand, handCoins, isMyAction, effectiveAction, blockR
   effectiveAction: TurnAvailableAction;
   blockRoles: Set<RoleId>;
   t: (key: string) => string;
-  reduceMotion: boolean;
   turnDeadline: number | null;
   onMinimize: () => void;
   onInspectRole: (role: RoleId) => void;
@@ -849,7 +963,7 @@ function TurnHeader({ game, hand, handCoins, isMyAction, effectiveAction, blockR
       {isAssassinateThreat && <div className="turn-modal__slash" aria-hidden="true" />}
       <div className="turn-modal__bar">
         <div className="turn-modal__summary">
-          <span className="hand-coins"><Coin3D size={24} reduceMotion={reduceMotion} /><b>{handCoins}</b></span>
+          <span className="hand-coins"><SunCoin size={22} /><b>{handCoins}</b></span>
           <div className="turn-modal__pills">
             {influences.map((card) => {
               const isMatching = !card.faceUp && (
@@ -866,8 +980,7 @@ function TurnHeader({ game, hand, handCoins, isMyAction, effectiveAction, blockR
                   onClick={() => onInspectRole(card.role)}
                   title={`${t("inspectCard")}: ${ROLES[card.role].name}`}
                 >
-                  <img className="turn-modal__thumb" src={`assets/cards/${card.role === "inquisitor" ? "inquisitor-reformation" : card.role}.webp`} alt="" aria-hidden="true" />
-                  <RoleInsignia role={card.role} />
+                  <img className="turn-modal__thumb" src={cardArt(card.role)} alt="" aria-hidden="true" />
                   <span>{ROLES[card.role].name}</span>
                 </button>
               );
@@ -884,13 +997,12 @@ function TurnHeader({ game, hand, handCoins, isMyAction, effectiveAction, blockR
 }
 
 function FactionChoice({ lang, reduceMotion, onChooseFaction }: { lang: Lang; reduceMotion: boolean; onChooseFaction: (faction: FactionId) => void }) {
-  const th = lang === "th";
-  const card = (faction: FactionId, label: string, color: string, thLabel: string) => (
+  const heading = useQuestionFocus("faction");
+  const card = (faction: FactionId, label: string, color: string, subLabel: string) => (
     <button
       type="button"
       className={`allegiance-choice-card allegiance-choice-card--${faction === "loyalist" ? "loyalist" : "reformist"} holo-card`}
       style={{ "--role-color": color } as CSSProperties}
-      aria-label={th ? `เลือกฝ่าย ${label}` : `Choose the ${label} faction`}
       onPointerDown={(event) => holoPointerMove(event, reduceMotion)}
       onPointerMove={(event) => holoPointerMove(event, reduceMotion)}
       onPointerUp={holoPointerLeave}
@@ -903,7 +1015,7 @@ function FactionChoice({ lang, reduceMotion, onChooseFaction }: { lang: Lang; re
       <span className="holo-glare" aria-hidden="true" />
       <span className="allegiance-choice-card__caption">
         <span className="allegiance-choice-card__title">{label}</span>
-        {th && <small>{thLabel}</small>}
+        {subLabel && <small>{subLabel}</small>}
       </span>
     </button>
   );
@@ -911,12 +1023,12 @@ function FactionChoice({ lang, reduceMotion, onChooseFaction }: { lang: Lang; re
     <section className="decision-panel decision-panel--stack decision-panel--allegiance">
       <div className="decision-copy">
         <span className="decision-kicker" style={{ color: "var(--kicker-gold)" }}>REFORMATION · ALLEGIANCE</span>
-        <h2>{th ? "เลือกฝ่ายเริ่มต้น" : "Choose your allegiance"}</h2>
-        <p>{th ? "คุณเป็นผู้เล่นคนแรก เลือก Loyalist หรือ Reformist แล้วผู้เล่นที่เหลือจะสลับฝ่ายตามลำดับ" : "As the first player, choose Loyalist or Reformist. The remaining players will alternate factions in turn order."}</p>
+        <h2 ref={heading} tabIndex={-1}>{m["turn.faction_title"]()}</h2>
+        <p>{m["turn.faction_hint"]()}</p>
       </div>
       <div className="decision-buttons allegiance-choice-grid">
-        {card("loyalist", "Loyalist", factionColor("loyalist"), "ฝ่ายผู้ภักดี")}
-        {card("reformist", "Reformist", factionColor("reformist"), "ฝ่ายปฏิรูป")}
+        {card("loyalist", "Loyalist", factionColor("loyalist"), m["turn.faction_loyalist_sub"]())}
+        {card("reformist", "Reformist", factionColor("reformist"), m["turn.faction_reformist_sub"]())}
       </div>
     </section>
   );
@@ -971,17 +1083,40 @@ export function TurnModal({
 }) {
   const {
     keptPoolIndices, setKeptPoolIndices, hasDrawnExchange, setHasDrawnExchange, revealedDraws, setRevealedDraws,
-    t, hand, handCoins, isMyAction, forced, availableActions, getActionTargets, getActionCost, isActionUnavailable,
+    t, hand, handCoins, isMyAction, forced, availableActions, getActionCost, isActionUnavailable,
     effectiveAction, targetNeeded, rivals, validTarget, isAssassinateThreat, isCoupThreat, threatClass, pending,
     hiddenCards, blockRoles,
   } = useTurnModel({ game, viewerId, lang, selectedAction, selectedTarget, muted });
 
+  const [targetStep, setTargetStep] = useState(Boolean(selectedTarget));
+  const [detailsOpen, setDetailsOpen] = useState(() => localStorage.getItem("court-details") === "true");
+  const toggleDetails = () => {
+    localStorage.setItem("court-details", String(!detailsOpen));
+    setDetailsOpen(!detailsOpen);
+  };
+  const picking = isMyAction && targetNeeded && targetStep;
+  const body = useRef<HTMLDivElement>(null);
+  const previousStep = useRef(picking);
+  useEffect(() => {
+    if (previousStep.current === picking) return;
+    previousStep.current = picking;
+    const panel = body.current;
+    if (!panel) return;
+    panel.scrollTop = 0;
+    panel.querySelector<HTMLElement>(picking ? ".target-picker__nav button" : ".action-card.is-selected")?.focus();
+  }, [picking]);
+
+  function backToActions() {
+    onSelectTarget("");
+    setTargetStep(false);
+  }
+
   return (
     <ModalDialog
       className={`turn-modal is-entering ${threatClass}`}
-      label={isMyAction ? t("chooseAction") : t("yourTurn")}
+      label={picking ? t("target") : isMyAction ? t("chooseAction") : t("yourTurn")}
       backdrop={isAssassinateThreat || isCoupThreat ? "danger" : "default"}
-      onDismiss={onMinimize}
+      onDismiss={picking ? backToActions : onMinimize}
     >
         <TurnHeader
           game={game}
@@ -991,21 +1126,24 @@ export function TurnModal({
           effectiveAction={effectiveAction}
           blockRoles={blockRoles}
           t={t}
-          reduceMotion={reduceMotion}
           turnDeadline={turnDeadline}
           onMinimize={onMinimize}
           onInspectRole={onInspectRole}
           isAssassinateThreat={isAssassinateThreat}
         />
 
-        <div className="turn-modal__body">
+        <DetailsContext value={{ open: detailsOpen, toggle: toggleDetails }}>
+        <div className="turn-modal__body" ref={body}>
           {game.phase === "chooseFaction" && game.currentResponderId === viewerId ? (
             <FactionChoice lang={lang} reduceMotion={reduceMotion} onChooseFaction={onChooseFaction} />
+          ) : picking ? (
+            <TargetPanel game={game} lang={lang} effectiveAction={effectiveAction} rivals={rivals}
+              validTarget={validTarget} t={t} onBack={backToActions}
+              onSelectTarget={onSelectTarget} onDeclare={onDeclare} />
           ) : isMyAction ? (
             <ActionPanel
               game={game}
               lang={lang}
-              reduceMotion={reduceMotion}
               forced={forced}
               handCoins={handCoins}
               availableActions={availableActions}
@@ -1013,18 +1151,19 @@ export function TurnModal({
               t={t}
               getActionCost={getActionCost}
               isActionUnavailable={isActionUnavailable}
-              getActionTargets={getActionTargets}
-              validTarget={validTarget}
               targetNeeded={targetNeeded}
-              rivals={rivals}
               hiddenCards={hiddenCards}
               onSelectAction={onSelectAction}
-              onSelectTarget={onSelectTarget}
+              onOpenTargets={(id) => {
+                onSelectAction(id);
+                setTargetStep(true);
+              }}
               onDeclare={onDeclare}
             />
           ) : (
             <TurnResponsePanel
               game={game}
+              onInspectRole={onInspectRole}
               viewerId={viewerId}
               lang={lang}
               reduceMotion={reduceMotion}
@@ -1048,6 +1187,7 @@ export function TurnModal({
             />
           )}
         </div>
+        </DetailsContext>
     </ModalDialog>
   );
 }
