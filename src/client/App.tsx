@@ -73,6 +73,7 @@ import { CardTrackerBar } from "./components/CardTrackerBar";
 import { Coin3D } from "./components/Coin3D";
 import { DealOverlay } from "./components/DealOverlay";
 import { MediaStrip, type MediaPlayerInfo } from "./components/MediaStrip";
+import { WhatsNew } from "./components/WhatsNew";
 import { ModalDialog } from "./components/ModalDialog";
 import { classifyLog, renderLogTokens } from "./logFormat";
 import { PlayerHistoryModal } from "./components/PlayerHistoryModal";
@@ -2197,6 +2198,7 @@ function MainMenu({
           <div className="menu-actions">
             {!showRules && <GalleryGuide key={lang + soloReformation} lang={lang} expanded={soloReformation} />}
             <button type="button" className="text-button" onClick={() => setShowRules(true)}>{t("openRules")}</button>
+            <WhatsNew lang={lang} />
             <a className="menu-scroll-link" href="#court-cards">{th ? "ดูไพ่ตัวละคร" : "View cards"} <span aria-hidden="true">↓</span></a>
           </div>
         </div>
