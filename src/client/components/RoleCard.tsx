@@ -4,54 +4,17 @@ import { applyHoloAtPoint, clearHoloTilt } from "../gyro";
 import { roleColor } from "../theme";
 import { Reserve3D } from "./Reserve3D";
 
+const emblemPositions: Record<RoleId, string> = {
+  duke: "0% 0%",
+  assassin: "50% 0%",
+  captain: "100% 0%",
+  ambassador: "0% 100%",
+  contessa: "50% 100%",
+  inquisitor: "100% 100%",
+};
+
 export function RoleInsignia({ role }: { role: RoleId }) {
-  const paths: Record<RoleId, React.ReactNode> = {
-    duke: (
-      <>
-        <path d="M18 5 22 13 31 14 24 20 26 29 18 24 10 29 12 20 5 14 14 13Z" />
-        <circle cx="18" cy="18" r="13" />
-      </>
-    ),
-    assassin: (
-      <>
-        <path d="M18 4 21 14 31 18 21 21 18 32 14 21 4 18 14 14Z" />
-        <path d="m12 24 12-12" />
-      </>
-    ),
-    captain: (
-      <>
-        <circle cx="18" cy="18" r="13" />
-        <path d="M6 18h24M18 6v24m-8-8 8-8 8 8" />
-      </>
-    ),
-    ambassador: (
-      <>
-        <path d="m18 4 13 14-13 14L5 18Z" />
-        <path d="M12 18h12M18 12v12" />
-        <circle cx="18" cy="18" r="5" />
-      </>
-    ),
-    inquisitor: (
-      <>
-        <path d="M18 5v26M8 13h20M12 29h12" />
-        <path d="M11 19q7-6 14 0-7 6-14 0Z" />
-        <circle cx="18" cy="19" r="2.2" />
-      </>
-    ),
-    contessa: (
-      <>
-        <path d="M7 8h22v18H7z" />
-        <path d="M18 8v18M11 12l7 5 7-5" />
-      </>
-    ),
-  };
-  return (
-    <svg viewBox="0 0 36 36" aria-hidden="true">
-      <g fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round">
-        {paths[role]}
-      </g>
-    </svg>
-  );
+  return <span aria-hidden="true" className="role-insignia" style={{ backgroundImage: "url(assets/role-emblems.webp)", backgroundPosition: emblemPositions[role] }} />;
 }
 
 export function FactionCard({ faction, lang }: { faction: FactionId; lang: Lang }) {

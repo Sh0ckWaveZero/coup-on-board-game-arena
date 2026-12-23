@@ -139,6 +139,22 @@ export type ExchangeSelection =
   | { drawnIndex: number; replaceIndex: number }
   | { keepRoles: RoleId[] };
 
+/** One public log line, tagged with every player it concerns, for per-player history. */
+export interface HistoryEntry {
+  turn: number;
+  /** Everyone the line concerns; the first id is the player who acts in it. */
+  playerIds: string[];
+  line: string;
+  /** Coins each tagged player holds right after this line. */
+  coins: Record<string, number>;
+}
+
+export const HISTORY_LIMIT = 600;
+
+/** The lines in which `playerId` is the one acting, oldest first. */
+export const historyOf = (history: HistoryEntry[], playerId: string): HistoryEntry[] =>
+  history.filter((entry) => entry.playerIds[0] === playerId);
+
 export interface GameState {
   players: PlayerState[];
   deck: RoleId[];
@@ -163,6 +179,8 @@ export interface GameState {
   /** Structured history the bots reason with; absent in games saved before it existed. */
   events?: GameEvent[];
   log: string[];
+  /** Absent in games saved before it existed. */
+  history?: HistoryEntry[];
 }
 
 export interface GameView {
@@ -173,6 +191,8 @@ export interface GameView {
   phase: GamePhase;
   turnNumber: number;
   currentPlayerId: string | null;
+  /** Next living player in seat order after the current turn. */
+  nextPlayerId: string | null;
   currentResponderId: string | null;
   players: PlayerView[];
   pending: {
@@ -193,6 +213,7 @@ export interface GameView {
   claimHistory: Record<string, RoleId[]>;
   deckCount: number;
   log: string[];
+  history: HistoryEntry[];
 }
 
 export const ROLES: Record<RoleId, RoleDefinition> = {
@@ -255,7 +276,7 @@ export const TEXT: Record<Lang, Record<string, string>> = {
     solo: "Solo with bots", create: "Create room", join: "Join room", name: "Your name", namePlaceholder: "Choose a court name",
     players: "Players", firstTurn: "First turn", start: "Enter the court", createRoom: "Create private room", joinRoom: "Join with code", roomCode: "Room code", roomPlaceholder: "e.g. F7KQ2",
     chooseFirst: "Choose who moves first", rulebook: "Reference card", rules: "Rules of the court", sound: "Sound", motion: "Reduced motion", cameraOn: "Camera on", cameraOff: "Camera off", micOn: "Mic on", micOff: "Mic off", mediaTitle: "Voice & camera", mediaHint: "Optional voice & camera", audioOnly: "Audio only", noCamera: "Camera off", disconnected: "Not connected", mediaError: "Camera or microphone permission was denied.", mediaSecure: "Camera and microphone need HTTPS or localhost.", deviceMissing: "This device does not provide that media input.",
-    treasury: "Treasury", court: "The court", yourTurn: "Your turn", activeTurn: "Current turn", waiting: "The court is deciding…", waitingFor: "is choosing an action…", waitingTag: "WAITING", chooseAction: "Choose an action", actionHint: "You may claim any role. A rival can challenge the claim.",
+    treasury: "Treasury", court: "The court", yourTurn: "Your turn", activeTurn: "Current turn", nextTurn: "Up next", waiting: "The court is deciding…", waitingFor: "is choosing an action…", waitingTag: "WAITING", chooseAction: "Choose an action", actionHint: "You may claim any role. A rival can challenge the claim.",
     tagClaim: "CLAIM", tagNoChallenge: "NO CHALLENGE", tagDukeBlock: "DUKE MAY BLOCK", tagOpenAction: "OPEN ACTION",
     joinWaiting: "Waiting for the room to approve…", joinWaitingHint: "The host or any player in the room can let you in.", joinAsks: "wants to join this room", approve: "Approve", deny: "Deny", joinLost: "Connection lost while waiting. Try joining again.", joinWaitingGame: "A game is in progress…", joinWaitingGameHint: "Wait for it to end, then the room will approve you.",
     target: "Choose a target", confirm: "Declare action", challenge: "Challenge", pass: "Pass", block: "Block", allow: "Allow action", prove: "Prove claim", proveWith: "Prove with", decline: "Decline proof", chooseInfluence: "Choose an influence to reveal", loseInfluence: "Reveal an influence", loseInfluenceCoup: "A Coup cannot be challenged or blocked. Choose one face-down card to reveal.", loseInfluenceHint: "Choose one face-down card to reveal.", revealCard: "Reveal card", chooseSwap: "Choose cards to keep, or keep your hand", exchangeHint: "Flip the 2 drawn cards, then pick which cards to keep (swap 0, 1, or 2).", keepCurrent: "Keep current hand", finishSwap: "Confirm exchange", cancel: "Cancel", restart: "New game", copy: "Copy invite link", waitingPlayers: "Waiting for players", hostStart: "Start game", online: "Online room", roomFull: "Room is full", needPlayers: "At least 2 players are needed.", unknownName: "Guest", help: "Help", close: "Close", turn: "Turn", coins: "coins", influences: "influence", eliminated: "Eliminated", you: "You", bank: "Bank", privateHand: "Your hidden influence", hidden: "Hidden influence", faceUp: "Revealed", noTarget: "No eligible target", mustCoup: "You have 10+ coins. Coup is mandatory.", notEnough: "Not enough coins", copied: "Invite link copied", error: "Something went wrong", crown: "Court of Ashes", statusLobby: "Waiting for the court to gather", statusPlaying: "The court is in session", winner: "wins the court", connect: "Connecting to room…", reconnecting: "Reconnecting…", seat: "Seat", ready: "Ready", host: "Host", references: "Five roles · up to 25 cards · one survivor", tutorialLine: "Read the move, then read the room.", select: "Select", selected: "Selected", revealProofTitle: "Answer the challenge", revealProofHint: "Show a matching card, or choose to decline proof.", blockPrompt: "The action is aimed at you. Raise a valid block or allow it.", blockPromptForeignAid: "Foreign Aid was declared. Claim Duke to block or allow it.", blockChallengeHeading: "declared a block", claimChallengeHeading: "claimed", blockChallengePrompt: "Challenge this block or let it stand.", claimChallengePrompt: "Challenge this claim or pass.", invite: "Invite other players to this room.", joinError: "Room code not found or already in play.", passHint: "Passing leaves the claim or block unchallenged.", proveHint: "A proven card returns to the deck and is replaced. The challenger loses an influence.", declineHint: "Declining proof means you lose an influence and the claim fails.", cardHand: "Your court cards", referenceSubtitle: "Abilities and blocks at a glance", available: "Available", local: "Local table", setupNote: "Two to ten seats. Bots fill the remaining places.", endTitle: "The court is yours", anotherRound: "Gather another court", blockOptions: "Claim a matching block", drawNotice: "Two cards drawn from the Court deck.", openRules: "Open rules", poweredBy: "Bluff · Challenge · Survive", copyLink: "Copy room link", reference: "Role reference", closeDialog: "Close rules", gameMode: "Game mode", hostNote: "Create a private room and invite one to nine other players.", inspectCard: "Inspect card", closeCard: "Close card details", dealSkip: "Skip", dealContinue: "Enter table", dealFirstPlayer: "First player", viewTable: "View table", openTurnModal: "Choose action", openDecisionModal: "Respond now", cardsLeft: "cards",
@@ -266,7 +287,7 @@ export const TEXT: Record<Lang, Record<string, string>> = {
     solo: "เล่นกับบอท", create: "สร้างห้อง", join: "เข้าห้อง", name: "ชื่อของคุณ", namePlaceholder: "ตั้งชื่อในราชสำนัก",
     players: "จำนวนผู้เล่น", firstTurn: "ผู้เล่นเริ่มก่อน", start: "เข้าสู่ราชสำนัก", createRoom: "สร้างห้องส่วนตัว", joinRoom: "เข้าด้วยรหัส", roomCode: "รหัสห้อง", roomPlaceholder: "เช่น F7KQ2",
     chooseFirst: "เลือกผู้เล่นคนแรก", rulebook: "สรุปบทบาท", rules: "กติกา", sound: "เสียง", motion: "ลดการเคลื่อนไหว", cameraOn: "กล้อง: เปิด", cameraOff: "กล้อง: ปิด", micOn: "ไมค์: เปิด", micOff: "ไมค์: ปิด", mediaTitle: "เสียงและวิดีโอ", mediaHint: "เลือกเปิดกล้องและไมค์ได้", audioOnly: "เสียงเท่านั้น", noCamera: "ปิดกล้อง", disconnected: "ไม่ได้เชื่อมต่อ", mediaError: "ไม่ได้รับอนุญาตให้ใช้กล้องหรือไมโครโฟน", mediaSecure: "กล้องและไมโครโฟนต้องใช้ HTTPS หรือ localhost", deviceMissing: "ไม่พบกล้องหรือไมโครโฟนในอุปกรณ์นี้",
-    treasury: "คลังหลวง", court: "ผู้เล่น", yourTurn: "ตาคุณ", activeTurn: "กำลังเล่น", waiting: "กำลังรอการตอบกลับ…", waitingFor: "กำลังเลือกการกระทำ…", waitingTag: "รอผู้เล่น", chooseAction: "เลือกการกระทำ", actionHint: "คุณอ้างบทบาทใดก็ได้ คู่แข่งอาจท้าทายคำกล่าวอ้าง",
+    treasury: "คลังหลวง", court: "ผู้เล่น", yourTurn: "ตาคุณ", activeTurn: "กำลังเล่น", nextTurn: "ตาถัดไป", waiting: "กำลังรอการตอบกลับ…", waitingFor: "กำลังเลือกการกระทำ…", waitingTag: "รอผู้เล่น", chooseAction: "เลือกการกระทำ", actionHint: "คุณอ้างบทบาทใดก็ได้ คู่แข่งอาจท้าทายคำกล่าวอ้าง",
     tagClaim: "อ้างบทบาท", tagNoChallenge: "ท้าทายไม่ได้", tagDukeBlock: "Duke บล็อกได้", tagOpenAction: "ทำได้ทันที",
     joinWaiting: "กำลังรอคนในห้องอนุมัติ…", joinWaitingHint: "หัวหน้าห้องหรือผู้เล่นคนใดก็ได้ในห้องสามารถอนุญาตให้คุณเข้าได้", joinAsks: "ขอเข้าร่วมห้องนี้", approve: "อนุญาต", deny: "ปฏิเสธ", joinLost: "การเชื่อมต่อหลุดระหว่างรออนุมัติ ลองเข้าร่วมใหม่อีกครั้ง", joinWaitingGame: "เกมกำลังเล่นอยู่…", joinWaitingGameHint: "รอจนเกมจบ แล้วคนในห้องจะอนุญาตให้คุณเข้าร่วม",
     target: "เลือกเป้าหมาย", confirm: "ประกาศการกระทำ", challenge: "ท้าทาย", pass: "ผ่าน", block: "บล็อก", allow: "ยอมให้ทำ", prove: "พิสูจน์คำกล่าวอ้าง", proveWith: "พิสูจน์ด้วย", decline: "ไม่พิสูจน์", chooseInfluence: "เลือกไพ่คว่ำที่จะเปิดเผย", loseInfluence: "เปิดเผยไพ่อิทธิพล", loseInfluenceCoup: "รัฐประหารท้าทายและบล็อกไม่ได้ เลือกไพ่คว่ำ 1 ใบ เพื่อเปิดเผย", loseInfluenceHint: "เลือกไพ่คว่ำ 1 ใบ เพื่อเปิดเผย", revealCard: "เปิดไพ่ใบนี้", chooseSwap: "เลือกเก็บไพ่ที่ต้องการ (สลับได้สูงสุด 2 ใบ)", exchangeHint: "พลิกดูไพ่ 2 ใบที่จั่ว แล้วเลือกเก็บไพ่ตามจำนวนที่ถืออยู่ หรือกดคงไพ่เดิม", keepCurrent: "คงไพ่เดิม", finishSwap: "ยืนยันการสลับ", cancel: "ยกเลิก", restart: "เริ่มเกมใหม่", copy: "คัดลอกลิงก์เชิญ", waitingPlayers: "รอผู้เล่นเข้าร่วม", hostStart: "เริ่มเกม", online: "ห้องออนไลน์", roomFull: "ห้องเต็มแล้ว", needPlayers: "ต้องมีผู้เล่นอย่างน้อย 2 คน", unknownName: "ผู้เล่น", help: "วิธีเล่น", close: "ปิด", turn: "ตา", coins: "เหรียญ", influences: "ไพ่อิทธิพล", eliminated: "ออกจากเกม", you: "คุณ", bank: "คลัง", privateHand: "ไพ่คว่ำของคุณ", hidden: "ไพ่คว่ำ", faceUp: "เปิดเผยแล้ว", noTarget: "ไม่มีเป้าหมายที่เลือกได้", mustCoup: "คุณมี 10 เหรียญขึ้นไป ต้องทำรัฐประหาร", notEnough: "เหรียญไม่พอ", copied: "คัดลอกลิงก์แล้ว", error: "เกิดข้อผิดพลาด", crown: "ราชสำนักแห่งเถ้าถ่าน", statusLobby: "กำลังรอผู้เล่น", statusPlaying: "ราชสำนักเริ่มประชุม", winner: "เป็นผู้ชนะ", connect: "กำลังเชื่อมต่อห้อง…", reconnecting: "กำลังเชื่อมต่อใหม่…", seat: "ที่นั่ง", ready: "พร้อม", host: "หัวหน้าห้อง", references: "5 บทบาท · ไพ่สูงสุด 25 ใบ · ผู้รอดชีวิตหนึ่งเดียว", tutorialLine: "อ่านการกระทำ แล้วอ่านใจผู้เล่น", select: "เลือก", selected: "เลือกแล้ว", revealProofTitle: "ตอบคำท้าทาย", revealProofHint: "แสดงไพ่บทบาทที่ตรง หรือเลือกไม่พิสูจน์", blockPrompt: "มีการกระทำเล็งมาที่คุณ เลือกบล็อก หรือยอมให้ทำ", blockPromptForeignAid: "มีการขอรับเงินช่วยเหลือ คุณสามารถอ้าง Duke เพื่อบล็อก หรือปล่อยผ่าน", blockChallengeHeading: "ประกาศบล็อกด้วย", claimChallengeHeading: "อ้างบทบาท", blockChallengePrompt: "เลือกท้าทายการบล็อกนี้ หรือปล่อยผ่าน", claimChallengePrompt: "เลือกท้าทายคำกล่าวอ้างนี้ หรือผ่าน", invite: "เชิญผู้เล่นอื่นเข้าห้องนี้", joinError: "ไม่พบรหัสห้อง หรือเกมเริ่มไปแล้ว", passHint: "การผ่านหมายถึงไม่ท้าทายคำกล่าวอ้างหรือการบล็อก", proveHint: "ไพ่ที่พิสูจน์แล้วจะกลับเข้ากองและจั่วใบใหม่ ผู้ท้าทายเสียไพ่อิทธิพล", declineHint: "หากไม่พิสูจน์ คุณต้องเสียไพ่อิทธิพลและคำกล่าวอ้างล้มเหลว", cardHand: "ไพ่ในมือคุณ", referenceSubtitle: "สรุปความสามารถและการบล็อก", available: "ว่าง", local: "โต๊ะส่วนตัว", setupNote: "รองรับ 2–10 ที่นั่ง บอทจะเติมที่นั่งที่เหลือให้", endTitle: "ราชสำนักเป็นของคุณ", anotherRound: "เล่นอีกรอบ", blockOptions: "อ้างบทบาทเพื่อบล็อก", drawNotice: "จั่วไพ่ 2 ใบจากกองแล้ว", openRules: "เปิดกติกา", poweredBy: "บลัฟ · ท้าทาย · อยู่รอดเป็นคนสุดท้าย", copyLink: "คัดลอกลิงก์ห้อง", reference: "สรุปบทบาท", closeDialog: "ปิดกติกา", gameMode: "โหมดเกม", hostNote: "สร้างห้องส่วนตัว แล้วเชิญผู้เล่นอีก 1–9 คน", inspectCard: "ดูรายละเอียดไพ่", closeCard: "ปิดรายละเอียดไพ่", dealSkip: "ข้าม", dealContinue: "เข้าสู่โต๊ะ", dealFirstPlayer: "ผู้เล่นคนแรก", viewTable: "ดูโต๊ะ", openTurnModal: "เลือกการกระทำ", openDecisionModal: "ตอบกลับตอนนี้", cardsLeft: "ใบ",
@@ -416,9 +437,21 @@ const playerById = (game: { players: PlayerState[] }, id: string | null | undefi
 
 const currentPlayer = (game: GameState): PlayerState | undefined => game.players[game.turnIndex];
 
-const addLog = (game: GameState, message: string): void => {
+function pushHistory(game: GameState, line: string, playerIds: (string | null | undefined)[]): void {
+  const ids = [...new Set(playerIds.filter((id): id is string => Boolean(id)))];
+  if (!ids.length) return;
+  const coins: Record<string, number> = {};
+  for (const id of ids) coins[id] = playerById(game, id)?.coins ?? 0;
+  const history = game.history ?? (game.history = []);
+  history.push({ turn: game.turnNumber, playerIds: ids, line, coins });
+  if (history.length > HISTORY_LIMIT) history.splice(0, history.length - HISTORY_LIMIT);
+}
+
+/** `playerIds` lists everyone the line concerns, the acting player first; pass [] for lines that add nothing to a player's history. */
+const addLog = (game: GameState, message: string, playerIds: (string | null | undefined)[]): void => {
   game.log.push(message);
   if (game.log.length > 80) game.log.shift();
+  pushHistory(game, message, playerIds);
 };
 
 function setWinnerIfLast(game: GameState): boolean {
@@ -430,7 +463,7 @@ function setWinnerIfLast(game: GameState): boolean {
     game.challengeQueue = [];
     game.blockQueue = [];
     game.loss = null;
-    if (game.winnerId) addLog(game, `${playerById(game, game.winnerId)?.name ?? "Winner"} wins the court.`);
+    if (game.winnerId) addLog(game, `${playerById(game, game.winnerId)?.name ?? "Winner"} wins the court.`, [game.winnerId]);
     return true;
   }
   return false;
@@ -530,7 +563,8 @@ export function createGame(
       ],
     };
   });
-  const starterName = players[turnIndex]?.name ?? players[0].name;
+  const starter = players[turnIndex] ?? players[0];
+  const firstLine = `${starter.name} starts the first turn.`;
   const botDifficulty: BotDifficulty = options.botDifficulty === "hard" ? "hard" : "normal";
   const claimHistory: Record<string, RoleId[]> = Object.fromEntries(players.map((p) => [p.id, []]));
   return {
@@ -555,7 +589,8 @@ export function createGame(
     winnerId: null,
     claimHistory,
     events: [],
-    log: [`${starterName} starts the first turn.`],
+    log: [firstLine],
+    history: [{ turn: 1, playerIds: [starter.id], line: firstLine, coins: { [starter.id]: starter.coins } }],
   };
 }
 
@@ -578,7 +613,7 @@ export function chooseStartingFaction(game: GameState, playerId: string, faction
     player.faction = offset % 2 === 0 ? faction : faction === "loyalist" ? "reformist" : "loyalist";
   }
   const starter = playerById(game, playerId);
-  addLog(game, `${starter?.name} chooses the ${faction === "loyalist" ? "Loyalist" : "Reformist"} faction. Factions alternate in turn order.`);
+  addLog(game, `${starter?.name} chooses the ${faction === "loyalist" ? "Loyalist" : "Reformist"} faction. Factions alternate in turn order.`, [playerId]);
   game.phase = "action";
   game.currentResponderId = null;
 }
@@ -591,7 +626,7 @@ function beginClaim(game: GameState, actorId: string, action: ActionInput, role:
   game.challengeRole = role;
   game.challengeQueue = activeAfter(game, actorId);
   game.challengeCursor = 0;
-  addLog(game, `${playerById(game, actorId)?.name} declares ${ROLES[role].name}.`);
+  addLog(game, `${playerById(game, actorId)?.name} declares ${ROLES[role].name}.`, [actorId, action.targetId]);
   if (game.challengeQueue.length) {
     game.phase = "challenge";
     game.currentResponderId = game.challengeQueue[0];
@@ -645,7 +680,7 @@ function beginBlockChallenge(game: GameState, blockerId: string, role: RoleId): 
   game.challengeCursor = 0;
   game.blockQueue = [];
   game.blockCursor = 0;
-  addLog(game, `${playerById(game, blockerId)?.name} claims a ${ROLES[role].name} block.`);
+  addLog(game, `${playerById(game, blockerId)?.name} claims a ${ROLES[role].name} block.`, [blockerId, game.pending.actorId]);
   if (!game.challengeQueue.length) return acceptBlock(game);
   game.phase = "challenge";
   game.currentResponderId = game.challengeQueue[0];
@@ -659,7 +694,7 @@ function beginExchange(game: GameState, actorId: string): void {
   game.pending.draw = drawn;
   game.phase = "exchange";
   game.currentResponderId = actorId;
-  addLog(game, drawCount === 1 ? `${player.name} draws one card from the Court deck.` : `${player.name} draws two cards from the Court deck.`);
+  addLog(game, drawCount === 1 ? `${player.name} draws one card from the Court deck.` : `${player.name} draws two cards from the Court deck.`, [actorId]);
 }
 
 function beginExamine(game: GameState, actorId: string, targetId: string | null): void {
@@ -676,7 +711,7 @@ function beginExamine(game: GameState, actorId: string, targetId: string | null)
   game.pending.examine = { targetId: target.id, slotIndex: null, role: null };
   game.phase = "examineSelect";
   game.currentResponderId = target.id;
-  addLog(game, `${actor.name} asks ${target.name} to show one hidden card.`);
+  addLog(game, `${actor.name} asks ${target.name} to show one hidden card.`, [actor.id, target.id]);
 }
 
 export function chooseExamineCard(game: GameState, targetId: string, slotIndex: number): void {
@@ -692,7 +727,7 @@ export function chooseExamineCard(game: GameState, targetId: string, slotIndex: 
   examine.role = card.role;
   game.phase = "examine";
   game.currentResponderId = pending.actorId;
-  addLog(game, `${target.name} shows one card to the Inquisitor.`);
+  addLog(game, `${target.name} shows one card to the Inquisitor.`, [target.id, pending.actorId]);
 }
 
 /** An unclaiming move still says a little about the roles the actor chose not to use. */
@@ -719,38 +754,38 @@ function resolveAction(game: GameState): void {
   switch (pending.action.id) {
     case "income":
       actor.coins += 1;
-      addLog(game, `${actor.name} takes 1 coin as Income.`);
+      addLog(game, `${actor.name} takes 1 coin as Income.`, [actor.id]);
       pushOpenAction(game, actor, "income", 1);
       finishTurn(game, actor.id);
       return;
     case "foreignAid":
       actor.coins += 2;
-      addLog(game, `${actor.name} receives 2 coins in Foreign Aid.`);
+      addLog(game, `${actor.name} receives 2 coins in Foreign Aid.`, [actor.id]);
       pushOpenAction(game, actor, "foreignAid", 2);
       finishTurn(game, actor.id);
       return;
     case "coup":
     case "assassinate":
       if (!target || !alive(target)) {
-        addLog(game, `${actor.name}'s target is no longer in the court.`);
+        addLog(game, `${actor.name}'s target is no longer in the court.`, [actor.id]);
         finishTurn(game, actor.id);
         return;
       }
       game.phase = "loseInfluence";
       game.currentResponderId = target.id;
       game.loss = { playerId: target.id, actorId: actor.id, reason: pending.action.id };
-      addLog(game, `${target.name} must choose an influence to reveal.`);
+      addLog(game, `${target.name} must choose an influence to reveal.`, [target.id, actor.id]);
       return;
     case "taxes":
       actor.coins += 3;
-      addLog(game, `${actor.name} takes 3 coins in Tax.`);
+      addLog(game, `${actor.name} takes 3 coins in Tax.`, [actor.id]);
       finishTurn(game, actor.id);
       return;
     case "steal": {
       const amount = target && alive(target) ? Math.min(STEAL_LIMIT, target.coins) : 0;
       if (target) target.coins -= amount;
       actor.coins += amount;
-      addLog(game, `${actor.name} steals ${amount} coin${amount === 1 ? "" : "s"} from ${target?.name ?? "the target"}.`);
+      addLog(game, `${actor.name} steals ${amount} coin${amount === 1 ? "" : "s"} from ${target?.name ?? "the target"}.`, [actor.id, target?.id]);
       finishTurn(game, actor.id);
       return;
     }
@@ -758,7 +793,7 @@ function resolveAction(game: GameState): void {
       const amount = game.treasuryReserve;
       game.treasuryReserve = 0;
       actor.coins += amount;
-      addLog(game, `${actor.name} embezzles ${amount} coin${amount === 1 ? "" : "s"} from the Reserve.`);
+      addLog(game, `${actor.name} embezzles ${amount} coin${amount === 1 ? "" : "s"} from the Reserve.`, [actor.id]);
       finishTurn(game, actor.id);
       return;
     }
@@ -771,7 +806,7 @@ function acceptBlock(game: GameState): void {
   if (!game.pending) return;
   const actorId = game.pending.actorId;
   const blockerId = game.pending.blockerId;
-  addLog(game, `${playerById(game, blockerId)?.name}'s block stands. The action is stopped.`);
+  addLog(game, `${playerById(game, blockerId)?.name}'s block stands. The action is stopped.`, [blockerId, actorId]);
   finishTurn(game, actorId);
 }
 
@@ -800,7 +835,7 @@ export function submitAction(game: GameState, actorId: string, action: ActionInp
     }
     actor.coins -= COUP_COST;
     game.pending = { actorId, action: { id: "coup", targetId: action.targetId } };
-    addLog(game, `${actor.name} pays 7 coins to Coup ${playerById(game, action.targetId)?.name}.`);
+    addLog(game, `${actor.name} pays 7 coins to Coup ${playerById(game, action.targetId)?.name}.`, [actor.id, action.targetId]);
     return resolveAction(game);
   }
   if (action.id === "assassinate") {
@@ -841,7 +876,7 @@ export function submitAction(game: GameState, actorId: string, action: ActionInp
     actor.coins -= CONVERT_SELF_COST;
     game.treasuryReserve += CONVERT_SELF_COST;
     actor.faction = actor.faction === "loyalist" ? "reformist" : "loyalist";
-    addLog(game, `${actor.name} converts to ${actor.faction === "loyalist" ? "Loyalist" : "Reformist"}.`);
+    addLog(game, `${actor.name} converts to ${actor.faction === "loyalist" ? "Loyalist" : "Reformist"}.`, [actor.id]);
     return finishTurn(game, actorId);
   }
   if (action.id === "convertOther") {
@@ -854,7 +889,7 @@ export function submitAction(game: GameState, actorId: string, action: ActionInp
     actor.coins -= CONVERT_OTHER_COST;
     game.treasuryReserve += CONVERT_OTHER_COST;
     target.faction = target.faction === "loyalist" ? "reformist" : "loyalist";
-    addLog(game, `${actor.name} converts ${target.name} to ${target.faction === "loyalist" ? "Loyalist" : "Reformist"}.`);
+    addLog(game, `${actor.name} converts ${target.name} to ${target.faction === "loyalist" ? "Loyalist" : "Reformist"}.`, [actor.id, target.id]);
     return finishTurn(game, actorId);
   }
   if (action.id === "embezzle") {
@@ -865,7 +900,7 @@ export function submitAction(game: GameState, actorId: string, action: ActionInp
     game.challengeRole = "duke";
     game.challengeQueue = activeAfter(game, actorId);
     game.challengeCursor = 0;
-    addLog(game, `${actor.name} claims not to have the Duke and attempts to Embezzle.`);
+    addLog(game, `${actor.name} claims not to have the Duke and attempts to Embezzle.`, [actor.id]);
     if (!game.challengeQueue.length) return resolveAction(game);
     game.phase = "challenge";
     game.currentResponderId = game.challengeQueue[0];
@@ -888,7 +923,7 @@ export function respondBlock(game: GameState, playerId: string, choice: "block" 
     return beginBlockChallenge(game, playerId, role);
   }
   if (choice !== "allow") throw new Error("Choose whether to block or allow the action.");
-  addLog(game, `${playerById(game, playerId)?.name} allows the action.`);
+  addLog(game, `${playerById(game, playerId)?.name} allows the action.`, []);
   pushEvent(game, { type: "allow", playerId, action: game.pending.action.id, targetCoins: playerById(game, playerId)?.coins ?? 0 });
   game.blockCursor += 1;
   if (game.blockCursor < game.blockQueue.length) {
@@ -909,7 +944,7 @@ export function respondChallenge(game: GameState, playerId: string, decision: "c
     if (game.challengeContext === "embezzle") {
       const actor = playerById(game, claimantId);
       if (!actor) throw new Error("Player not found.");
-      addLog(game, `${playerById(game, playerId)?.name} challenges ${actor.name}'s claim not to have the Duke.`);
+      addLog(game, `${playerById(game, playerId)?.name} challenges ${actor.name}'s claim not to have the Duke.`, [playerId, actor.id]);
       game.challengeQueue = [];
       game.challengeCursor = 0;
       game.currentResponderId = null;
@@ -920,7 +955,7 @@ export function respondChallenge(game: GameState, playerId: string, decision: "c
         .filter((entry) => !entry.card.faceUp);
       if (hiddenSlots.some((entry) => entry.card.role === ROLE_ID.duke)) {
         pushEvent(game, { type: "embezzleHasDuke", playerId: actor.id, challengerId: playerId });
-        addLog(game, `${actor.name} has the Duke. The Reserve remains untouched, and ${actor.name} loses the challenge.`);
+        addLog(game, `${actor.name} has the Duke. The Reserve remains untouched, and ${actor.name} loses the challenge.`, [actor.id, playerId]);
         game.loss = { playerId: actor.id, actorId: actor.id, outcome: "embezzleHasDuke", context: "embezzle" };
         game.phase = "loseInfluence";
         game.currentResponderId = actor.id;
@@ -930,17 +965,17 @@ export function respondChallenge(game: GameState, playerId: string, decision: "c
       game.currentChallenge = { claimantId: actor.id, challengerId: playerId, role: "duke", context: "embezzle" };
       game.phase = "embezzleResponse";
       game.currentResponderId = actor.id;
-      addLog(game, `${actor.name} may concede the Embezzle challenge or show their hidden cards.`);
+      addLog(game, `${actor.name} may concede the Embezzle challenge or show their hidden cards.`, [actor.id]);
       return;
     }
     game.currentChallenge = { claimantId, challengerId: playerId, role: game.challengeRole, context: game.challengeContext };
     game.phase = "prove";
     game.currentResponderId = claimantId;
-    addLog(game, `${playerById(game, playerId)?.name} challenges ${playerById(game, claimantId)?.name}'s ${ROLES[game.challengeRole].name} claim.`);
+    addLog(game, `${playerById(game, playerId)?.name} challenges ${playerById(game, claimantId)?.name}'s ${ROLES[game.challengeRole].name} claim.`, [playerId, claimantId]);
     return;
   }
   if (decision !== "pass") throw new Error("Choose challenge or pass.");
-  addLog(game, `${playerById(game, playerId)?.name} passes.`);
+  addLog(game, `${playerById(game, playerId)?.name} passes.`, []);
   game.challengeCursor += 1;
   if (game.challengeCursor < game.challengeQueue.length) {
     game.currentResponderId = game.challengeQueue[game.challengeCursor];
@@ -970,7 +1005,7 @@ export function respondEmbezzle(game: GameState, actorId: string, decision: "con
     throw new Error("A player with the Duke must concede the Embezzle challenge.");
   }
   if (decision === "concede") {
-    addLog(game, `${actor.name} concedes the Embezzle challenge. The Reserve remains untouched.`);
+    addLog(game, `${actor.name} concedes the Embezzle challenge. The Reserve remains untouched.`, [actor.id, challenge.challengerId]);
     pushEvent(game, { type: "embezzleConceded", playerId: actor.id, challengerId: challenge.challengerId });
     game.loss = { playerId: actor.id, actorId: actor.id, outcome: "embezzleConceded", context: "embezzle" };
     game.currentChallenge = null;
@@ -984,11 +1019,11 @@ export function respondEmbezzle(game: GameState, actorId: string, decision: "con
   shuffle(game.deck);
   for (const entry of hiddenSlots) actor.influence[entry.index] = { role: drawCard(game), faceUp: false };
   pushEvent(game, { type: "handReplaced", playerId: actor.id, reason: "embezzleShow" });
-  addLog(game, `${actor.name} shows ${shownRoles.map((role) => ROLES[role].name).join(" and ")} and has no Duke. Their cards are shuffled and replaced.`);
+  addLog(game, `${actor.name} shows ${shownRoles.map((role) => ROLES[role].name).join(" and ")} and has no Duke. Their cards are shuffled and replaced.`, [actor.id, challenge.challengerId]);
   const amount = game.treasuryReserve;
   game.treasuryReserve = 0;
   actor.coins += amount;
-  addLog(game, `${actor.name} embezzles ${amount} coin${amount === 1 ? "" : "s"} from the Reserve.`);
+  addLog(game, `${actor.name} embezzles ${amount} coin${amount === 1 ? "" : "s"} from the Reserve.`, [actor.id]);
   game.loss = { playerId: challenge.challengerId, actorId: actor.id, outcome: "challengerLost", context: "embezzle" };
   game.currentChallenge = null;
   game.phase = "loseInfluence";
@@ -1011,10 +1046,10 @@ export function answerChallenge(game: GameState, claimantId: string, decision: "
     shuffle(game.deck);
     claimant.influence[slotIndex] = { role: drawCard(game), faceUp: false };
     pushEvent(game, { type: "proved", playerId: claimantId, role, challengerId: game.currentChallenge.challengerId });
-    addLog(game, `${claimant.name} proves the ${ROLES[role].name}. Their card returns to the deck and is replaced.`);
+    addLog(game, `${claimant.name} proves the ${ROLES[role].name}. Their card returns to the deck and is replaced.`, [claimantId, game.currentChallenge.challengerId]);
     game.loss = { playerId: game.currentChallenge.challengerId, outcome: "challengerLost", context: game.currentChallenge.context, actorId: game.pending.actorId };
   } else if (decision === "decline") {
-    addLog(game, `${claimant.name} declines proof of the ${ROLES[game.currentChallenge.role].name}.`);
+    addLog(game, `${claimant.name} declines proof of the ${ROLES[game.currentChallenge.role].name}.`, [claimantId, game.currentChallenge.challengerId]);
     pushEvent(game, { type: "declined", playerId: claimantId, role: game.currentChallenge.role, challengerId: game.currentChallenge.challengerId });
     game.loss = { playerId: claimantId, outcome: "claimantLost", context: game.currentChallenge.context, actorId: game.pending.actorId };
   } else {
@@ -1033,7 +1068,7 @@ export function chooseInfluence(game: GameState, playerId: string, slotIndex: nu
   const card = player?.influence[slotIndex];
   if (!player || !card || card.faceUp) throw new Error("Choose one of your hidden influence cards.");
   card.faceUp = true;
-  addLog(game, `${player.name} reveals the ${ROLES[card.role].name}.`);
+  addLog(game, `${player.name} reveals the ${ROLES[card.role].name}.`, [player.id]);
   const loss = game.loss;
   game.currentResponderId = null;
   game.loss = null;
@@ -1054,7 +1089,7 @@ export function chooseInfluence(game: GameState, playerId: string, slotIndex: nu
   } else if (loss.context === "block") {
     if (isProved) acceptBlock(game);
     else if (game.pending) {
-      addLog(game, "The block fails. The original action continues.");
+      addLog(game, "The block fails. The original action continues.", [game.pending.actorId, game.pending.blockerId]);
       game.pending.blockerId = null;
       game.pending.blockRole = null;
       resolveAction(game);
@@ -1106,6 +1141,7 @@ export function completeExchange(game: GameState, actorId: string, selection: Ex
         : swapped === 1
           ? `${actor.name} exchanges one hidden influence.`
           : `${actor.name} exchanges ${swapped} hidden influences.`,
+      [actorId],
     );
     finishTurn(game, actorId);
     return;
@@ -1124,7 +1160,7 @@ export function completeExchange(game: GameState, actorId: string, selection: Ex
   if (replacedCard) game.deck.push(replacedCard);
   pushEvent(game, { type: "exchange", playerId: actorId, swapped: replacedCard ? 1 : 0 });
   shuffle(game.deck);
-  addLog(game, selection ? `${actor.name} exchanges one hidden influence.` : `${actor.name} keeps their current influence.`);
+  addLog(game, selection ? `${actor.name} exchanges one hidden influence.` : `${actor.name} keeps their current influence.`, [actorId]);
   finishTurn(game, actorId);
 }
 
@@ -1143,9 +1179,9 @@ export function completeExamine(game: GameState, actorId: string, decision: "for
     game.deck.push(card.role);
     shuffle(game.deck);
     target.influence[slotIndex] = { role: replacement, faceUp: false };
-    addLog(game, `${actor.name} forces ${target.name} to swap a card.`);
+    addLog(game, `${actor.name} forces ${target.name} to swap a card.`, [actor.id, target.id]);
   } else {
-    addLog(game, `${actor.name} allows ${target.name} to keep their card.`);
+    addLog(game, `${actor.name} allows ${target.name} to keep their card.`, [actor.id, target.id]);
   }
   finishTurn(game, actorId);
 }
@@ -1167,6 +1203,7 @@ export function viewGameForPlayer(game: GameState, viewerId: string): GameView {
         }
       : null,
   } : null;
+  const actorId = currentPlayer(game)?.id ?? null;
   return {
     viewerId,
     reformation: game.reformation,
@@ -1174,7 +1211,8 @@ export function viewGameForPlayer(game: GameState, viewerId: string): GameView {
     treasuryReserve: game.treasuryReserve,
     phase: game.phase,
     turnNumber: game.turnNumber,
-    currentPlayerId: currentPlayer(game)?.id ?? null,
+    currentPlayerId: actorId,
+    nextPlayerId: actorId && game.phase !== "finished" ? activeAfter(game, actorId)[0] ?? null : null,
     currentResponderId: game.currentResponderId,
     players: game.players.map((player) => ({
       id: player.id,
@@ -1198,6 +1236,7 @@ export function viewGameForPlayer(game: GameState, viewerId: string): GameView {
     claimHistory: clone(game.claimHistory ?? {}),
     deckCount: game.deck.length,
     log: [...game.log],
+    history: clone(game.history ?? []),
   };
 }
 

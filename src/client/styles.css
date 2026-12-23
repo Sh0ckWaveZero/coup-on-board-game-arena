@@ -348,15 +348,14 @@ svg { display: block; }
 .holo-card.is-tilting .holo-sheen { opacity: calc(.62 + var(--pointer-from-center) * .36); }
 .holo-card.is-tilting .holo-glare { opacity: calc(.66 + var(--pointer-from-center) * .34); }
 .role-card--revealed .holo-sheen, .role-card--revealed .holo-glare, .role-card--micro .holo-sheen, .role-card--micro .holo-glare { display: none; }
-.role-card__stamp { position: absolute; z-index: 4; top: 9px; right: 9px; width: 30px; height: 30px; display: grid; place-items: center; color: var(--neutral-95); border: 1px solid color-mix(in srgb, var(--role-color) 72%, white); background: color-mix(in srgb, var(--neutral-16) 70%, transparent); box-shadow: 0 2px 9px color-mix(in srgb, var(--black) 45%, transparent); }
-.role-card__stamp svg { width: 20px; height: 20px; }
+.role-card__stamp { position: absolute; z-index: 4; top: 8px; right: 8px; width: 32px; height: 32px; pointer-events: none; }
+.role-insignia { display: block; width: 100%; height: 100%; background-repeat: no-repeat; background-size: 300% 200%; filter: drop-shadow(0 1px 2px #000b); }
 .role-card__copy { position: relative; z-index: 6; flex: 1 1 auto; min-height: 87px; display: flex; flex-direction: column; justify-content: flex-start; padding: 9px 11px 10px; border-top: 1px solid color-mix(in srgb, var(--role-color) 65%, #8b8b7b); background: linear-gradient(105deg, var(--ink-2) 4%, var(--panel) 56%, var(--ink)); }
 .role-card__title { margin: 0; color: var(--paper); font: var(--text-body)/1.3 var(--serif); letter-spacing: .02em; }
 .role-card__ability { margin: 5px 0 0; color: var(--neutral-90); font-size: var(--text-secondary); line-height: 1.5; }
 .role-card--compact { border-radius: 4px; }
 .role-card--compact::before { inset: 2px; border-radius: 3px; }
 .role-card--compact .role-card__stamp { top: 5px; right: 5px; width: 21px; height: 21px; }
-.role-card--compact .role-card__stamp svg { width: 14px; height: 14px; }
 .role-card--compact .role-card__copy { min-height: 62px; padding: 6px 7px; }
 .role-card--compact .role-card__title { font-size: var(--text-body); }
 .role-card--compact .role-card__ability { font-size: var(--text-secondary); }
@@ -457,6 +456,9 @@ svg { display: block; }
 .seat-card.is-active { border-color: rgba(228, 199, 128, .78); background: rgba(97, 79, 43, .26); box-shadow: 0 0 18px color-mix(in srgb, var(--gold) 16%, transparent); transform: translateY(-1px); }
 .seat-card.is-active .seat-name small { display: inline-flex; align-items: center; gap: 5px; color: var(--gold-hi); font-weight: 600; }
 .seat-card.is-active .seat-name small::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--gold-hi); box-shadow: 0 0 8px color-mix(in srgb, var(--gold-hi) 75%, transparent); }
+.seat-card.is-next { border-color: color-mix(in srgb, var(--gold) 38%, transparent); border-style: dashed; }
+.seat-next-pill { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent); color: var(--gold-hi); font-size: .72em; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.seat-next-pill::before { content: "›"; font-weight: 700; }
 .seat-card.is-winner {
   isolation: isolate;
   border-color: color-mix(in srgb, var(--gold-91) 95%, transparent);
@@ -518,6 +520,9 @@ svg { display: block; }
 .seat-name small { display: block; margin-top: 2px; color: var(--neutral-84); font: var(--text-meta)/1.3 var(--sans); letter-spacing: .02em; text-transform: uppercase; }
 .seat-coin { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px 4px 7px; border: 1px solid color-mix(in srgb, var(--gold-hi) 28%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--gold) 11%, transparent); color: var(--neutral-98); font: 700 var(--text-secondary)/1.15 var(--mono); flex: 0 0 auto; }
 .seat-coin svg { width: 16px; height: 16px; color: #e0e6e6; }
+.seat-history-trigger { padding: 0; cursor: pointer; transition: border-color .15s ease, box-shadow .15s ease; }
+.seat-history-trigger:hover { border-color: var(--gold-hi); box-shadow: 0 0 10px color-mix(in srgb, var(--gold-hi) 35%, transparent); }
+.seat-history-trigger:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 2px; }
 .table-center { width: min(320px, 76%); min-height: 44px; margin: 0 auto; display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 7px; color: var(--neutral-90); font: var(--text-secondary)/1.4 var(--sans); letter-spacing: .02em; text-align: center; text-transform: uppercase; }
 .table-center__glyph { color: var(--gold); }
 .table-center__glyph svg { width: 17px; height: 17px; }
@@ -646,8 +651,7 @@ svg { display: block; }
 .reference-subtitle { margin: 4px 0 8px; color: var(--neutral-82); font: var(--text-meta)/1.4 var(--sans); }
 .reference-list { display: grid; }
 .reference-row { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid color-mix(in srgb, var(--neutral-88) 8%, transparent); }
-.reference-emblem { width: 24px; height: 24px; display: grid; place-items: center; color: var(--role-color); border: 1px solid color-mix(in srgb, var(--role-color) 52%, transparent); }
-.reference-emblem svg { width: 17px; height: 17px; }
+.reference-emblem { width: 24px; height: 24px; }
 .reference-row strong { display: block; color: var(--neutral-95); font: var(--text-secondary)/1.25 var(--serif); }
 .reference-row small { display: block; margin-top: 2px; color: var(--neutral-82); font-size: var(--text-meta); line-height: 1.4; }
 .reference-details { display: none; border: 1px solid var(--line); background: var(--panel); }
@@ -931,7 +935,7 @@ dialog.rules-modal[open] { display: flex; flex-direction: column; overflow: hidd
   .seat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; padding: 8px 2px 2px; }
   .seat-card { padding: 8px; }
   .seat-card__head { gap: 6px; align-items: flex-start; }
-  .seat-card__head .seat-monogram { display: none; }
+  .seat-card__head .seat-monogram { width: 24px; height: 24px; flex: 0 0 24px; font-size: 10px; }
   .seat-name strong { font-size: var(--text-secondary); line-height: 1.25; }
   .seat-name small { font-size: 0.7rem; }
   .seat-coin { font-size: var(--text-meta); flex: 0 0 auto; }
@@ -1038,8 +1042,7 @@ button.role-card:focus-visible { outline: 3px solid var(--gold-hi); outline-offs
 .card-viewer__head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding-right: 36px; }
 .card-viewer__tag { padding: 2px 8px; border-radius: 3px; border: 1px solid color-mix(in srgb, var(--role-color) 52%, #7d8075); background: color-mix(in srgb, var(--role-color) 14%, color-mix(in srgb, var(--neutral-19) 88%, transparent)); color: color-mix(in srgb, var(--role-color) 42%, var(--neutral-95)); font: 600 0.72rem/1.35 var(--sans); }
 .card-viewer__title-row { display: flex; align-items: center; gap: 10px; margin: 10px 0 14px; }
-.card-viewer__emblem { width: 30px; height: 30px; flex: 0 0 30px; display: grid; place-items: center; border-radius: 4px; border: 1px solid color-mix(in srgb, var(--role-color) 68%, white); background: color-mix(in srgb, var(--role-color) 18%, color-mix(in srgb, var(--neutral-16) 82%, transparent)); color: color-mix(in srgb, var(--role-color) 55%, var(--neutral-99)); }
-.card-viewer__emblem svg { width: 18px; height: 18px; }
+.card-viewer__emblem { width: 30px; height: 30px; flex: 0 0 30px; }
 .card-viewer__details h2 { margin: 0; color: var(--neutral-95); font: clamp(1.45rem, 3.2vw, 2.05rem)/1.12 var(--serif); }
 .card-viewer__specs { display: grid; gap: 8px; margin: 0; }
 .card-viewer__spec { padding: 9px 12px; border-left: 2px solid color-mix(in srgb, var(--role-color) 75%, var(--gold)); border-radius: 0 4px 4px 0; background: color-mix(in srgb, var(--white) 3.5%, transparent); }
@@ -1323,6 +1326,15 @@ dialog.turn-modal:not(.draw-ritual-modal) { padding: 0; }
 dialog.draw-ritual-modal { width: min(440px, calc(100% - 32px)); }
 dialog.card-dialog-modal { width: min(660px, calc(100% - 56px)); }
 dialog.reference-modal { width: min(460px, calc(100% - 56px)); }
+dialog.player-history-modal { width: min(560px, calc(100% - 56px)); }
+.player-history__summary { margin: 6px 0 12px; color: var(--neutral-87); font-size: var(--text-meta); }
+.player-history__empty { margin: 12px 0; color: var(--neutral-87); }
+.player-history__turns { display: grid; gap: 10px; margin: 0; padding: 0 4px 0 0; list-style: none; max-height: min(60vh, 520px); overflow-y: auto; }
+.player-history__turn { display: grid; gap: 4px; }
+.player-history__turn-label { color: var(--gold-hi); font: 700 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.player-history__turn .chronicle-entry { grid-template-columns: 20px minmax(0, 1fr) auto; }
+.player-history__coins { align-self: center; color: var(--gold-hi); font: 600 var(--text-meta)/1 var(--mono); }
+.player-history__coins::before { content: "◎ "; opacity: .7; }
 dialog.rules-modal { width: min(820px, calc(100% - 56px)); }
 dialog.profile-modal { width: min(620px, calc(100% - 56px)); }
 html:has(dialog.modal-dialog[open]), body:has(dialog.modal-dialog[open]) { overflow: hidden; overscroll-behavior: none; }
@@ -1333,7 +1345,7 @@ html:has(dialog.modal-dialog[open]) .table-live-banner__dot { animation-play-sta
   dialog.modal-dialog { margin: auto auto 0; }
   dialog.turn-modal { width: 100%; }
   dialog.draw-ritual-modal { width: min(440px, 100%); }
-  dialog.card-dialog-modal, dialog.reference-modal, dialog.rules-modal, dialog.profile-modal { width: calc(100% - 24px); }
+  dialog.card-dialog-modal, dialog.reference-modal, dialog.rules-modal, dialog.profile-modal, dialog.player-history-modal { width: calc(100% - 24px); }
 }
 @media (max-width: 820px), (hover: none) and (pointer: coarse) {
   dialog.modal-dialog::backdrop { backdrop-filter: none; background: color-mix(in srgb, var(--neutral-13) 86%, transparent); }

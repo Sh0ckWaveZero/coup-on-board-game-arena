@@ -7,6 +7,7 @@ import {
   completeExamine,
   completeExchange,
   createGame,
+  historyOf as historyEntriesOf,
   respondBlock,
   respondChallenge,
   respondEmbezzle,
@@ -56,6 +57,77 @@ describe("Coup rules and state transitions (TS)", () => {
       expect(view.players.slice(1).every((item) => item.influence.every((card) => card.role === null))).toBe(true);
       expect(Object.hasOwn(view, "deck")).toBe(false);
     }
+  });
+
+  test("the view names the next living player in seat order and clears it once the game ends", () => {
+    const game = createGame(definitions(4), "p3");
+    expect(viewGameForPlayer(game, "p0").nextPlayerId).toBe("p0");
+    player(game, "p0").influence.forEach((card) => { card.faceUp = true; });
+    expect(viewGameForPlayer(game, "p1").nextPlayerId).toBe("p1");
+    game.phase = "finished";
+    expect(viewGameForPlayer(game, "p1").nextPlayerId).toBeNull();
+  });
+
+  describe("per-player history", () => {
+    const historyOf = (game: GameState, viewer: string, id: string) =>
+      historyEntriesOf(viewGameForPlayer(game, viewer).history, id).map((entry) => entry.line);
+
+    test("a player's history holds only the lines they act in, with coins after each line", () => {
+      const game = createGame(definitions(3), "p0");
+      setHand(game, "p0", ["duke", "assassin"]);
+      submitAction(game, "p0", { id: "taxes" });
+      respondChallenge(game, "p1", "challenge");
+      answerChallenge(game, "p0", "prove", 0);
+      chooseInfluence(game, "p1", 0);
+      const challengeLine = "Player 2 challenges Player 1's Duke claim.";
+      const challenger = historyOf(game, "p2", "p1");
+      expect(challenger).toHaveLength(2);
+      expect(challenger[0]).toBe(challengeLine);
+      expect(challenger[1]).toStartWith("Player 2 reveals the ");
+      expect(historyOf(game, "p2", "p0")).not.toContain(challengeLine);
+      expect(historyOf(game, "p2", "p0")).toContain("Player 1 proves the Duke. Their card returns to the deck and is replaced.");
+      expect(historyOf(game, "p2", "p2")).toEqual([]);
+      const tax = viewGameForPlayer(game, "p2").history.find((entry) => entry.line === "Player 1 takes 3 coins in Tax.");
+      expect(tax?.coins).toEqual({ p0: 5 });
+      expect(tax?.turn).toBe(1);
+    });
+
+    test("passes and allows stay out of history", () => {
+      const game = createGame(definitions(3), "p0");
+      submitAction(game, "p0", { id: "foreignAid" });
+      respondBlock(game, "p1", "allow");
+      respondBlock(game, "p2", "allow");
+      expect(game.log.some((line) => line.includes("allows the action"))).toBe(true);
+      expect(game.history!.some((entry) => entry.line.includes("allows the action"))).toBe(false);
+    });
+
+    test("keeps early turns after the 80-line chronicle has dropped them", () => {
+      const game = createGame(definitions(2), "p0");
+      for (let turn = 0; turn < 100; turn += 1) {
+        const id = game.players[game.turnIndex].id;
+        submitAction(game, id, { id: "income" });
+        player(game, id).coins = 2;
+      }
+      expect(game.log).toHaveLength(80);
+      expect(game.log).not.toContain("Player 1 starts the first turn.");
+      expect(historyOf(game, "p0", "p0")[0]).toBe("Player 1 starts the first turn.");
+      expect(historyOf(game, "p0", "p1")).toHaveLength(50);
+    });
+
+    test("players with the same name keep separate histories", () => {
+      const game = createGame([{ id: "a", name: "Sam" }, { id: "b", name: "Sam" }, { id: "c", name: "Kit" }], "a");
+      submitAction(game, "a", { id: "income" });
+      expect(historyOf(game, "c", "a")).toEqual(["Sam starts the first turn.", "Sam takes 1 coin as Income."]);
+      expect(historyOf(game, "c", "b")).toEqual([]);
+    });
+
+    test("a game saved before history existed still produces a view", () => {
+      const game = createGame(definitions(3), "p0");
+      delete game.history;
+      expect(viewGameForPlayer(game, "p0").history).toEqual([]);
+      submitAction(game, "p0", { id: "income" });
+      expect(historyOf(game, "p1", "p0")).toEqual(["Player 1 takes 1 coin as Income."]);
+    });
   });
 
   test("a valid claim can be proved, replaced from the deck, and proceeds after the challenger chooses a loss", () => {

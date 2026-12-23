@@ -73,7 +73,10 @@ import { CardTrackerBar } from "./components/CardTrackerBar";
 import { Coin3D } from "./components/Coin3D";
 import { DealOverlay } from "./components/DealOverlay";
 import { MediaStrip, type MediaPlayerInfo } from "./components/MediaStrip";
+import { WhatsNew } from "./components/WhatsNew";
 import { ModalDialog } from "./components/ModalDialog";
+import { classifyLog, renderLogTokens } from "./logFormat";
+import { PlayerHistoryModal } from "./components/PlayerHistoryModal";
 import { ProfileModal } from "./components/ProfileModal";
 import { CardBack, FactionCard, holoPointerLeave, holoPointerMove, RoleCard, RoleInsignia, TreasuryReserveCard } from "./components/RoleCard";
 import { RoleCarousel } from "./components/RoleCarousel";
@@ -161,53 +164,6 @@ interface MatchRecord {
 }
 
 const REACTION_EMOJIS = ["🤔", "😂", "😱", "🔥", "👏", "💀"] as const;
-
-function classifyLog(rawLine: string): { kind: string; tag: string } {
-  if (/wins the court/i.test(rawLine)) return { kind: "win", tag: "★" };
-  if (/reveals the|must choose an influence|declines proof|shows .* and has no Duke/i.test(rawLine)) return { kind: "reveal", tag: "✕" };
-  if (/pays 7 coins to Coup|target is no longer/i.test(rawLine)) return { kind: "attack", tag: "⚡" };
-  if (/challenges /i.test(rawLine)) return { kind: "challenge", tag: "!" };
-  if (/block/i.test(rawLine)) return { kind: "block", tag: "◈" };
-  if (/steals /i.test(rawLine)) return { kind: "steal", tag: "⇄" };
-  if (/takes \d+ coin|receives \d+ coin/i.test(rawLine)) return { kind: "coin", tag: "+" };
-  if (/declares |proves the |draws (?:one|two) cards?|exchanges? |keeps their|converts |embezzles |shows one card|forces .*swap|asks .*show|concedes the Embezzle challenge|may concede the Embezzle challenge/i.test(rawLine)) return { kind: "claim", tag: "✦" };
-  if (/passes\.|allows the action\./i.test(rawLine)) return { kind: "quiet", tag: "·" };
-  return { kind: "info", tag: "•" };
-}
-
-function renderLogTokens(rawLine: string, lang: Lang, playerNames: string[]) {
-  const text = formatLog(rawLine, lang);
-  const roleMap = new Map(ALL_ROLE_IDS.map((id) => [ROLES[id].name, roleColor(id)]));
-  const sortedNames = [...new Set(playerNames.filter(Boolean))].sort((a, b) => b.length - a.length);
-  const nameSet = new Set(sortedNames);
-  const parts: React.ReactNode[] = [];
-  const escapedNames = sortedNames.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const rolePattern = ALL_ROLE_IDS.map((id) => ROLES[id].name).join("|");
-  const tokenRegex = new RegExp(
-    `(\\d+\\s*(?:เหรียญ|coins?)|\\b(?:${rolePattern})\\b${escapedNames.length ? `|${escapedNames.join("|")}` : ""})`,
-    "gi",
-  );
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-  let key = 0;
-  while ((match = tokenRegex.exec(text)) !== null) {
-    if (match.index > lastIndex) parts.push(text.slice(lastIndex, match.index));
-    const token = match[0];
-    const roleColor = roleMap.get(token);
-    if (roleColor) {
-      parts.push(<span key={key++} className="log-role" style={{ "--role-color": roleColor } as CSSProperties}>{token}</span>);
-    } else if (/^\d+\s*(?:เหรียญ|coins?)$/i.test(token)) {
-      parts.push(<span key={key++} className="log-coin">{token}</span>);
-    } else if (nameSet.has(token)) {
-      parts.push(<strong key={key++} className="log-player">{token}</strong>);
-    } else {
-      parts.push(token);
-    }
-    lastIndex = match.index + token.length;
-  }
-  if (lastIndex < text.length) parts.push(text.slice(lastIndex));
-  return parts;
-}
 
 function appBasePath(): string {
   const path = location.pathname || "/";
@@ -2242,6 +2198,7 @@ function MainMenu({
           <div className="menu-actions">
             {!showRules && <GalleryGuide key={lang + soloReformation} lang={lang} expanded={soloReformation} />}
             <button type="button" className="text-button" onClick={() => setShowRules(true)}>{t("openRules")}</button>
+            <WhatsNew lang={lang} />
             <a className="menu-scroll-link" href="#court-cards">{th ? "ดูไพ่ตัวละคร" : "View cards"} <span aria-hidden="true">↓</span></a>
           </div>
         </div>
@@ -2874,6 +2831,12 @@ function GameScreen() {
           : waitingPlayer && game.phase !== "action"
             ? `${waitingPlayer.name} · ${waitingPhaseLabel}`
             : `${actor?.name ?? ""} · ${myTurn ? t("yourTurn") : t("activeTurn")}`;
+        const nextPlayer = !isWinner && game.nextPlayerId !== game.currentPlayerId && game.nextPlayerId !== waitingPlayerId
+          ? game.players.find((p) => p.id === game.nextPlayerId)
+          : undefined;
+        const tableTurnTextWithNext = nextPlayer
+          ? `${tableTurnText} · ${t("nextTurn")}: ${nextPlayer.id === myId ? t("you") : nextPlayer.name}`
+          : tableTurnText;
         const waitText = waitingPlayer
           ? (lang === "th" ? `รอ ${waitingPlayer.name} (${waitingPhaseLabel})…` : `Waiting for ${waitingPlayer.name} (${waitingPhaseLabel})…`)
           : t("waiting");
@@ -2935,7 +2898,7 @@ function GameScreen() {
                   activeFactionCount={activeFactionCount}
                   activeActionObj={activeActionObj}
                   activeActionTargetsRival={activeActionTargetsRival}
-                  tableTurnText={tableTurnText}
+                  tableTurnText={tableTurnTextWithNext}
                   liveMoveText={liveMoveText}
                 />
 
@@ -3990,11 +3953,17 @@ function SoloSpeedToggle() {
 function SeatGrid(props: GameTableProps) {
   const { game, hand, waitingPlayerId, waitingPhaseLabel, afkIdSet, activeFactionCount, activeActionObj, activeActionTargetsRival } = props;
   const { lang, reduceMotion, name, roomId, myId, turnDeadline, scores, seatReactions, selectedTarget, setSelectedTarget, setTurnModalHidden, t, handleInspectRole, isWinner, isMyAction } = useAppView();
+  const [historyPlayerId, setHistoryPlayerId] = useState<string | null>(null);
   return (
+<>
+{historyPlayerId && (
+  <PlayerHistoryModal game={game} playerId={historyPlayerId} lang={lang} onClose={() => setHistoryPlayerId(null)} />
+)}
 <div className="seat-grid" data-seats={game.players.length}>
                       {game.players.map((player, seatIdx) => {
                         const seatIsWinner = Boolean(isWinner && game.winnerId === player.id);
                         const active = !isWinner && game.currentPlayerId === player.id;
+                        const isNext = !isWinner && player.alive && game.nextPlayerId === player.id && !active;
                         const isWaiting = waitingPlayerId === player.id;
                         const isYou = player.id === myId;
                         const factionRestricted = game.reformation && activeFactionCount > 1 && activeActionObj.id !== "convertOther";
@@ -4004,7 +3973,7 @@ function SeatGrid(props: GameTableProps) {
                           <div
                             key={player.id}
                             data-seat-player={player.id}
-                            className={`seat-card${active ? " is-active" : ""}${seatIsWinner ? " is-winner" : ""}${isWaiting ? " is-waiting-action" : ""}${isYou ? " is-you" : ""}${player.alive ? "" : " is-out"}${targetable ? " is-targetable" : ""}${targeted ? " is-targeted" : ""}`}
+                            className={`seat-card${active ? " is-active" : ""}${isNext ? " is-next" : ""}${seatIsWinner ? " is-winner" : ""}${isWaiting ? " is-waiting-action" : ""}${isYou ? " is-you" : ""}${player.alive ? "" : " is-out"}${targetable ? " is-targetable" : ""}${targeted ? " is-targeted" : ""}`}
                             role={targetable ? "button" : "article"}
                             tabIndex={targetable ? 0 : undefined}
                             aria-pressed={targetable ? targeted : undefined}
@@ -4023,9 +3992,16 @@ function SeatGrid(props: GameTableProps) {
                               </span>
                             )}
                             <div className="seat-card__head">
-                              <span className="seat-monogram">
+                              <button
+                                type="button"
+                                className="seat-monogram seat-history-trigger"
+                                aria-label={lang === "th" ? `ดูประวัติของ ${player.name}` : `View ${player.name}'s history`}
+                                title={lang === "th" ? "ดูประวัติ" : "View history"}
+                                onClick={(e) => { e.stopPropagation(); setHistoryPlayerId(player.id); }}
+                                onKeyDown={(e) => e.stopPropagation()}
+                              >
                                 {seatIsWinner ? <Crown size={18} /> : initials(player.name)}
-                              </span>
+                              </button>
                               <div className="seat-name">
                                 <strong>
                                   {player.name}
@@ -4051,7 +4027,7 @@ function SeatGrid(props: GameTableProps) {
                                     label={waitingPhaseLabel}
                                   />
                                 ) : (
-                                  <small>{!player.alive ? t("eliminated") : active ? (isYou ? t("yourTurn") : t("activeTurn")) : `${t("seat")} ${String(seatIdx + 1).padStart(2, "0")}`}</small>
+                                  <small>{!player.alive ? t("eliminated") : active ? (isYou ? t("yourTurn") : t("activeTurn")) : isNext ? <span className="seat-next-pill">{t("nextTurn")}</span> : `${t("seat")} ${String(seatIdx + 1).padStart(2, "0")}`}</small>
                                 )}
                               </div>
                               <span className="seat-coin"><Coin3D size={20} reduceMotion={reduceMotion} /><b>{player.coins}</b></span>
@@ -4098,6 +4074,7 @@ function SeatGrid(props: GameTableProps) {
                         );
                       })}
                     </div>
+</>
   );
 }
 
