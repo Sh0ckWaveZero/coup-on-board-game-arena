@@ -2874,6 +2874,12 @@ function GameScreen() {
           : waitingPlayer && game.phase !== "action"
             ? `${waitingPlayer.name} · ${waitingPhaseLabel}`
             : `${actor?.name ?? ""} · ${myTurn ? t("yourTurn") : t("activeTurn")}`;
+        const nextPlayer = !isWinner && game.nextPlayerId !== game.currentPlayerId && game.nextPlayerId !== waitingPlayerId
+          ? game.players.find((p) => p.id === game.nextPlayerId)
+          : undefined;
+        const tableTurnTextWithNext = nextPlayer
+          ? `${tableTurnText} · ${t("nextTurn")}: ${nextPlayer.id === myId ? t("you") : nextPlayer.name}`
+          : tableTurnText;
         const waitText = waitingPlayer
           ? (lang === "th" ? `รอ ${waitingPlayer.name} (${waitingPhaseLabel})…` : `Waiting for ${waitingPlayer.name} (${waitingPhaseLabel})…`)
           : t("waiting");
@@ -2935,7 +2941,7 @@ function GameScreen() {
                   activeFactionCount={activeFactionCount}
                   activeActionObj={activeActionObj}
                   activeActionTargetsRival={activeActionTargetsRival}
-                  tableTurnText={tableTurnText}
+                  tableTurnText={tableTurnTextWithNext}
                   liveMoveText={liveMoveText}
                 />
 
@@ -3995,6 +4001,7 @@ function SeatGrid(props: GameTableProps) {
                       {game.players.map((player, seatIdx) => {
                         const seatIsWinner = Boolean(isWinner && game.winnerId === player.id);
                         const active = !isWinner && game.currentPlayerId === player.id;
+                        const isNext = !isWinner && player.alive && game.nextPlayerId === player.id && !active;
                         const isWaiting = waitingPlayerId === player.id;
                         const isYou = player.id === myId;
                         const factionRestricted = game.reformation && activeFactionCount > 1 && activeActionObj.id !== "convertOther";
@@ -4004,7 +4011,7 @@ function SeatGrid(props: GameTableProps) {
                           <div
                             key={player.id}
                             data-seat-player={player.id}
-                            className={`seat-card${active ? " is-active" : ""}${seatIsWinner ? " is-winner" : ""}${isWaiting ? " is-waiting-action" : ""}${isYou ? " is-you" : ""}${player.alive ? "" : " is-out"}${targetable ? " is-targetable" : ""}${targeted ? " is-targeted" : ""}`}
+                            className={`seat-card${active ? " is-active" : ""}${isNext ? " is-next" : ""}${seatIsWinner ? " is-winner" : ""}${isWaiting ? " is-waiting-action" : ""}${isYou ? " is-you" : ""}${player.alive ? "" : " is-out"}${targetable ? " is-targetable" : ""}${targeted ? " is-targeted" : ""}`}
                             role={targetable ? "button" : "article"}
                             tabIndex={targetable ? 0 : undefined}
                             aria-pressed={targetable ? targeted : undefined}
@@ -4051,7 +4058,7 @@ function SeatGrid(props: GameTableProps) {
                                     label={waitingPhaseLabel}
                                   />
                                 ) : (
-                                  <small>{!player.alive ? t("eliminated") : active ? (isYou ? t("yourTurn") : t("activeTurn")) : `${t("seat")} ${String(seatIdx + 1).padStart(2, "0")}`}</small>
+                                  <small>{!player.alive ? t("eliminated") : active ? (isYou ? t("yourTurn") : t("activeTurn")) : isNext ? <span className="seat-next-pill">{t("nextTurn")}</span> : `${t("seat")} ${String(seatIdx + 1).padStart(2, "0")}`}</small>
                                 )}
                               </div>
                               <span className="seat-coin"><Coin3D size={20} reduceMotion={reduceMotion} /><b>{player.coins}</b></span>

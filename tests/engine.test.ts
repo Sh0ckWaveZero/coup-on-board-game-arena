@@ -58,6 +58,15 @@ describe("Coup rules and state transitions (TS)", () => {
     }
   });
 
+  test("the view names the next living player in seat order and clears it once the game ends", () => {
+    const game = createGame(definitions(4), "p3");
+    expect(viewGameForPlayer(game, "p0").nextPlayerId).toBe("p0");
+    player(game, "p0").influence.forEach((card) => { card.faceUp = true; });
+    expect(viewGameForPlayer(game, "p1").nextPlayerId).toBe("p1");
+    game.phase = "finished";
+    expect(viewGameForPlayer(game, "p1").nextPlayerId).toBeNull();
+  });
+
   test("a valid claim can be proved, replaced from the deck, and proceeds after the challenger chooses a loss", () => {
     const game = createGame(definitions(3), "p0");
     setHand(game, "p0", ["duke", "assassin"]);

@@ -457,6 +457,9 @@ svg { display: block; }
 .seat-card.is-active { border-color: rgba(228, 199, 128, .78); background: rgba(97, 79, 43, .26); box-shadow: 0 0 18px color-mix(in srgb, var(--gold) 16%, transparent); transform: translateY(-1px); }
 .seat-card.is-active .seat-name small { display: inline-flex; align-items: center; gap: 5px; color: var(--gold-hi); font-weight: 600; }
 .seat-card.is-active .seat-name small::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--gold-hi); box-shadow: 0 0 8px color-mix(in srgb, var(--gold-hi) 75%, transparent); }
+.seat-card.is-next { border-color: color-mix(in srgb, var(--gold) 38%, transparent); border-style: dashed; }
+.seat-next-pill { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent); color: var(--gold-hi); font-size: .72em; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.seat-next-pill::before { content: "›"; font-weight: 700; }
 .seat-card.is-winner {
   isolation: isolate;
   border-color: color-mix(in srgb, var(--gold-91) 95%, transparent);
