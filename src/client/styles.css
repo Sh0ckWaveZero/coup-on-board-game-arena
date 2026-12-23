@@ -3170,3 +3170,14 @@ dialog.turn-modal:has(.verdict-panel) { width: min(980px, calc(100% - 32px)); ma
   /* The faction card beside it says the same, and your name needs the room. */
   .game-shell:has(.play-dock--mobile-hud) .seat-card.is-you .faction-badge { display: none; }
 }
+
+/* Version picker in What's New: the newest release opens first, older ones stay one tap away. */
+.whats-new-versions { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
+.whats-new-versions button {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 12px;
+  border: 1px solid var(--line-bright); border-radius: 999px; background: none;
+  color: var(--neutral-87); font: 600 .88rem/1 var(--mono); cursor: pointer;
+}
+.whats-new-versions button:hover, .whats-new-versions button:focus-visible { border-color: var(--gold-hi); color: var(--gold-hi); }
+.whats-new-versions button[aria-pressed="true"] { border-color: var(--gold-hi); background: color-mix(in srgb, var(--gold) 18%, transparent); color: var(--gold-hi); }
+.whats-new-versions small { padding: 2px 6px; border-radius: 999px; background: color-mix(in srgb, var(--gold) 28%, transparent); color: var(--gold-97); font: 600 .7rem/1.2 var(--sans); }
