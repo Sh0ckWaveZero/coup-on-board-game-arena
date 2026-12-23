@@ -1,4 +1,4 @@
-# Court of Ashes — Unreleased
+# Court of Ashes — v0.1.0
 
 ## มีอะไรใหม่
 
