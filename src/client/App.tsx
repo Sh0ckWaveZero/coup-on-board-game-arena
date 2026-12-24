@@ -68,7 +68,7 @@ import {
   botChooseStartingFaction,
   botShouldChallenge,
 } from "../shared/bot";
-import { blockHeldOnTransition } from "./cues";
+import { blockHeldOnTransition, challengeOutcomeTargetOnTransition, factionShiftsOnTransition } from "./cues";
 import { playCue, setBgmEnabled, setBgmTheme, setBgmVolume, setSfxVolume, type BgmTheme, type CueKind } from "./audio";
 import type { ThreeFxEngine, ScreenPoint } from "./fx3d";
 import type { LiveKitMedia, MediaSnapshot } from "./live-media";
@@ -248,6 +248,7 @@ function useAppViewModel() {
   const [roomHostId, setRoomHostId] = useState("");
   const [livekitEnabled, setLivekitEnabled] = useState(false);
   const [lobby, setLobby] = useState<LobbyData | null>(null);
+  const [rosterPlayers, setRosterPlayers] = useState<{ id: string; name: string }[]>([]);
   const [lobbyFirstId, setLobbyFirstId] = useState<string>("random");
   /** Set while this client waits for the room to let it in; "code" joiners hold an unattached socket. forGame: the round is still being played. */
   const [joinPending, setJoinPending] = useState<{ by: "code" | "spectator"; forGame: boolean } | null>(null);
@@ -316,6 +317,7 @@ function useAppViewModel() {
   const langRef = useRef(lang);
   const mutedRef = useRef(muted);
   const reduceMotionRef = useRef(reduceMotion);
+  const dealActiveRef = useRef(dealActive);
   const myIdRef = useRef(myId);
   const isSpectatorRef = useRef(isSpectator);
   const soloMatchIdRef = useRef("");
@@ -340,6 +342,7 @@ function useAppViewModel() {
     langRef.current = lang;
     mutedRef.current = muted;
     reduceMotionRef.current = reduceMotion;
+    dealActiveRef.current = dealActive;
     myIdRef.current = myId;
     isSpectatorRef.current = isSpectator;
     latestGameRef.current = game;
@@ -405,7 +408,7 @@ function useAppViewModel() {
     void import("./fx3d")
       .then(({ ThreeFxEngine }) => {
         if (cancelled || fxRef.current) return;
-        const fx = new ThreeFxEngine(document.body, reduceMotionRef.current);
+        const fx = new ThreeFxEngine(document.body, reduceMotionRef.current, dealActiveRef.current);
         fxRef.current = fx;
       })
       .catch(() => {});
@@ -413,6 +416,10 @@ function useAppViewModel() {
       cancelled = true;
     };
   }, [screen]);
+
+  useEffect(() => {
+    fxRef.current?.setPaused(dealActive);
+  }, [dealActive]);
 
   useEffect(() => {
     return () => {
@@ -693,6 +700,9 @@ function useAppViewModel() {
       game.pending && !game.pending.action.targetId && nextKey !== prevKey && (game.pending.action.id === "taxes" || game.pending.action.id === "exchange" || game.pending.action.id === "embezzle")
         ? game.pending
         : null;
+    const newForeignAid = game.pending?.action.id === "foreignAid" && nextKey !== prevKey ? game.pending : null;
+    const factionShifts = factionShiftsOnTransition(prev, game);
+    const challengeVisual = challengeOutcomeTargetOnTransition(prev, game);
     const enteredExchange = game.phase === "exchange" && prev.phase !== "exchange";
     const assassinateLanded = game.phase === "loseInfluence" && prev.phase !== "loseInfluence" && game.loss?.reason === "assassinate";
     // A bluff the claimant cannot prove skips the prove phase, so its challenge only shows up in the loss.
@@ -721,7 +731,9 @@ function useAppViewModel() {
       if (newTargetedAct.action.id === "coup") playCue("coup", mutedRef.current);
       else if (newTargetedAct.action.id === "assassinate") playCue("assassinate", mutedRef.current);
       else if (newTargetedAct.action.id === "steal") playCue("stealCast", mutedRef.current);
+      else if (newTargetedAct.action.id === "examine") playCue("examine", mutedRef.current);
     }
+    if (factionShifts.length > 0) playCue("convert", mutedRef.current);
     if (enteredExchange) playCue("shuffle", mutedRef.current);
     if (assassinateLanded) {
       setAssassinationImpactId((id) => id + 1);
@@ -783,7 +795,19 @@ function useAppViewModel() {
       const pulseSeat = (id: string, cls: string) => {
         const seat = document.querySelector(`[data-seat-player="${CSS.escape(id)}"]`);
         if (!seat) return;
-        seat.classList.remove("fx-hit", "fx-threat", "fx-assassination-hit", "fx-gain", "fx-shield", "fx-steal-hit", "fx-challenge-hit");
+        seat.classList.remove(
+          "fx-hit",
+          "fx-threat",
+          "fx-assassination-hit",
+          "fx-gain",
+          "fx-shield",
+          "fx-steal-hit",
+          "fx-challenge-hit",
+          "fx-faction-loyalist",
+          "fx-faction-reformist",
+          "fx-proven",
+          "fx-bluff-caught",
+        );
         void (seat as HTMLElement).offsetWidth;
         seat.classList.add(cls);
         const duration = cls === "fx-threat" ? 1050 : cls === "fx-assassination-hit" ? 760 : 640;
@@ -814,10 +838,7 @@ function useAppViewModel() {
         if (assassinateLanded && game.loss?.playerId === revId) continue;
         const pt = seatPt(revId);
         pulseSeat(revId, "fx-hit");
-        if (pt) {
-          fx.spawnShockwave(pt, 0xe95f55, 2.3);
-          fx.spawnBurst(pt, 0xe95f55, 28, 170);
-        }
+        if (pt) fx.spawnAshDissolve(pt, eliminatedIds.includes(revId));
       }
 
       if (isStealTransfer) {
@@ -862,22 +883,40 @@ function useAppViewModel() {
           setTimeout(() => pulseSeat(targetId, "fx-steal-hit"), 180);
           setTimeout(() => pulseSeat(actorId, "fx-gain"), 540);
         } else if (actId === "examine") {
-          if (to) fx.spawnRoleAura(to, 0xe69c4c);
-          pulseSeat(targetId, "fx-challenge-hit");
+          if (from && to) fx.spawnExamine(from, to);
+          else if (to) fx.spawnRoleAura(to, 0xe69c4c);
+          setTimeout(() => pulseSeat(targetId, "fx-challenge-hit"), 280);
         }
+      }
+
+      if (newForeignAid) {
+        const pt = seatPt(newForeignAid.actorId);
+        if (pt) fx.spawnForeignAidPulse(pt);
       }
 
       if (newNonTargetClaim) {
         const pt = seatPt(newNonTargetClaim.actorId);
         if (pt) {
-          const aura = newNonTargetClaim.action.id === "taxes" ? 0xa967d7 : newNonTargetClaim.action.id === "embezzle" ? 0xe69c4c : 0x76b874;
-          fx.spawnRoleAura(pt, aura);
+          if (newNonTargetClaim.action.id === "embezzle") {
+            if (reserve) fx.spawnEmbezzle(reserve, pt);
+            else fx.spawnRoleAura(pt, 0xe69c4c);
+          } else {
+            const aura = newNonTargetClaim.action.id === "taxes" ? 0xa967d7 : 0x76b874;
+            fx.spawnRoleAura(pt, aura);
+          }
         }
+      }
+
+      for (const shift of factionShifts) {
+        const pt = seatPt(shift.id);
+        if (pt) fx.spawnFactionShift(pt, shift.faction);
+        pulseSeat(shift.id, shift.faction === "loyalist" ? "fx-faction-loyalist" : "fx-faction-reformist");
       }
 
       if (enteredExchange && game.pending) {
         const pt = seatPt(game.pending.actorId);
-        if (pt) fx.spawnRoleAura(pt, 0x76b874);
+        if (treasury && pt) fx.spawnExchangeSwirl(treasury, pt);
+        else if (pt) fx.spawnRoleAura(pt, 0x76b874);
       }
 
       if (assassinateLanded && game.loss) {
@@ -895,10 +934,27 @@ function useAppViewModel() {
         shakeBoard(false);
       }
 
+      if (challengeVisual) {
+        const pt = seatPt(challengeVisual.playerId);
+        if (challengeVisual.kind === "proven") {
+          if (pt) fx.spawnProofSeal(pt);
+          pulseSeat(challengeVisual.playerId, "fx-proven");
+        } else {
+          if (pt) fx.spawnBluffShatter(pt);
+          pulseSeat(challengeVisual.playerId, "fx-bluff-caught");
+        }
+      }
+
       if (newBlockerId) {
         const pt = seatPt(newBlockerId);
         if (pt) fx.spawnBlockShield(pt);
         pulseSeat(newBlockerId, "fx-shield");
+      }
+
+      if (blockHeld && prev.pending?.blockerId) {
+        const pt = seatPt(prev.pending.blockerId);
+        if (pt) fx.spawnBlockHeld(pt);
+        pulseSeat(prev.pending.blockerId, "fx-shield");
       }
 
       if (justFinished && game.winnerId) {
@@ -1064,14 +1120,20 @@ function useAppViewModel() {
     }
 
     let pingTimer = 0;
+    let awaitingPong = false;
 
     socket.addEventListener("open", () => {
       if (socketRef.current !== socket) return;
       pingTimer = window.setInterval(() => {
-        if (socket.readyState === WebSocket.OPEN) {
-          socket.send(JSON.stringify({ type: "ping" }));
+        if (socket.readyState !== WebSocket.OPEN) return;
+        if (awaitingPong) {
+          // Half-open connection: no pong/message arrived since the last ping; force reconnect to resync state.
+          try { socket.close(4000, "Ping timeout"); } catch {}
+          return;
         }
-      }, 25_000);
+        awaitingPong = true;
+        socket.send(JSON.stringify({ type: "ping" }));
+      }, 15_000);
       pingTimerRef.current = pingTimer;
       const existingToken = args.sessionToken || sessionStorage.getItem("court-session-token");
       const existingRoom = args.roomId || sessionStorage.getItem("court-room-id");
@@ -1088,6 +1150,7 @@ function useAppViewModel() {
     });
 
     socket.addEventListener("message", (event) => {
+      awaitingPong = false;
       let data: Record<string, unknown>;
       try { data = JSON.parse(String(event.data)); } catch { return; }
       const sessionPlayerId = sessionStorage.getItem("court-player-id");
@@ -1160,6 +1223,7 @@ function useAppViewModel() {
         const lobbyMsg = data as unknown as LobbyData;
         setRoomId(lobbyMsg.roomId);
         setLobby(lobbyMsg);
+        setRosterPlayers(lobbyMsg.players.map((p) => ({ id: p.id, name: p.name })));
         setRoomHostId(lobbyMsg.hostId);
         setIsHost(!isSpectatorRef.current && lobbyMsg.hostId === (sessionPlayerId || myIdRef.current));
         setLivekitEnabled(Boolean(lobbyMsg.livekitEnabled));
@@ -1177,6 +1241,13 @@ function useAppViewModel() {
         }
         if (typeof data.livekitEnabled === "boolean") setLivekitEnabled(data.livekitEnabled);
         if (Array.isArray(data.spectators)) setSpectatorCount(data.spectators.length);
+        if (Array.isArray(data.players)) {
+          setRosterPlayers(
+            (data.players as { id?: unknown; name?: unknown }[])
+              .filter((p) => typeof p.id === "string" && typeof p.name === "string")
+              .map((p) => ({ id: String(p.id), name: String(p.name) })),
+          );
+        }
       } else if (data.type === "kicked") {
         suppressReconnectRef.current = true;
         socket.close();
@@ -1186,6 +1257,7 @@ function useAppViewModel() {
         setRoomHostId("");
         setIsSpectator(false);
         setLobby(null);
+        setRosterPlayers([]);
         setGame(null);
         latestGameRef.current = null;
         setScreen("setup");
@@ -1214,7 +1286,13 @@ function useAppViewModel() {
         const nextState = data.state as GameView;
         const prevState = latestGameRef.current;
         latestGameRef.current = nextState;
-        setTurnDeadline(typeof data.turnDeadline === "number" ? data.turnDeadline : null);
+        const nextDeadline =
+          typeof data.turnRemainingMs === "number"
+            ? Date.now() + Math.max(0, data.turnRemainingMs)
+            : typeof data.turnDeadline === "number"
+              ? data.turnDeadline
+              : null;
+        setTurnDeadline(nextDeadline);
         setAfkIds(Array.isArray(data.afkIds) ? data.afkIds.map(String) : []);
         if (typeof data.spectatorCount === "number") setSpectatorCount(data.spectatorCount);
         if (data.scores && typeof data.scores === "object") setScores(data.scores as Record<string, number>);
@@ -1891,7 +1969,7 @@ function useAppViewModel() {
   }, [roomId, setupTab, screen, chatOpen, unreadChat, setLang, lang, muted, bgmEnabled, sfxVolume, setMuted, setSfxVolumeState, setBgmOn, bgmVolume, setBgmVolumeState, bgmTheme, setBgmThemeState, reduceMotion, setReduceMotion, showToast, setShowProfile, setShowRules, t, audioMenuRef, confirmLeaveAndRestart, game, spectatorCount, roundNumber, copyInviteLink]);
 
   return useMemo(
-    () => ({ lang, setLang, muted, setMuted, reduceMotion, setReduceMotion, sfxVolume, setSfxVolumeState, bgmVolume, setBgmVolumeState, bgmEnabled, setBgmOn, bgmTheme, setBgmThemeState, screen, setScreen, setupTab, setSetupTab, playerCount, setPlayerCount, soloReformation, setSoloReformation, soloBotDifficulty, setSoloBotDifficulty, soloFastBots, setSoloFastBots, autoPassChallenge, setAutoPassChallenge, gyroEnabled, setGyroEnabled, gyroGranted, setGyroGranted, createPublic, setCreatePublic, createBotDifficulty, setCreateBotDifficulty, publicRooms, setPublicRooms, loadingPublicRooms, setLoadingPublicRooms, firstSeat, setFirstSeat, name, setName, roomCodeInput, setRoomCodeInput, roomId, setRoomId, myId, setMyId, isHost, setIsHost, isSpectator, setIsSpectator, spectatorCount, setSpectatorCount, roomHostId, setRoomHostId, livekitEnabled, setLivekitEnabled, lobby, setLobby, lobbyFirstId, setLobbyFirstId, chatMessages, setChatMessages, chatOpen, setChatOpen, unreadChat, setUnreadChat, matchHistory, setMatchHistory, playerStats, setPlayerStats, showProfile, setShowProfile, game, setGame, turnDeadline, setTurnDeadline, afkIds, setAfkIds, scores, setScores, roundNumber, setRoundNumber, seatReactions, setSeatReactions, selectedAction, setSelectedAction, selectedTarget, setSelectedTarget, turnModalHidden, setTurnModalHidden, dealActive, setDealActive, unopenedSlots, setUnopenedSlots, replacementDraw, setReplacementDraw, replacementQueue, setReplacementQueue, toast, setToast, inspectRole, setInspectRole, showRules, setShowRules, showReference, setShowReference, assassinationImpactId, setAssassinationImpactId, media, setMedia, engineRef, socketRef, pingTimerRef, disposeSocketRef, suppressReconnectRef, reconnectTimerRef, reconnectAttemptRef, botTimerRef, toastTimerRef, fxRef, liveMediaRef, liveMediaPromiseRef, prevGameRef, latestGameRef, audioMenuRef, chatDrawerRef, chatLogRef, chatRoomRef, seenChatIdsRef, chatOpenRef, lastPromptKeyRef, langRef, mutedRef, reduceMotionRef, myIdRef, isSpectatorRef, soloMatchIdRef, recordedMatchKeyRef, playerStatsRef, matchDeltaRef, activeBluffRef, activeChallengeRef, resetMatchTracking, t, showToast, handleInspectRole, handleGyroToggle, sendReaction, fetchPublicRooms, ensureLiveMedia, chronicleItems, saveSoloState, syncSoloView, runSoloStep, clearRoomSession, sendRoom, connectRoom, restartGame, playAgainSolo, joinPending, joinRequests, cancelJoin, handleSetupSubmit, isWinner, myTurn, humanResponder, isMyAction, isMyResponse, needsMyInput, promptKey, showTurnModal, confirmLeaveAndRestart, handleToggleCamera, handleToggleMic, copyInviteLink, handleChatSubmit, renderRoomUtilities, showReformationRules, renderHeader }),
+    () => ({ lang, setLang, muted, setMuted, reduceMotion, setReduceMotion, sfxVolume, setSfxVolumeState, bgmVolume, setBgmVolumeState, bgmEnabled, setBgmOn, bgmTheme, setBgmThemeState, screen, setScreen, setupTab, setSetupTab, playerCount, setPlayerCount, soloReformation, setSoloReformation, soloBotDifficulty, setSoloBotDifficulty, soloFastBots, setSoloFastBots, autoPassChallenge, setAutoPassChallenge, gyroEnabled, setGyroEnabled, gyroGranted, setGyroGranted, createPublic, setCreatePublic, createBotDifficulty, setCreateBotDifficulty, publicRooms, setPublicRooms, loadingPublicRooms, setLoadingPublicRooms, firstSeat, setFirstSeat, name, setName, roomCodeInput, setRoomCodeInput, roomId, setRoomId, myId, setMyId, isHost, setIsHost, isSpectator, setIsSpectator, spectatorCount, setSpectatorCount, roomHostId, setRoomHostId, livekitEnabled, setLivekitEnabled, lobby, setLobby, rosterPlayers, lobbyFirstId, setLobbyFirstId, chatMessages, setChatMessages, chatOpen, setChatOpen, unreadChat, setUnreadChat, matchHistory, setMatchHistory, playerStats, setPlayerStats, showProfile, setShowProfile, game, setGame, turnDeadline, setTurnDeadline, afkIds, setAfkIds, scores, setScores, roundNumber, setRoundNumber, seatReactions, setSeatReactions, selectedAction, setSelectedAction, selectedTarget, setSelectedTarget, turnModalHidden, setTurnModalHidden, dealActive, setDealActive, unopenedSlots, setUnopenedSlots, replacementDraw, setReplacementDraw, replacementQueue, setReplacementQueue, toast, setToast, inspectRole, setInspectRole, showRules, setShowRules, showReference, setShowReference, assassinationImpactId, setAssassinationImpactId, media, setMedia, engineRef, socketRef, pingTimerRef, disposeSocketRef, suppressReconnectRef, reconnectTimerRef, reconnectAttemptRef, botTimerRef, toastTimerRef, fxRef, liveMediaRef, liveMediaPromiseRef, prevGameRef, latestGameRef, audioMenuRef, chatDrawerRef, chatLogRef, chatRoomRef, seenChatIdsRef, chatOpenRef, lastPromptKeyRef, langRef, mutedRef, reduceMotionRef, myIdRef, isSpectatorRef, soloMatchIdRef, recordedMatchKeyRef, playerStatsRef, matchDeltaRef, activeBluffRef, activeChallengeRef, resetMatchTracking, t, showToast, handleInspectRole, handleGyroToggle, sendReaction, fetchPublicRooms, ensureLiveMedia, chronicleItems, saveSoloState, syncSoloView, runSoloStep, clearRoomSession, sendRoom, connectRoom, restartGame, playAgainSolo, joinPending, joinRequests, cancelJoin, handleSetupSubmit, isWinner, myTurn, humanResponder, isMyAction, isMyResponse, needsMyInput, promptKey, showTurnModal, confirmLeaveAndRestart, handleToggleCamera, handleToggleMic, copyInviteLink, handleChatSubmit, renderRoomUtilities, showReformationRules, renderHeader }),
     [
       lang,
       setLang,
@@ -1955,6 +2033,7 @@ function useAppViewModel() {
       setLivekitEnabled,
       lobby,
       setLobby,
+      rosterPlayers,
       lobbyFirstId,
       setLobbyFirstId,
       chatMessages,
@@ -2744,7 +2823,7 @@ function ReplacementDrawModal({
 }
 
 function GameScreen() {
-  const { lang, muted, reduceMotion, screen, soloFastBots, setSoloFastBots, autoPassChallenge, setAutoPassChallenge, name, roomId, myId, isHost, isSpectator, spectatorCount, livekitEnabled, lobby, lobbyFirstId, game, turnDeadline, afkIds, scores, roundNumber, seatReactions, setSeatReactions, selectedAction, setSelectedAction, selectedTarget, setSelectedTarget, setTurnModalHidden, dealActive, setDealActive, unopenedSlots, setUnopenedSlots, replacementDraw, setReplacementDraw, toast, setShowRules, setShowReference, media, matchDeltaRef, activeBluffRef, activeChallengeRef, t, handleInspectRole, chronicleItems, runSoloStep, sendRoom, restartGame, isWinner, myTurn, isMyAction, needsMyInput, showTurnModal, confirmLeaveAndRestart, handleToggleCamera, handleToggleMic, copyInviteLink, renderRoomUtilities } = useAppView();
+  const { lang, muted, reduceMotion, screen, soloFastBots, setSoloFastBots, autoPassChallenge, setAutoPassChallenge, name, roomId, myId, isHost, isSpectator, spectatorCount, livekitEnabled, lobby, lobbyFirstId, game, turnDeadline, afkIds, scores, roundNumber, seatReactions, setSeatReactions, selectedAction, setSelectedAction, selectedTarget, setSelectedTarget, turnModalHidden, setTurnModalHidden, dealActive, setDealActive, unopenedSlots, setUnopenedSlots, replacementDraw, setReplacementDraw, toast, setShowRules, setShowReference, media, matchDeltaRef, activeBluffRef, activeChallengeRef, t, handleInspectRole, chronicleItems, runSoloStep, sendRoom, restartGame, isWinner, myTurn, isMyAction, needsMyInput, showTurnModal, confirmLeaveAndRestart, handleToggleCamera, handleToggleMic, copyInviteLink, renderRoomUtilities } = useAppView();
   return (
     <>
       {screen === "game" && game && (() => {
@@ -2938,6 +3017,16 @@ function GameScreen() {
                 turnDeadline={roomId && !isWinner ? turnDeadline : null}
                 muted={muted}
               />
+            )}
+
+            {needsMyInput && turnModalHidden && !dealActive && !isWinner && (
+              <div className="turn-reopen-fab">
+                <button type="button" className="button button--primary" onClick={() => setTurnModalHidden(false)}>
+                  <span>{isMyAction ? t("openTurnModal") : t("openDecisionModal")}</span>
+                  {roomId && <TurnTimerBadge deadline={turnDeadline} />}
+                  <ArrowRight size={15} />
+                </button>
+              </div>
             )}
 
             {replacementDraw && !dealActive && !isWinner && (
@@ -3901,14 +3990,19 @@ function SoloSpeedToggle() {
 
 function SeatGrid(props: GameTableProps) {
   const { game, hand, waitingPlayerId, waitingPhaseLabel, afkIdSet, activeFactionCount, activeActionObj, activeActionTargetsRival } = props;
-  const { lang, reduceMotion, name, roomId, myId, turnDeadline, scores, seatReactions, selectedTarget, setSelectedTarget, setTurnModalHidden, t, handleInspectRole, isWinner, isMyAction } = useAppView();
+  const { lang, reduceMotion, name, roomId, myId, turnDeadline, scores, seatReactions, selectedTarget, setSelectedTarget, setTurnModalHidden, t, handleInspectRole, isWinner, isMyAction, rosterPlayers } = useAppView();
   const [historyPlayerId, setHistoryPlayerId] = useState<string | null>(null);
+  const gamePlayerIds = useMemo(() => new Set(game.players.map((p) => p.id)), [game.players]);
+  const queuedPlayers = useMemo(
+    () => (isWinner && roomId ? rosterPlayers.filter((p) => !gamePlayerIds.has(p.id)) : []),
+    [isWinner, roomId, rosterPlayers, gamePlayerIds],
+  );
   return (
 <>
 {historyPlayerId && (
   <PlayerHistoryModal game={game} playerId={historyPlayerId} lang={lang} onClose={() => setHistoryPlayerId(null)} />
 )}
-<div className="seat-grid" data-seats={game.players.length}>
+<div className="seat-grid" data-seats={game.players.length + queuedPlayers.length}>
                       {game.players.map((player, seatIdx) => {
                         const remaining = player.influence.filter((card) => !card.faceUp).length;
                         const seatIsWinner = Boolean(isWinner && game.winnerId === player.id);
@@ -4029,6 +4123,45 @@ function SeatGrid(props: GameTableProps) {
                                 ))}
                               </div>
                             )}
+                          </div>
+                        );
+                      })}
+                      {queuedPlayers.map((qp, idx) => {
+                        const seatIdx = game.players.length + idx;
+                        const isYou = qp.id === myId;
+                        return (
+                          <div
+                            key={qp.id}
+                            data-seat-player={qp.id}
+                            className={`seat-card is-queued${isYou ? " is-you" : ""}`}
+                            role="article"
+                          >
+                            {seatReactions[qp.id] && (
+                              <span key={seatReactions[qp.id].id} className="seat-reaction-bubble" aria-hidden="true">
+                                {seatReactions[qp.id].emoji}
+                              </span>
+                            )}
+                            <div className="seat-card__head" style={{ "--player-color": playerColor(seatIdx) } as CSSProperties}>
+                              <span className="seat-monogram" aria-hidden="true">
+                                <HouseCrest seat={seatIdx} damaged={false} winner={false} />
+                              </span>
+                              <div className="seat-name">
+                                <strong>
+                                  <span className="seat-player">{qp.name}</span>
+                                  <span className="seat-tags">
+                                    {isYou && <> <em>{t("you")}</em></>}
+                                    {(scores[qp.id] ?? 0) > 0 && (
+                                      <span className="seat-wins" title={m["app.wins"]()}>★ {scores[qp.id]}</span>
+                                    )}
+                                  </span>
+                                </strong>
+                                <span className="seat-queued-pill">{m["app.queued_next_round"]()}</span>
+                              </div>
+                            </div>
+                            <div className="influence-row" aria-hidden="true">
+                              <span className="seat-queued-slot" />
+                              <span className="seat-queued-slot" />
+                            </div>
                           </div>
                         );
                       })}

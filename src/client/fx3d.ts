@@ -269,6 +269,7 @@ export class ThreeFxEngine {
   private ambientEmbers: Points | null = null;
   private emberVel: Float32Array = new Float32Array(0);
   private reducedMotion = false;
+  private paused = false;
   private coarsePointer = false;
   private onResizeBound: () => void;
   private onVisibilityBound: () => void;
@@ -291,8 +292,9 @@ export class ThreeFxEngine {
   private sigilTex: CanvasTexture;
   private beamTex: CanvasTexture;
 
-  constructor(private container: HTMLElement, reducedMotion = false) {
+  constructor(private container: HTMLElement, reducedMotion = false, paused = false) {
     this.reducedMotion = reducedMotion;
+    this.paused = paused;
     this.coarsePointer = typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: coarse)").matches);
     this.onResizeBound = () => this.resize();
     this.onVisibilityBound = () => this.handleVisibilityChange();
@@ -341,7 +343,7 @@ export class ThreeFxEngine {
   }
 
   private shouldRunLoop(): boolean {
-    if (!this.renderer) return false;
+    if (!this.renderer || this.paused) return false;
     if (typeof document !== "undefined" && document.hidden) return false;
     return this.animations.length > 0 || this.shouldRunEmbers();
   }
@@ -393,11 +395,27 @@ export class ThreeFxEngine {
     this.syncLoopState();
   }
 
+  /** Pause the WebGL loop and hide its canvas while full-screen overlays (e.g. DealOverlay) animate. */
+  setPaused(value: boolean): void {
+    if (this.paused === value) return;
+    this.paused = value;
+    if (this.paused && this.renderer) {
+      if (this.raf) {
+        cancelAnimationFrame(this.raf);
+        this.raf = 0;
+      }
+      this.renderer.domElement.style.display = "none";
+      return;
+    }
+    this.lastTime = performance.now();
+    this.syncLoopState();
+  }
+
   /**
    * The GPU prepares a shader the first time a material is drawn, and the thread waits for it: measured
    * at 100 to 450 ms on a desktop, once per kind of effect, in the middle of the action that shows it.
-   * So one of every effect is built here, out of sight. Their shaders compile in the background while
-   * the deal ritual is still on screen, and one hidden frame makes the GPU finish preparing them.
+   * So one minimal stand-in per unique shader/material variant is built here, out of sight. Keeping the
+   * stand-in count small (~15 meshes) avoids stalling the deal animation while still warming every program.
    */
   private warmUpEffects(): void {
     const renderer = this.renderer;
@@ -406,24 +424,21 @@ export class ThreeFxEngine {
     const fixed = new Set(this.scene.children);
     const far: ScreenPoint = { x: -9000, y: -9000 };
     try {
+      // Covers every material/geometry shader variant used across all effects:
+      // MeshStandardMaterial (coins + shards), MeshBasicMaterial (untextured ribbon/ring + glow/streak/crescent/sigil/beam),
+      // InstancedMesh (assassinate afterimages), and PointsMaterial (bursts).
       this.spawnCoins(far, far, 1, "gain");
-      this.spawnCoins(far, far, 1, "steal");
-      this.spawnCoins(far, far, 1, "loss");
       this.spawnCoup(far, far);
       this.spawnAssassinate(far, far);
       this.spawnAssassinateSlash(far);
-      this.spawnSteal(far, far);
-      this.spawnChallenge(far, far);
-      this.spawnBlockShield(far);
-      this.spawnRoleAura(far, 0xffffff);
-      this.spawnVictory(far);
-      this.spawnBurst(far, 0xffffff);
       this.spawnShockwave(far, 0xffffff, 2.2, false);
       this.spawnShockwave(far, 0xffffff, 2.2, true);
       this.spawnFlash(far, 0xffffff);
       this.spawnSigil(far, 0xffffff);
-      this.spawnShards(far, 0xffffff);
+      this.spawnShards(far, 0xffffff, 1);
+      this.spawnBurst(far, 0xffffff, 4);
       this.spawnAssassinateThreat(far);
+      this.spawnGazeScanline(far);
     } catch {
       // A stand-in that cannot be built only means that effect compiles its shader on first use, as before.
     }
@@ -1407,13 +1422,375 @@ export class ThreeFxEngine {
     this.spawnBurst(point, 0xa8f2b2, 26, 135, 10, 0.58);
   }
 
-  /** Subtle role-claim aura for Duke (Tax) & Ambassador (Exchange) */
+  /** Rebounding emerald ward when a block holds and stops the action */
+  spawnBlockHeld(point: ScreenPoint): void {
+    if (!this.renderer || this.reducedMotion) return;
+    this.spawnFlash(point, 0xa8f5b8, 128, 0.3, 90);
+    this.spawnShockwave(point, 0x7be090, 2.6, true, 0.52);
+    this.spawnShockwave(point, 0xd4ffe0, 1.85, false, 0.42, 0.07);
+    this.spawnBurst(point, 0x9cf0a8, 18, 118, 8, 0.46);
+  }
+
+  /** Subtle role-claim aura for Duke (Tax) & Ambassador (Exchange claim) */
   spawnRoleAura(point: ScreenPoint, color: number): void {
     if (!this.renderer || this.reducedMotion) return;
     this.spawnFlash(point, color, 135, 0.32, 86);
     this.spawnSigil(point, color, 150, 0.58, 2.1);
     this.spawnShockwave(point, color, 2.0, false, 0.48);
     this.spawnBurst(point, color, 18, 125, 9, 0.48);
+  }
+
+  /** Restrained pale-gold ripple when Foreign Aid is requested (signals Duke block window) */
+  spawnForeignAidPulse(point: ScreenPoint): void {
+    if (!this.renderer || this.reducedMotion) return;
+    this.spawnFlash(point, 0xf2d998, 92, 0.28, 84);
+    this.spawnShockwave(point, 0xe8c776, 1.85, false, 0.46);
+    this.spawnBurst(point, 0xffe4a3, 10, 95, 7, 0.4);
+  }
+
+  /** EXAMINE (Inquisitor) — Focused amber investigative beam sweeping from actor to target */
+  spawnExamine(from: ScreenPoint, to: ScreenPoint): void {
+    if (!this.renderer || this.reducedMotion) return;
+    const start = this.toWorld(from);
+    const end = this.toWorld(to);
+    const control = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 + 44 };
+    const segments = 18;
+    const outerGeo = makeRibbonGeometry(segments);
+    const coreGeo = makeRibbonGeometry(segments);
+    const outerMat = new MeshBasicMaterial({
+      color: 0xe69c4c,
+      transparent: true,
+      opacity: 0.82,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const coreMat = new MeshBasicMaterial({
+      color: 0xfff0c8,
+      transparent: true,
+      opacity: 0.94,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const outer = new Mesh(outerGeo, outerMat);
+    const core = new Mesh(coreGeo, coreMat);
+    outer.position.set(start.x, start.y, 92);
+    core.position.set(start.x, start.y, 93);
+    this.scene.add(outer, core);
+
+    this.spawnFlash(from, 0xf2b56b, 74, 0.24, 90);
+
+    let time = 0;
+    const duration = 0.36;
+    this.enqueueAnimation({
+      update: (dt) => {
+        time += dt;
+        const p = Math.min(1, time / duration);
+        const eased = smoothStep(p);
+        updateBezierRibbon(outerGeo, segments, start, control, end, eased, 22);
+        updateBezierRibbon(coreGeo, segments, start, control, end, eased, 6);
+        const fade = 1 - smoothStep((p - 0.72) / 0.28);
+        outerMat.opacity = 0.8 * fade;
+        coreMat.opacity = 0.92 * fade;
+
+        if (p >= 1) {
+          this.spawnFlash(to, 0xffd28a, 130, 0.3, 96);
+          this.spawnSigil(to, 0xe69c4c, 155, 0.58, 2.4);
+          this.spawnShockwave(to, 0xf0aa58, 2.1, true, 0.48);
+          this.spawnBurst(to, 0xffcf82, 18, 128, 8, 0.46);
+          this.spawnGazeScanline(to);
+          return false;
+        }
+        return true;
+      },
+      dispose: () => {
+        this.scene.remove(outer, core);
+        outerGeo.dispose();
+        coreGeo.dispose();
+        outerMat.dispose();
+        coreMat.dispose();
+      },
+    });
+  }
+
+  /** Vertical amber scanline sweeping across the examined target */
+  private spawnGazeScanline(targetPoint: ScreenPoint): void {
+    if (!this.renderer || this.reducedMotion) return;
+    const pos = this.toWorld(targetPoint);
+    const haloMat = new MeshBasicMaterial({
+      color: 0xe69c4c,
+      map: this.beamTex,
+      transparent: true,
+      opacity: 0,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const lineMat = new MeshBasicMaterial({
+      color: 0xfff0c8,
+      map: this.beamTex,
+      transparent: true,
+      opacity: 0,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const halo = new Mesh(this.planeGeo, haloMat);
+    const line = new Mesh(this.planeGeo, lineMat);
+    halo.scale.set(116, 36, 1);
+    line.scale.set(124, 5, 1);
+    halo.position.set(pos.x, pos.y + 52, 99);
+    line.position.set(pos.x, pos.y + 52, 100);
+    this.scene.add(halo, line);
+
+    let time = 0;
+    const duration = 0.68;
+    this.enqueueAnimation({
+      update: (dt) => {
+        time += dt;
+        const p = Math.min(1, time / duration);
+        const eased = smoothStep(p);
+        const y = pos.y + 52 - eased * 104;
+        const alpha = Math.sin(p * Math.PI);
+        halo.position.y = y;
+        line.position.y = y;
+        haloMat.opacity = alpha * 0.46;
+        lineMat.opacity = alpha * 0.92;
+        return p < 1;
+      },
+      dispose: () => {
+        this.scene.remove(halo, line);
+        haloMat.dispose();
+        lineMat.dispose();
+      },
+    });
+  }
+
+  /** EXCHANGE (Ambassador / Inquisitor) — Twin emerald currents trading between deck and player */
+  spawnExchangeSwirl(deckPoint: ScreenPoint, playerPoint: ScreenPoint): void {
+    if (!this.renderer || this.reducedMotion) return;
+    const a = this.toWorld(deckPoint);
+    const b = this.toWorld(playerPoint);
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const nx = -dy / dist;
+    const ny = dx / dist;
+    const bend = Math.min(72, Math.max(36, dist * 0.24));
+
+    const arcs = [
+      { from: a, to: b, sign: 1, color: 0x76b874, delay: 0 },
+      { from: b, to: a, sign: -1, color: 0xa8e8a6, delay: 0.07 },
+    ];
+
+    arcs.forEach((arc) => {
+      const orbMat = new MeshBasicMaterial({
+        color: arc.color,
+        map: this.glowTex,
+        transparent: true,
+        opacity: 0,
+        blending: AdditiveBlending,
+        depthWrite: false,
+      });
+      const orb = new Mesh(this.planeGeo, orbMat);
+      orb.scale.set(24, 24, 1);
+      orb.visible = false;
+      this.scene.add(orb);
+
+      const ctrlX = (arc.from.x + arc.to.x) / 2 + nx * bend * arc.sign;
+      const ctrlY = (arc.from.y + arc.to.y) / 2 + ny * bend * arc.sign;
+      let time = -arc.delay;
+      const duration = 0.46;
+      let trailAccum = 0;
+
+      this.enqueueAnimation({
+        update: (dt) => {
+          time += dt;
+          if (time < 0) return true;
+          orb.visible = true;
+          const p = Math.min(1, time / duration);
+          const eased = smoothStep(p);
+          const inv = 1 - eased;
+          const x = inv * inv * arc.from.x + 2 * inv * eased * ctrlX + eased * eased * arc.to.x;
+          const y = inv * inv * arc.from.y + 2 * inv * eased * ctrlY + eased * eased * arc.to.y;
+          orb.position.set(x, y, 94);
+          orbMat.opacity = Math.sin(p * Math.PI) * 0.95;
+
+          trailAccum += dt;
+          if (trailAccum > 0.045 && p < 0.9) {
+            trailAccum = 0;
+            this.spawnBurst(this.toScreen(x, y), arc.color, 3, 44, 6, 0.26);
+          }
+          if (p >= 1) {
+            const dest = arc.sign > 0 ? playerPoint : deckPoint;
+            this.spawnFlash(dest, arc.color, 86, 0.24, 90);
+            this.spawnBurst(dest, arc.color, 10, 92, 7, 0.36);
+            return false;
+          }
+          return true;
+        },
+        dispose: () => {
+          this.scene.remove(orb);
+          orbMat.dispose();
+        },
+      });
+    });
+
+    this.spawnShockwave(playerPoint, 0x76b874, 1.9, false, 0.46, 0.14);
+  }
+
+  /** EMBEZZLE (Reformation) — Warm amber-gold siphon streaming from Treasury Reserve to claimant */
+  spawnEmbezzle(reservePoint: ScreenPoint, actorPoint: ScreenPoint): void {
+    if (!this.renderer || this.reducedMotion) return;
+    const start = this.toWorld(reservePoint);
+    const end = this.toWorld(actorPoint);
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const nx = -dy / dist;
+    const ny = dx / dist;
+
+    this.spawnShockwave(reservePoint, 0xe69c4c, 1.9, true, 0.46);
+    this.spawnBurst(reservePoint, 0xffcb78, 16, 120, 8, 0.44);
+
+    for (let i = 0; i < 7; i += 1) {
+      const orbMat = new MeshBasicMaterial({
+        color: i % 2 === 0 ? 0xffd27a : 0xe69c4c,
+        map: this.glowTex,
+        transparent: true,
+        opacity: 0,
+        blending: AdditiveBlending,
+        depthWrite: false,
+      });
+      const orb = new Mesh(this.planeGeo, orbMat);
+      const size = i % 2 === 0 ? 20 : 15;
+      orb.scale.set(size, size, 1);
+      orb.visible = false;
+      this.scene.add(orb);
+
+      const delay = i * 0.036;
+      const duration = 0.42;
+      const arcAmp = (22 + (i % 3) * 14) * (i % 2 === 0 ? 1 : -1);
+      let time = -delay;
+
+      this.enqueueAnimation({
+        update: (dt) => {
+          time += dt;
+          if (time < 0) return true;
+          orb.visible = true;
+          const p = Math.min(1, time / duration);
+          const eased = p * p;
+          const x = start.x + dx * eased + nx * Math.sin(p * Math.PI) * arcAmp;
+          const y = start.y + dy * eased + ny * Math.sin(p * Math.PI) * arcAmp;
+          orb.position.set(x, y, 94);
+          orbMat.opacity = Math.sin(p * Math.PI);
+          if (p >= 1 && i === 6) {
+            this.spawnFlash(actorPoint, 0xf2b55c, 125, 0.3, 94);
+            this.spawnSigil(actorPoint, 0xe69c4c, 145, 0.54, 2.2);
+            this.spawnBurst(actorPoint, 0xffd27a, 18, 125, 8, 0.44);
+            return false;
+          }
+          return p < 1;
+        },
+        dispose: () => {
+          this.scene.remove(orb);
+          orbMat.dispose();
+        },
+      });
+    }
+  }
+
+  /** CONVERT (Reformation) — Faction-colored counter-rotating rings & crest flare on allegiance flip */
+  spawnFactionShift(point: ScreenPoint, faction: "loyalist" | "reformist"): void {
+    if (!this.renderer || this.reducedMotion) return;
+    const primary = faction === "loyalist" ? 0xd64a42 : 0x43bde3;
+    const highlight = faction === "loyalist" ? 0xff9d94 : 0x9cecff;
+    this.spawnFlash(point, highlight, 138, 0.34, 92);
+    this.spawnSigil(point, primary, 155, 0.62, faction === "loyalist" ? 2.4 : -2.4);
+    this.spawnShockwave(point, primary, 2.25, true, 0.54);
+    this.spawnShockwave(point, highlight, 1.65, false, 0.42, 0.08);
+    this.spawnBurst(point, highlight, 22, 138, 9, 0.52);
+  }
+
+  /** CHALLENGE PROVEN — Bright royal-gold seal stamp on the truthful claimant */
+  spawnProofSeal(point: ScreenPoint): void {
+    if (!this.renderer || this.reducedMotion) return;
+    this.spawnFlash(point, 0xfff2cc, 150, 0.36, 98);
+    this.spawnSigil(point, 0xffd77a, 175, 0.66, 2.0);
+    this.spawnShockwave(point, 0xffe49e, 2.4, false, 0.52);
+    this.spawnBurst(point, 0xffe08a, 24, 148, 9, 0.54);
+  }
+
+  /** CHALLENGE CAUGHT — Crimson shatter shards on the exposed bluffer */
+  spawnBluffShatter(point: ScreenPoint): void {
+    if (!this.renderer || this.reducedMotion) return;
+    this.spawnFlash(point, 0xff6b5e, 140, 0.32, 98);
+    this.spawnShockwave(point, 0xd94842, 2.2, true, 0.48);
+    this.spawnShards(point, 0xe8584f, 10, 195);
+    this.spawnBurst(point, 0xff7b6b, 22, 160, 9, 0.5);
+  }
+
+  /** REVEAL / ELIMINATED — Rising ember burn wave dissolving into drifting ash and sparks */
+  spawnAshDissolve(point: ScreenPoint, intense = false): void {
+    if (!this.renderer || this.reducedMotion) return;
+    const pos = this.toWorld(point);
+    const width = intense ? 136 : 108;
+    const travel = intense ? 118 : 96;
+    const duration = intense ? 0.95 : 0.78;
+
+    this.spawnShockwave(point, intense ? 0xd94238 : 0xe95f55, intense ? 2.8 : 2.2, false, intense ? 0.62 : 0.5);
+    this.spawnFlash(point, intense ? 0xff7c38 : 0xff9a4a, intense ? 148 : 112, 0.34, 92);
+
+    const glowMat = new MeshBasicMaterial({
+      color: 0xff6a28,
+      map: this.beamTex,
+      transparent: true,
+      opacity: 0,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const coreMat = new MeshBasicMaterial({
+      color: 0xffe29c,
+      map: this.beamTex,
+      transparent: true,
+      opacity: 0,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const glow = new Mesh(this.planeGeo, glowMat);
+    const core = new Mesh(this.planeGeo, coreMat);
+    glow.scale.set(width, intense ? 34 : 26, 1);
+    core.scale.set(width * 0.92, intense ? 9 : 7, 1);
+    glow.position.set(pos.x, pos.y - travel / 2, 95);
+    core.position.set(pos.x, pos.y - travel / 2, 96);
+    this.scene.add(glow, core);
+
+    let time = 0;
+    let emitAccum = 0;
+    this.enqueueAnimation({
+      update: (dt) => {
+        time += dt;
+        const p = Math.min(1, time / duration);
+        const eased = smoothStep(p);
+        const y = pos.y - travel / 2 + eased * travel;
+        const alpha = smoothStep(p / 0.16) * (1 - smoothStep((p - 0.66) / 0.34));
+        glow.position.y = y;
+        core.position.y = y;
+        glowMat.opacity = alpha * 0.78;
+        coreMat.opacity = alpha * 0.95;
+
+        emitAccum += dt;
+        const emitInterval = intense ? 0.04 : 0.055;
+        if (emitAccum >= emitInterval && p < 0.88) {
+          emitAccum = 0;
+          const screenPt = this.toScreen(pos.x + (Math.random() - 0.5) * (width * 0.72), y);
+          this.spawnBurst(screenPt, Math.random() > 0.32 ? 0xff9e4a : 0xb5aa9e, intense ? 5 : 3, 72, intense ? 7.5 : 6, 0.52);
+        }
+        return p < 1;
+      },
+      dispose: () => {
+        this.scene.remove(glow, core);
+        glowMat.dispose();
+        coreMat.dispose();
+      },
+    });
   }
 
   /**

@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { blockHeldOnTransition } from "../src/client/cues";
+import { blockHeldOnTransition, challengeOutcomeTargetOnTransition, factionShiftsOnTransition } from "../src/client/cues";
 import {
   answerChallenge,
   chooseInfluence,
+  chooseStartingFaction,
   createGame,
   respondBlock,
   respondChallenge,
@@ -82,5 +83,47 @@ describe("blockHeldOnTransition", () => {
     ]);
     expect(heldCount(pairs)).toBe(0);
     expect(game.players[game.turnIndex].id).toBe("p2");
+  });
+});
+
+describe("factionShiftsOnTransition", () => {
+  test("ignores initial chooseFaction assignment and fires only on actual conversion", () => {
+    const game = createGame(definitions(3), "p0", Math.random, { reformation: true });
+    const pairs = transitions(game, [
+      () => chooseStartingFaction(game, "p0", "loyalist"),
+      () => submitAction(game, "p0", { id: "convertSelf" }),
+      () => submitAction(game, "p1", { id: "convertOther", targetId: "p2" }),
+    ]);
+
+    expect(factionShiftsOnTransition(pairs[0][0], pairs[0][1])).toEqual([]);
+    expect(factionShiftsOnTransition(pairs[1][0], pairs[1][1])).toEqual([{ id: "p0", faction: "reformist" }]);
+    expect(factionShiftsOnTransition(pairs[2][0], pairs[2][1])).toEqual([{ id: "p2", faction: "reformist" }]);
+  });
+});
+
+describe("challengeOutcomeTargetOnTransition", () => {
+  test("marks the prover when a challenge fails", () => {
+    const game = createGame(definitions(3), "p0");
+    setHand(game, "p0", ["duke", "captain"]);
+    const pairs = transitions(game, [
+      () => submitAction(game, "p0", { id: "taxes" }),
+      () => respondChallenge(game, "p1", "challenge"),
+      () => answerChallenge(game, "p0", "prove", 0),
+    ]);
+
+    const outcomes = pairs.map(([prev, next]) => challengeOutcomeTargetOnTransition(prev, next)).filter(Boolean);
+    expect(outcomes).toEqual([{ kind: "proven", playerId: "p0" }]);
+  });
+
+  test("marks the claimant when a bluff is caught", () => {
+    const game = createGame(definitions(3), "p0");
+    setHand(game, "p0", ["assassin", "captain"]);
+    const pairs = transitions(game, [
+      () => submitAction(game, "p0", { id: "taxes" }),
+      () => respondChallenge(game, "p1", "challenge"),
+    ]);
+
+    const outcomes = pairs.map(([prev, next]) => challengeOutcomeTargetOnTransition(prev, next)).filter(Boolean);
+    expect(outcomes).toEqual([{ kind: "caught", playerId: "p0" }]);
   });
 });
