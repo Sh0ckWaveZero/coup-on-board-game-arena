@@ -32,6 +32,7 @@ import {
   botShouldChallenge,
 } from "../shared/bot";
 import { isLiveKitEnabled, RoomConference } from "./livekit";
+import { drawShuffle, parseShuffleBag, parseShuffleChoice, type ShuffleBag } from "../shared/shuffle";
 import { RoomStore, type PersistedRoomSnapshot } from "./roomStore";
 
 interface SocketData {
@@ -115,6 +116,7 @@ interface RoomRecord {
   scoredRound: boolean;
   chat: ChatEntry[];
   history: MatchRecord[];
+  shuffleBag: ShuffleBag;
   lastActivity: number;
 }
 
@@ -213,6 +215,7 @@ function toSnapshot(room: RoomRecord): PersistedRoomSnapshot {
     game: room.game,
     chat: room.chat,
     history: room.history,
+    shuffleBag: room.shuffleBag,
   };
 }
 
@@ -256,6 +259,7 @@ function restorePersistedRooms(): void {
       scoredRound: Boolean(snap.scoredRound),
       chat: Array.isArray(snap.chat) ? snap.chat.slice(-40) : [],
       history: Array.isArray(snap.history) ? snap.history.slice(0, 30) : [],
+      shuffleBag: parseShuffleBag(snap.shuffleBag),
       lastActivity: Number(snap.lastActivity || Date.now()),
     };
     const hasHumans = room.players.some((p) => !p.isBot && !p.left);
@@ -861,6 +865,7 @@ function handleInitial(socket: ServerWebSocket<SocketData>, message: Record<stri
       scoredRound: false,
       chat: [],
       history: [],
+      shuffleBag: parseShuffleBag(null),
       lastActivity: Date.now(),
     };
     const player: RoomPlayer = {
@@ -1138,11 +1143,13 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
         p.afkStrikes = 0;
         p.autoBot = p.isBot;
       }
+      const shuffle = drawShuffle(parseShuffleChoice(message.shuffle), room.shuffleBag);
+      room.shuffleBag = shuffle.bag;
       room.game = createGame(
         room.players.map((item) => ({ id: item.id, name: item.name, isBot: item.isBot })),
         firstPlayerId,
-        Math.random,
-        { reformation: room.reformation, botDifficulty: room.botDifficulty },
+        undefined,
+        { reformation: room.reformation, botDifficulty: room.botDifficulty, shuffleStyle: shuffle.style },
       );
       for (const request of room.joinRequests.values()) holdJoinRequest(room, request);
       emitGame(room);

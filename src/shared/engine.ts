@@ -1,3 +1,4 @@
+import type { ShuffleStyle } from "./shuffle";
 import { pushEvent, type GameEvent } from "./events";
 
 /** The id of every role, so that comparing or passing one never relies on a typed string. */
@@ -42,6 +43,7 @@ export type GamePhase = "chooseFaction" | "action" | "challenge" | "block" | "pr
 export interface GameOptions {
   reformation?: boolean;
   botDifficulty?: BotDifficulty;
+  shuffleStyle?: ShuffleStyle;
 }
 
 export interface RoleDefinition {
@@ -184,6 +186,8 @@ export interface GameState {
   log: string[];
   /** Absent in games saved before it existed. */
   history?: HistoryEntry[];
+  /** Which animation opened this round, so everyone at the table sees the same one. Absent in older saves. */
+  shuffleStyle?: ShuffleStyle;
 }
 
 export interface GameView {
@@ -217,6 +221,7 @@ export interface GameView {
   deckCount: number;
   log: string[];
   history: HistoryEntry[];
+  shuffleStyle: ShuffleStyle;
 }
 
 export const ROLES: Record<RoleId, RoleDefinition> = {
@@ -428,9 +433,20 @@ const alive = (player: PlayerState | undefined): boolean => {
   return false;
 };
 
-function shuffle<T>(cards: T[], random: () => number = Math.random): T[] {
+function shuffle<T>(cards: T[], random: (() => number) | null = Math.random): T[] {
+  const draws = new Uint32Array(random ? 0 : cards.length);
+  if (!random) crypto.getRandomValues(draws);
   for (let i = cards.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(random() * (i + 1));
+    const range = i + 1;
+    let j: number;
+    if (random) {
+      j = Math.floor(random() * range);
+    } else {
+      // Reject the incomplete final interval so every card index is equally likely.
+      const limit = Math.floor(2 ** 32 / range) * range;
+      while (draws[i] >= limit) crypto.getRandomValues(draws.subarray(i, i + 1));
+      j = draws[i] % range;
+    }
     [cards[i], cards[j]] = [cards[j], cards[i]];
   }
   return cards;
@@ -545,7 +561,7 @@ export function canTarget(game: Pick<GameState, "players" | "reformation">, acto
 export function createGame(
   definitions: PlayerDefinition[],
   firstPlayerId: string = definitions[0]?.id ?? "",
-  random: () => number = Math.random,
+  random: (() => number) | null = null,
   options: GameOptions = {},
 ): GameState {
   if (definitions.length < 2 || definitions.length > 10) throw new Error("Coup requires 2 to 10 players.");
@@ -595,6 +611,7 @@ export function createGame(
     events: [],
     log: [firstLine],
     history: [{ turn: 1, playerIds: [starter.id], line: firstLine, coins: { [starter.id]: starter.coins } }],
+    shuffleStyle: options.shuffleStyle,
   };
 }
 
@@ -1245,6 +1262,7 @@ export function viewGameForPlayer(game: GameState, viewerId: string): GameView {
     deckCount: game.deck.length,
     log: [...game.log],
     history: clone(game.history ?? []),
+    shuffleStyle: game.shuffleStyle ?? "orbit",
   };
 }
 

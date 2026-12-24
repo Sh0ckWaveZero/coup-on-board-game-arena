@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import type { BotDifficulty, GameState } from "../shared/engine";
+import type { ShuffleBag } from "../shared/shuffle";
 
 export interface PersistedPlayer {
   id: string;
@@ -44,6 +45,8 @@ export interface PersistedRoomSnapshot {
     players: number;
     ts: number;
   }[];
+  /** Absent in rooms saved before it existed. */
+  shuffleBag?: ShuffleBag;
 }
 
 function resolveDbPath(): string | null {

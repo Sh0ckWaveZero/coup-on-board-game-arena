@@ -316,7 +316,7 @@ export class ThreeFxEngine {
       this.renderer.domElement.style.width = "100%";
       this.renderer.domElement.style.height = "100%";
       this.renderer.domElement.style.pointerEvents = "none";
-      this.renderer.domElement.style.zIndex = "60";
+      this.renderer.domElement.classList.add("court-fx-canvas");
       this.renderer.domElement.style.display = "none";
       this.container.append(this.renderer.domElement);
 

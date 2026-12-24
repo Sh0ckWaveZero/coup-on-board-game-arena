@@ -595,3 +595,24 @@ describe("Coup rules and state transitions (TS)", () => {
     expect(computeReconnectDelayMs(8, () => 1)).toBe(30000);
   });
 });
+
+test("opening deal gives each seat two hidden cards and conserves the full role deck", () => {
+  for (const reformation of [false, true]) {
+    for (let count = 2; count <= 10; count++) {
+      const game = createGame(definitions(count), "p0", undefined, { reformation });
+      const cards = [...game.deck];
+      for (const seat of game.players) {
+        expect(seat.influence).toHaveLength(2);
+        for (const card of seat.influence) {
+          expect(card.faceUp).toBe(false);
+          cards.push(card.role);
+        }
+      }
+      const copies = count <= 6 ? 3 : count <= 8 ? 4 : 5;
+      expect(cards).toHaveLength(5 * copies);
+      for (const role of ["duke", "assassin", "captain", "contessa", reformation ? "inquisitor" : "ambassador"]) {
+        expect(cards.filter((card) => card === role)).toHaveLength(copies);
+      }
+    }
+  }
+});

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { blockHeldOnTransition, challengeOutcomeTargetOnTransition, factionShiftsOnTransition } from "../src/client/cues";
+import { blockHeldOnTransition, challengeOutcomeTargetOnTransition, factionShiftsOnTransition, scoreMood } from "../src/client/cues";
 import {
   answerChallenge,
   chooseInfluence,
@@ -126,4 +126,18 @@ describe("challengeOutcomeTargetOnTransition", () => {
     const outcomes = pairs.map(([prev, next]) => challengeOutcomeTargetOnTransition(prev, next)).filter(Boolean);
     expect(outcomes).toEqual([{ kind: "caught", playerId: "p0" }]);
   });
+});
+
+test("music follows personal danger, duel, challenge and round end in priority order", () => {
+  const game = createGame(definitions(3), "p0");
+  const view = () => viewGameForPlayer(game, "p0");
+  expect(scoreMood(view(), "p0")).toBe("calm");
+  player(game, "p0").influence[0].faceUp = true;
+  expect(scoreMood(view(), "p0")).toBe("danger");
+  expect(scoreMood(view(), "spectator")).toBe("calm");
+  for (const card of player(game, "p2").influence) card.faceUp = true;
+  expect(scoreMood(view(), "p0")).toBe("duel");
+  expect(scoreMood({ ...view(), phase: "prove" }, "p0")).toBe("challenge");
+  expect(scoreMood({ ...view(), phase: "embezzleResponse" }, "p0")).toBe("challenge");
+  expect(scoreMood({ ...view(), phase: "finished" }, "p0")).toBe("calm");
 });

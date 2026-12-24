@@ -12,7 +12,7 @@
     "ambient_music": "Ambient music",
     "ambient_music_volume": "Ambient music volume",
     "ambient_theme": "Ambient theme",
-    "audio_settings": "Audio settings",
+    "audio_settings": "Sound and shuffle settings",
     "auto_pass_off": "Auto-Pass: OFF",
     "auto_pass_on": "Auto-Pass: ON",
     "auto_pass_title": "Auto-pass non-lethal challenge prompts",
@@ -507,5 +507,24 @@
     "v010_artwork": "See the new Inquisitor portrait, card back, Loyalist and Reformist artwork, and game icon.",
     "v010_note": "Rules and role abilities are unchanged.",
     "close": "Close"
+  },
+  "shuffle": {
+    "setting": "Card shuffle",
+    "preview": "Preview",
+    "preview_again": "Play again",
+    "preview_next": "Another one",
+    "preview_close": "Close",
+    "host_choice": "Host's choice",
+    "host_note": "You are the host: this picks the shuffle for everyone from the next round.",
+    "guest_note": "The host picks the shuffle. Off hides it for you only.",
+    "reduced_note": "Skipped while motion is reduced.",
+    "orbit": "Royal Orbit",
+    "vortex": "Golden Vortex",
+    "casino": "Casino Shuffle",
+    "fan": "Royal Fan",
+    "galaxy": "Galaxy",
+    "infinity": "Infinity",
+    "clash": "Cross Clash",
+    "ritual": "Magic Ritual"
   }
 }

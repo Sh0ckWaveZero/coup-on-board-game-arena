@@ -24,7 +24,7 @@ const ME = "Tester";
 const BASE = `http://localhost:${PORT}/`;
 
 // Cues every game reaches regardless of how the cards fall.
-const CORE_CUES = ["bell", "deal", "shuffle", "reveal", "tap", "coin", "challenge"];
+const CORE_CUES = ["bell", "deal", "reveal", "tap", "coin", "challenge"];
 // Cues that depend on the draw; reported, not required.
 const SITUATIONAL_CUES = [
   "coinPay", "steal", "stealCast", "coup", "assassinate", "assassinateHit", "block", "blockHeld",
@@ -251,7 +251,7 @@ async function gameplaySuite(browser: Browser): Promise<void> {
   const page = await context.newPage();
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text() + " " + m.location().url); });
   await page.goto(BASE);
 
   const games: GameRecord[] = [];
@@ -281,6 +281,7 @@ async function gameplaySuite(browser: Browser): Promise<void> {
     check(g.endCues.length === 1 && g.endCues[0] === expected, `game ${i + 1}: ${g.winner} won, played ${expected} once (got ${g.endCues.join(",") || "none"})`);
   }
   const missingCore = CORE_CUES.filter((k) => !log.includes(k));
+  check(log.some((k) => k.startsWith("shuffle:")), "the opening shuffle played its own sound");
   check(missingCore.length === 0, `core cues rendered${missingCore.length ? `; missing ${missingCore.join(", ")}` : ""}`);
   check(meter.frames > 0 && meter.maxPeak > 0.01, `audio reached the destination (peak ${(20 * Math.log10(meter.maxPeak || 1e-9)).toFixed(1)} dBFS)`);
   check(meter.clipped === 0, `no clipped frames (${meter.clipped}/${meter.frames})`);
@@ -303,7 +304,7 @@ async function musicSuite(browser: Browser): Promise<void> {
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(BASE);
 
-  await page.locator("summary[aria-label='Audio settings']").click();
+  await page.locator("summary[aria-label='Sound and shuffle settings']").click();
   const panel = page.locator(".audio-settings");
   const musicToggle = panel.locator("button[aria-pressed]").nth(1);
 
