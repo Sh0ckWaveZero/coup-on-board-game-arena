@@ -113,15 +113,20 @@ export function ModalDialog({ className, labelledBy, label, backdrop = "default"
   };
 
   const onClose = (event: SyntheticEvent<HTMLDialogElement>) => {
-    // A native close that came neither from unmount nor from re-stacking (e.g. a method="dialog" submit): re-sync.
+    // A native close that came neither from unmount nor from re-stacking (e.g. Chromium double-Escape or method="dialog"): re-sync.
     if (closingRef.current) return;
     const shown = shownRef.current;
     if (shown && shown.expectedCloseEvents > 0) {
       shown.expectedCloseEvents -= 1;
       return;
     }
+    if (!onDismiss) {
+      const dialog = dialogRef.current;
+      if (dialog && !dialog.open) dialog.showModal();
+      return;
+    }
     closingRef.current = true;
-    onDismiss?.();
+    onDismiss();
   };
 
   return (

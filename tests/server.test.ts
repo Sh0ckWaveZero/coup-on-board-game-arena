@@ -741,3 +741,60 @@ test("an unusable ROOMS_DB_PATH starts the server without persistence instead of
     await child.exited;
   }
 });
+
+test("mid-game start, premature rematch, and non-object JSON frames are rejected without corrupting room state", async () => {
+  const port = 45000 + Math.floor(Math.random() * 12000);
+  const base = `http://127.0.0.1:${port}`;
+  const child = Bun.spawn(["bun", "src/server/server.ts"], {
+    cwd: process.cwd(),
+    env: { ...process.env, PORT: String(port), ROOMS_DB_PATH: ":memory:", LIVEKIT_URL: "", LIVEKIT_API_KEY: "", LIVEKIT_API_SECRET: "" },
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  const clients: ReturnType<typeof roomClient>[] = [];
+  try {
+    await waitForServer(base, child);
+    const host = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(host);
+    const guest = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(guest);
+    await Promise.all([host.opened, guest.opened]);
+
+    host.socket.send("null");
+    const badMsg = await host.wait("error");
+    expect(badMsg.message).toBe("Invalid message.");
+
+    host.send({ type: "create", name: "Host" });
+    const joined = await host.wait("joined");
+    await host.wait("lobby");
+    guest.send({ type: "join", roomId: joined.roomId, name: "Guest" });
+    await guest.wait("joined");
+    await host.wait("lobby", (m) => (m.players as unknown[]).length === 2);
+
+    host.send({ type: "start", firstPlayerId: joined.playerId, turnTimeoutSec: 0 });
+    const started = await host.wait("state");
+    expect((started.state as GameView).phase).toBe("action");
+
+    // Duplicate start during an active game must be rejected.
+    host.send({ type: "start", firstPlayerId: joined.playerId, turnTimeoutSec: 0 });
+    const dupStart = await host.wait("error");
+    expect(dupStart.message).toBe("The game has already started.");
+
+    // Guest leaves mid-game (becomes Auto-Bot); premature rematch must not drop Guest from room.players.
+    guest.send({ type: "leave" });
+    await host.wait("state", (m) => (m.afkIds as string[]).length === 1);
+
+    host.send({ type: "rematch", firstPlayerId: joined.playerId, turnTimeoutSec: 0 });
+    const earlyRematch = await host.wait("error");
+    expect(earlyRematch.message).toBe("The current game is still in progress.");
+
+    // Host takes Income -> Guest (Auto-Bot) should still be able to act and advance the turn without deadlock.
+    host.send({ type: "action", action: { id: "income" } });
+    const nextTurn = await host.wait("state", (m) => (m.state as GameView).turnNumber >= 2);
+    expect((nextTurn.state as GameView).turnNumber).toBeGreaterThanOrEqual(2);
+  } finally {
+    for (const client of clients) {
+      try { client.socket.close(); } catch {}
+    }
+    child.kill();
+    await child.exited;
+  }
+}, 30_000);

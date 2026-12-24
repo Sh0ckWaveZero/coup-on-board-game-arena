@@ -389,11 +389,11 @@ const TH_ERROR_MAP: Record<string, string> = {
   "A join request is already waiting.": "คุณมีคำขอเข้าร่วมที่รออนุมัติอยู่แล้ว",
   "Too many join requests are waiting. Try again shortly.": "มีคำขอเข้าร่วมรออยู่มากเกินไป ลองใหม่อีกครั้งในอีกสักครู่",
   "No player is online to approve the request.": "ไม่มีผู้เล่นออนไลน์ในห้องที่จะอนุมัติคำขอได้",
-  "Nobody answered the join request in time.": "ไม่มีใครตอบคำขอเข้าร่วมภายในเวลาที่กำหนด",
   "The room declined your request to join.": "ห้องนี้ไม่อนุญาตให้คุณเข้าร่วม",
   "The game took too long. Try joining again.": "รอเกมจบนานเกินไป ลองขอเข้าร่วมใหม่อีกครั้ง",
   "Room is full.": "ห้องเต็มแล้ว",
   "The room was closed.": "ห้องนี้ถูกปิดแล้ว",
+  "The game has already started.": "เกมเริ่มไปแล้ว",
   "Invalid join response.": "คำตอบคำขอเข้าร่วมไม่ถูกต้อง",
 };
 
