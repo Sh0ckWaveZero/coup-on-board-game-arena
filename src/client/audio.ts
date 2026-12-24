@@ -9,6 +9,7 @@
 
 // Universfield, "Coin drop metallic clink sound effect" (Pixabay item 229314).
 // Used under the Pixabay Content License: https://pixabay.com/sound-effects/film-special-effects-coin-drop-229314/
+import { FAN_CLOSE_BEATS, FAN_OPEN_BEATS, type ShuffleStyle } from "../shared/shuffle";
 import coinDropAsset from "./assets/coin-drop-229314.mp3";
 
 // audiopapkin, "Ambient Soundscapes 003 - Space Atmosphere" (Pixabay item 303242).
@@ -61,6 +62,15 @@ let bgmTheme: BgmTheme = "court";
 let bgmEnabled = false;
 let bgmVolume = 0.45;
 let bgmDuckScale = 1;
+const moodGain = { calm: 1, danger: 0.84, duel: 0.78, challenge: 0.16 };
+let scoreMood: keyof typeof moodGain = "calm";
+
+export function setScoreMood(mood: keyof typeof moodGain): void {
+  if (scoreMood === mood) return;
+  scoreMood = mood;
+  applyBgmLevels();
+}
+
 let bgmPausedByVisibility = false;
 let visibilityListenerBound = false;
 
@@ -159,7 +169,7 @@ function getMixer(ctx: AudioContext): Mixer {
   reverbSend.connect(sfxHall);
 
   const bgm = ctx.createGain();
-  bgm.gain.value = 0.0001;
+  bgm.gain.value = SILENCE;
   bgm.connect(master);
   const bgmIn = ctx.createGain();
   bgmIn.connect(bgm);
@@ -248,6 +258,12 @@ class Clock {
 // ---------------------------------------------------------------------------
 // Instruments. Each schedules at an absolute time and cleans itself up.
 
+/**
+ * Exponential ramps cannot reach zero, so this stands in for it. Envelopes are also set to it up front: a new
+ * GainNode passes full volume until its first event, and a source starting a sample early would click.
+ */
+const SILENCE = 0.0001;
+
 interface ToneOpts {
   type?: OscillatorType;
   freq: number;
@@ -273,9 +289,10 @@ function tone(v: Voice, o: ToneOpts): void {
   if (o.freqEnd) osc.frequency.exponentialRampToValueAtTime(o.freqEnd, o.at + (o.glide ?? o.decay));
   if (o.detune) osc.detune.setValueAtTime(o.detune, o.at);
   const attack = o.attack ?? 0.004;
-  env.gain.setValueAtTime(0.0001, o.at);
+  env.gain.value = SILENCE;
+  env.gain.setValueAtTime(SILENCE, o.at);
   env.gain.linearRampToValueAtTime(o.peak, o.at + attack);
-  env.gain.exponentialRampToValueAtTime(0.0001, o.at + attack + o.decay);
+  env.gain.exponentialRampToValueAtTime(SILENCE, o.at + attack + o.decay);
 
   let head: AudioNode = osc;
   if (o.lowpass) {
@@ -321,9 +338,10 @@ function noise(v: Voice, o: NoiseOpts): void {
   if (o.freqEnd) f.frequency.exponentialRampToValueAtTime(o.freqEnd, o.at + o.dur);
   const env = ctx.createGain();
   const attack = o.attack ?? 0.002;
-  env.gain.setValueAtTime(0.0001, o.at);
+  env.gain.value = SILENCE;
+  env.gain.setValueAtTime(SILENCE, o.at);
   env.gain.linearRampToValueAtTime(o.peak, o.at + attack);
-  env.gain.exponentialRampToValueAtTime(0.0001, o.at + o.dur);
+  env.gain.exponentialRampToValueAtTime(SILENCE, o.at + o.dur);
   src.connect(f).connect(env).connect(v.dry);
   if (o.wet) {
     const send = ctx.createGain();
@@ -378,10 +396,10 @@ function brass(v: Voice, freqs: readonly number[], at: number, dur: number, peak
       lp.frequency.setValueAtTime(freq * 1.2, at);
       lp.frequency.linearRampToValueAtTime(freq * 5, at + 0.07);
       lp.frequency.exponentialRampToValueAtTime(freq * 2, at + dur);
-      env.gain.setValueAtTime(0.0001, at);
+      env.gain.setValueAtTime(SILENCE, at);
       env.gain.linearRampToValueAtTime(peak, at + 0.05);
       env.gain.setValueAtTime(peak * 0.8, at + Math.max(0.06, dur - 0.15));
-      env.gain.exponentialRampToValueAtTime(0.0001, at + dur + 0.25);
+      env.gain.exponentialRampToValueAtTime(SILENCE, at + dur + 0.25);
       osc.connect(lp).connect(env).connect(v.dry);
       const send = ctx.createGain();
       send.gain.value = wet;
@@ -412,6 +430,15 @@ function wood(v: Voice, at: number, peak: number, pitch = 1, wet = 0.2): void {
 function paper(v: Voice, at: number, peak: number, dur = 0.05): void {
   noise(v, { at, dur, peak, filter: "highpass", freq: rand(2200, 3000), q: 0.7 });
   noise(v, { at, dur: dur * 0.6, peak: peak * 0.6, filter: "bandpass", freq: rand(900, 1300), q: 2 });
+}
+
+/** The same voice, heard from one side of the table. */
+function panned(v: Voice, pan: number): Voice {
+  if (typeof v.ctx.createStereoPanner !== "function") return v;
+  const panner = v.ctx.createStereoPanner();
+  panner.pan.value = pan;
+  panner.connect(v.dry);
+  return { ...v, dry: panner };
 }
 
 /** Cloth/air movement. */
@@ -489,6 +516,8 @@ export type CueKind =
   | "coin"
   | "coinPay"
   | "steal"
+  | "taxClaim"
+  | "exchangeClaim"
   | "stealCast"
   | "coup"
   | "assassinate"
@@ -508,6 +537,8 @@ export type CueKind =
   | "win"
   | "defeat"
   | "shuffle"
+  | `shuffle:${ShuffleStyle}`
+  | "shuffleSettle"
   | "deal"
   | "bell"
   | "chatSend"
@@ -545,6 +576,23 @@ const CUES: Record<CueKind, Cue> = {
     },
   },
 
+  taxClaim: {
+    weight: "major",
+    render: (v) => {
+      wood(v, v.t, 0.1, 0.85, 0.2);
+      bell(v, N.D4, v.t + 0.03, 0.044, 0.8, 0.35);
+      bell(v, N.A4, v.t + 0.12, 0.032, 0.65, 0.25);
+    },
+  },
+  exchangeClaim: {
+    weight: "major",
+    render: (v) => {
+      swish(v, v.t, 1250, 4200, 0.13, 0.065);
+      swish(v, v.t + 0.11, 3800, 950, 0.15, 0.055);
+      pizz(v, N.A3, v.t + 0.21, 0.06);
+    },
+  },
+
   stealCast: {
     weight: "major",
     render: (v) => {
@@ -573,6 +621,7 @@ const CUES: Record<CueKind, Cue> = {
       for (let i = 0; i < 6; i += 1) {
         noise(v, { at: v.t + i * 0.05, dur: 0.04, peak: 0.03 + i * 0.012, filter: "bandpass", freq: 1800, q: 1.2, wet: 0.2 });
       }
+      tone(v, { freq: 145, freqEnd: 48, at: hit, decay: 0.27, peak: 0.12, wet: 0.08 });
       timpani(v, N.D2, hit, 0.32, 0.7);
       timpani(v, N.A2, hit + 0.004, 0.12, 0.5);
       brass(v, [N.D3, N.A3, N.D4], hit, 0.55, 0.05, 0.6);
@@ -629,17 +678,17 @@ const CUES: Record<CueKind, Cue> = {
   challenge: {
     weight: "hero",
     render: (v) => {
-      // Two gavel strikes and a tense half-step string stab.
+      timpani(v, N.D2, v.t, 0.16, 0.32);
       wood(v, v.t, 0.22, 0.75, 0.45);
       wood(v, v.t + 0.16, 0.26, 0.72, 0.45);
-      strings(v, [N.D3, N.Eb3 * 2, N.A3], v.t + 0.16, 0.55, 0.07);
+      strings(v, [N.D3, N.Eb3 * 2, N.A3], v.t + 0.16, 0.28, 0.055);
     },
   },
 
   proven: {
-    weight: "major",
+    weight: "hero",
     render: (v) => {
-      // The claim held: a firm cadence.
+      bell(v, N.D4, v.t + 0.22, 0.035, 1.1, 0.35);
       harpsichord(v, N.A3, v.t, 0.06, 0.6);
       harpsichord(v, N.D4, v.t, 0.05, 1.1);
       harpsichord(v, N.Fs4, v.t + 0.11, 0.05, 1.1);
@@ -649,9 +698,12 @@ const CUES: Record<CueKind, Cue> = {
   },
 
   caught: {
-    weight: "major",
+    weight: "hero",
     render: (v) => {
-      // The bluff falls apart: tritone sag.
+      wood(v, v.t, 0.16, 1.2, 0.15);
+      for (const offset of [0.015, 0.052, 0.09]) {
+        noise(v, { at: v.t + offset, dur: 0.045, peak: 0.065, filter: "bandpass", freq: rand(1600, 3800), q: 2, wet: 0.18 });
+      }
       harpsichord(v, N.A4, v.t, 0.05, 0.5);
       harpsichord(v, N.Eb4, v.t + 0.12, 0.05, 0.6);
       tone(v, { type: "triangle", freq: N.D3, freqEnd: N.D3 * 0.94, at: v.t + 0.24, attack: 0.01, decay: 0.7, peak: 0.08, lowpass: 700, wet: 0.5 });
@@ -751,6 +803,107 @@ const CUES: Record<CueKind, Cue> = {
     },
   },
 
+  // One beat of the opening shuffle each, fired as the cards reach it. `count` is the beat's step.
+  "shuffle:orbit": {
+    trim: 5,
+    weight: "minor",
+    render: (v) => {
+      const from = v.count % 2 ? 0.6 : -0.6;
+      swish(panned(v, from), v.t, 700, 2300, 0.26, 0.06);
+      swish(panned(v, -from), v.t + 0.2, 2200, 800, 0.26, 0.05);
+      for (let i = 0; i < 4; i += 1) paper(v, v.t + 0.05 + i * 0.09, 0.016, 0.02);
+    },
+  },
+
+  "shuffle:vortex": {
+    trim: 2.6,
+    weight: "minor",
+    render: (v) => {
+      const top = 3000 * 0.72 ** v.count;
+      swish(panned(v, 0.7 * Math.cos(v.count * 2.2) * (1 - v.count * 0.18)), v.t, top, top * 0.45, 0.46, 0.055 + v.count * 0.008, 0.3);
+      noise(v, { at: v.t, dur: 0.5, peak: 0.03, filter: "lowpass", freq: top * 0.3, freqEnd: top * 0.12, attack: 0.15 });
+    },
+  },
+
+  "shuffle:casino": {
+    trim: 1.5,
+    weight: "minor",
+    render: (v) => {
+      const side = panned(v, v.count % 2 ? 0.75 : -0.75);
+      paper(side, v.t, 0.055, 0.02);
+      paper(side, v.t + 0.045, 0.035, 0.016);
+      wood(side, v.t, 0.012, v.count % 2 ? 2.3 : 2.1, 0.02);
+    },
+  },
+
+  "shuffle:fan": {
+    trim: 5,
+    weight: "minor",
+    render: (v) => {
+      // Opens left to right with rising pitch, closes the other way.
+      const place = v.count < FAN_OPEN_BEATS
+        ? v.count / (FAN_OPEN_BEATS - 1)
+        : 1 - (v.count - FAN_OPEN_BEATS) / (FAN_CLOSE_BEATS - 1);
+      noise(panned(v, place * 1.4 - 0.7), { at: v.t, dur: 0.06, peak: 0.055, filter: "bandpass", freq: 1500 + place * 2600, freqEnd: 2100 + place * 3000, q: 2.2, attack: 0.012, wet: 0.08 });
+    },
+  },
+
+  "shuffle:galaxy": {
+    trim: 2.6,
+    weight: "minor",
+    render: (v) => {
+      const notes = [N.D5, N.A5, N.E5, N.D6, N.F5, N.A5, N.D5, N.D6];
+      bell(panned(v, v.count % 2 ? 0.55 : -0.55), notes[v.count % notes.length], v.t, 0.02, 0.9, 0.7);
+    },
+  },
+
+  "shuffle:infinity": {
+    trim: 5,
+    weight: "minor",
+    render: (v) => {
+      const from = v.count % 2 ? 0.8 : -0.8;
+      swish(panned(v, from), v.t, 2600, 1300, 0.13, 0.06);
+      swish(panned(v, -from), v.t + 0.1, 1300, 2600, 0.13, 0.05);
+    },
+  },
+
+  "shuffle:clash": {
+    trim: 2.4,
+    weight: "minor",
+    render: (v) => {
+      swish(panned(v, -0.8), v.t, 900, 3200, 0.24, 0.08);
+      swish(panned(v, 0.8), v.t, 1100, 3600, 0.24, 0.08);
+      wood(v, v.t + 0.2, 0.06, 1.1, 0.2);
+      for (let i = 0; i < 6; i += 1) paper(v, v.t + 0.17 + i * 0.022, 0.03, 0.018);
+    },
+  },
+
+  "shuffle:ritual": {
+    trim: 2.2,
+    weight: "minor",
+    render: (v) => {
+      if (v.count === 0) {
+        strings(v, [N.D2, N.A2, N.D3], v.t, 1.9, 0.05, 0.7);
+        return;
+      }
+      const notes = [N.D5, N.F5, N.A5, N.D6];
+      const freq = notes[(v.count - 1) % notes.length];
+      tone(panned(v, Math.sin(v.count * 2.4) * 0.6), { freq: freq * 2, at: v.t, attack: 0.006, decay: 0.4, peak: 0.014, wet: 0.9 });
+      tone(v, { freq, at: v.t, attack: 0.01, decay: 0.5, peak: 0.012, wet: 0.8 });
+    },
+  },
+
+  /** The deck squared up on the table. */
+  shuffleSettle: {
+    trim: 2,
+    weight: "minor",
+    render: (v) => {
+      wood(v, v.t, 0.07, 1.4, 0.08);
+      paper(v, v.t, 0.04, 0.03);
+      wood(v, v.t + 0.11, 0.05, 1.6, 0.06);
+    },
+  },
+
   bell: {
     weight: "major",
     render: (v) => bell(v, N.D4, v.t + 0.03, 0.08, 3.2, 0.8),
@@ -776,14 +929,12 @@ const CUES: Record<CueKind, Cue> = {
   },
 
   alertPrompt: {
-    trim: 2,
     weight: "major",
     render: (v) => {
-      for (const at of [v.t, v.t + 0.14]) {
-        harpsichord(v, N.A5, at, 0.055, 0.35, 0.35);
-        harpsichord(v, N.E5, at, 0.04, 0.35, 0.35);
+      for (const at of [v.t, v.t + 0.16]) {
+        wood(v, at, 0.14, 1.15, 0.08);
+        tone(v, { type: "triangle", freq: N.A4, freqEnd: N.E4, at, decay: 0.12, peak: 0.065, wet: 0.06 });
       }
-      wood(v, v.t, 0.06, 1.2, 0.1);
     },
   },
 
@@ -827,10 +978,10 @@ const CUES: Record<CueKind, Cue> = {
       rumbleFilter.frequency.exponentialRampToValueAtTime(520, t + 0.34);
       rumbleFilter.frequency.exponentialRampToValueAtTime(135, t + 0.96);
       const rumbleEnv = ctx.createGain();
-      rumbleEnv.gain.setValueAtTime(0.0001, t);
+      rumbleEnv.gain.setValueAtTime(SILENCE, t);
       rumbleEnv.gain.linearRampToValueAtTime(0.42, t + 0.14);
       rumbleEnv.gain.setValueAtTime(0.36, t + 0.46);
-      rumbleEnv.gain.exponentialRampToValueAtTime(0.0001, t + 1.02);
+      rumbleEnv.gain.exponentialRampToValueAtTime(SILENCE, t + 1.02);
       rumbleSrc.connect(rumbleFilter).connect(rumbleEnv).connect(v.dry);
       const rumbleWet = ctx.createGain();
       rumbleWet.gain.value = 0.28;
@@ -849,9 +1000,9 @@ const CUES: Record<CueKind, Cue> = {
       whooshFilter.frequency.exponentialRampToValueAtTime(1750, t + 0.32);
       whooshFilter.frequency.exponentialRampToValueAtTime(320, t + 0.88);
       const whooshEnv = ctx.createGain();
-      whooshEnv.gain.setValueAtTime(0.0001, t);
+      whooshEnv.gain.setValueAtTime(SILENCE, t);
       whooshEnv.gain.linearRampToValueAtTime(0.30, t + 0.20);
-      whooshEnv.gain.exponentialRampToValueAtTime(0.0001, t + 0.92);
+      whooshEnv.gain.exponentialRampToValueAtTime(SILENCE, t + 0.92);
       whooshSrc.connect(whooshFilter).connect(whooshEnv).connect(v.dry);
       const whooshWet = ctx.createGain();
       whooshWet.gain.value = 0.38;
@@ -896,9 +1047,24 @@ export function playCue(kind: CueKind = "tap", muted = false, count = 1): void {
     const cues = batch.sort((x, y) => WEIGHT_ORDER[CUES[x.kind].weight] - WEIGHT_ORDER[CUES[y.kind].weight]);
     batch = [];
     withRunningContext((ctx) => {
-      for (const c of cues) renderCue(ctx, c.kind, c.count);
+      const hasVerdict = cues.some(({ kind }) => kind === "challenge" || kind === "proven" || kind === "caught" || kind === "coup");
+      for (const c of cues) {
+        if (hasVerdict && c.kind === "alertPrompt") continue;
+        renderCue(ctx, c.kind, c.count);
+      }
     });
   });
+}
+
+/** Long enough for the slowest tail in the registry to ring out. */
+const CUE_LIFETIME_MS = 8000;
+const SHUFFLE_FADE_SECONDS = 0.03;
+const shuffleVoices = new Set<GainNode>();
+
+/** Fades out whatever the opening shuffle is still ringing, for when it is skipped or closed. */
+export function stopShuffleSounds(): void {
+  for (const gain of shuffleVoices) gain.gain.setTargetAtTime(0, gain.context.currentTime, SHUFFLE_FADE_SECONDS);
+  shuffleVoices.clear();
 }
 
 function renderCue(ctx: AudioContext, kind: CueKind, count: number): void {
@@ -921,15 +1087,21 @@ function renderCue(ctx: AudioContext, kind: CueKind, count: number): void {
     wetGain.gain.value = level;
     wetGain.connect(m.reverbSend);
 
+    if (kind.startsWith("shuffle:")) {
+      for (const gain of [voiceGain, wetGain]) shuffleVoices.add(gain);
+    }
+
     if (cue.weight === "hero") {
       heroUntilMs = wallMs + 600;
-      duckBgmFor(m, now, 1.4);
+      duckBgmFor(m, now, kind === "win" || kind === "defeat" ? 3.6 : 1.4);
     }
 
     cue.render({ ctx, t: now + 0.005, dry: voiceGain, wet: wetGain, count });
     window.setTimeout(() => {
       try { voiceGain.disconnect(); wetGain.disconnect(); } catch {}
-    }, 8000);
+      shuffleVoices.delete(voiceGain);
+      shuffleVoices.delete(wetGain);
+    }, CUE_LIFETIME_MS);
   } catch {
     /* Audio is optional. */
   }
@@ -944,11 +1116,11 @@ function duckBgmFor(m: Mixer, now: number, seconds: number): void {
   m.bgm.gain.setTargetAtTime(level * 0.35, now, 0.04);
   m.bgm.gain.setTargetAtTime(level, now + seconds, 0.4);
   if (bgmTheme !== "space" || !bgmTrack || bgmTrackFailed || bgmTrack.paused) return;
-  const ambientLevel = bgmVolume * bgmDuckScale * AMBIENT_GAIN_SCALE;
+  const ambientLevel = ambientLevelForMood();
   fadeAmbientTrack(ambientLevel * 0.35, 60);
   window.clearTimeout(ambientDuckTimer);
   ambientDuckTimer = window.setTimeout(() => {
-    if (bgmEnabled && bgmTheme === "space") fadeAmbientTrack(bgmVolume * bgmDuckScale * AMBIENT_GAIN_SCALE, 900);
+    if (bgmEnabled && bgmTheme === "space") fadeAmbientTrack(ambientLevelForMood(), 900);
   }, seconds * 1000);
 }
 
@@ -988,9 +1160,13 @@ export function startHeartbeat(intense = false, muted = false): void {
 // ---------------------------------------------------------------------------
 // Background music
 
+function ambientLevelForMood(): number {
+  return bgmVolume * bgmDuckScale * moodGain[scoreMood] * AMBIENT_GAIN_SCALE;
+}
+
 function bgmLevel(): number {
   const scale = bgmTheme === "court" ? COURT_BGM_GAIN : DRONE_BGM_GAIN;
-  return Math.max(0.0001, bgmVolume * bgmDuckScale * scale);
+  return Math.max(SILENCE, bgmVolume * bgmDuckScale * moodGain[scoreMood] * scale);
 }
 
 // Court theme: a slow D-minor galliard. Harpsichord arpeggios, pizzicato bass,
@@ -1031,10 +1207,10 @@ function recorder(v: Voice, freq: number, at: number, dur: number): void {
   lfoGain.gain.setValueAtTime(0, at);
   lfoGain.gain.linearRampToValueAtTime(freq * 0.004, at + dur * 0.5);
   lfo.connect(lfoGain).connect(osc.frequency);
-  env.gain.setValueAtTime(0.0001, at);
+  env.gain.setValueAtTime(SILENCE, at);
   env.gain.linearRampToValueAtTime(0.09, at + 0.07);
   env.gain.setValueAtTime(0.08, at + dur * 0.7);
-  env.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+  env.gain.exponentialRampToValueAtTime(SILENCE, at + dur);
   osc.connect(env).connect(v.dry);
   noise(v, { at, dur: 0.06, peak: 0.008, filter: "bandpass", freq: freq * 3, q: 4 });
   for (const n of [osc, lfo]) { n.start(at); n.stop(at + dur + 0.05); }
@@ -1056,13 +1232,18 @@ function startCourtBgm(ctx: AudioContext): void {
     const bar = COURT_BARS[Math.floor(step / 8)];
     const beat = step % 8;
     const v: Voice = { ctx, t: when, dry: m.bgmIn, wet: m.bgmIn, count: 1 };
+    if (scoreMood === "challenge") return;
+    if (scoreMood !== "calm" && beat % 4 === 0) {
+      timpani(v, bar.bass / 2, when, 0.105, 0);
+      if (scoreMood === "duel") pizz(v, bar.bass, when + COURT_STEP * 0.75, 0.085, 0);
+    }
     const accent = beat === 0 ? 1 : beat === 4 ? 0.85 : 0.65;
     harpsichord(v, bar.arp[COURT_ARP_ORDER[beat]], when, 0.07 * accent * rand(0.9, 1.05), 1.0, 0);
     if (beat === 0 || beat === 4) pizz(v, bar.bass, when, 0.16, 0);
     if (beat === 0) strings(v, bar.arp.slice(0, 3), when, COURT_STEP * 8, 0.035, 0);
     // The melody rests every other pass so the loop breathes.
     const mel = COURT_MELODY[step];
-    if (mel && Math.floor(n / 64) % 2 === 0) recorder(v, mel[0], when, mel[1] * COURT_STEP);
+    if (scoreMood === "calm" && mel && Math.floor(n / 64) % 2 === 0) recorder(v, mel[0], when, mel[1] * COURT_STEP);
   });
   courtClock.start();
 }
@@ -1177,7 +1358,7 @@ function startAmbientTrack(): void {
   cancelAnimationFrame(bgmFadeRaf);
   void track.play().then(() => {
     if (bgmEnabled && bgmTheme === "space" && bgmTrack === track && !bgmTrackFailed) {
-      fadeAmbientTrack(bgmVolume * bgmDuckScale * AMBIENT_GAIN_SCALE, 800);
+      fadeAmbientTrack(ambientLevelForMood(), 800);
     }
   }).catch(() => {});
 }
@@ -1199,7 +1380,7 @@ function fadeOutBgmBus(): void {
   if (!mixer) return;
   const now = mixer.ctx.currentTime;
   mixer.bgm.gain.cancelScheduledValues(now);
-  mixer.bgm.gain.setTargetAtTime(0.0001, now, 0.15);
+  mixer.bgm.gain.setTargetAtTime(SILENCE, now, 0.15);
 }
 
 function stopAllBgm(fadeMs = 0): void {
@@ -1244,7 +1425,7 @@ function bindAudioVisibility(): void {
 function applyBgmLevels(): void {
   if (!bgmEnabled) return;
   if (bgmTheme === "space" && bgmTrack && !bgmTrackFailed) {
-    fadeAmbientTrack(bgmVolume * bgmDuckScale * AMBIENT_GAIN_SCALE, 140);
+    fadeAmbientTrack(ambientLevelForMood(), 140);
   }
   if (mixer) {
     const now = mixer.ctx.currentTime;

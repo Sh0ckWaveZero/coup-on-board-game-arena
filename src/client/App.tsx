@@ -17,8 +17,10 @@ import {
   Menu,
   MessageCircle,
   Music2,
+  Play,
   RefreshCw,
   Send,
+  Shuffle,
   Smartphone,
   Sparkles,
   Volume2,
@@ -68,13 +70,15 @@ import {
   botChooseStartingFaction,
   botShouldChallenge,
 } from "../shared/bot";
-import { blockHeldOnTransition, challengeOutcomeTargetOnTransition, factionShiftsOnTransition } from "./cues";
-import { playCue, setBgmEnabled, setBgmTheme, setBgmVolume, setSfxVolume, type BgmTheme, type CueKind } from "./audio";
+import { blockHeldOnTransition, challengeOutcomeTargetOnTransition, factionShiftsOnTransition, scoreMood } from "./cues";
+import { playCue, setScoreMood, setBgmEnabled, setBgmTheme, setBgmVolume, setSfxVolume, type BgmTheme, type CueKind } from "./audio";
 import type { ThreeFxEngine, ScreenPoint } from "./fx3d";
 import type { LiveKitMedia, MediaSnapshot } from "./live-media";
 import { CardInspectModal } from "./components/CardInspectModal";
 import { SunCoin } from "./components/SunCoin";
 import { DealOverlay } from "./components/DealOverlay";
+import { ShufflePreview, shuffleStyleName } from "./components/ShufflePreview";
+import { drawShuffle, parseShuffleBag, parseShuffleChoice, SHUFFLE_STYLES, type ShuffleBag, type ShuffleChoice } from "../shared/shuffle";
 import { MediaStrip, type MediaPlayerInfo } from "./components/MediaStrip";
 import { WhatsNew } from "./components/WhatsNew";
 import { ModalDialog } from "./components/ModalDialog";
@@ -205,6 +209,22 @@ function chatButtonLabel(lang: Lang, count: number) {
   return m["app.unread_chat"]({ count: badge });
 }
 
+/** This device's shuffle setting. "off" skips the animation here and is never sent to a room. */
+type ShuffleSetting = ShuffleChoice | "off";
+
+function storedShuffleSetting(): ShuffleSetting {
+  const saved = localStorage.getItem("court-shuffle");
+  return saved === "off" ? saved : parseShuffleChoice(saved);
+}
+
+function storedShuffleBag(): ShuffleBag {
+  try {
+    return parseShuffleBag(JSON.parse(localStorage.getItem("court-shuffle-bag") ?? "null"));
+  } catch {
+    return parseShuffleBag(null);
+  }
+}
+
 function useAppViewModel() {
   const [lang, setLangState] = useState<Lang>(() => getLocale());
   const setLang = useCallback((update: (l: Lang) => Lang) => {
@@ -222,6 +242,10 @@ function useAppViewModel() {
   const [bgmTheme, setBgmThemeState] = useState<BgmTheme>(() =>
     localStorage.getItem("court-bgm-theme") === "space" ? "space" : "court",
   );
+
+  const [shuffleSetting, setShuffleSetting] = useState(storedShuffleSetting);
+  const [showShufflePreview, setShowShufflePreview] = useState(false);
+  const shuffleChoice: ShuffleChoice = shuffleSetting === "off" ? "random" : shuffleSetting;
 
   const [screen, setScreen] = useState<ScreenMode>("setup");
   const [setupTab, setSetupTab] = useState<SetupTab>(() => (new URL(location.href).searchParams.has("room") ? "join" : "solo"));
@@ -454,6 +478,11 @@ function useAppViewModel() {
     localStorage.setItem("court-bgm-volume", String(bgmVolume));
     setBgmVolume(bgmVolume / 100);
   }, [bgmVolume]);
+
+  const mood = screen === "game" && game && !dealActive ? scoreMood(game, myId) : "calm";
+  useEffect(() => {
+    setScoreMood(mood);
+  }, [mood]);
 
   useEffect(() => {
     localStorage.setItem("court-bgm-theme", bgmTheme);
@@ -733,6 +762,8 @@ function useAppViewModel() {
       else if (newTargetedAct.action.id === "steal") playCue("stealCast", mutedRef.current);
       else if (newTargetedAct.action.id === "examine") playCue("examine", mutedRef.current);
     }
+    if (newNonTargetClaim?.action.id === "taxes") playCue("taxClaim", mutedRef.current);
+    if (newNonTargetClaim?.action.id === "exchange" && !enteredExchange) playCue("exchangeClaim", mutedRef.current);
     if (factionShifts.length > 0) playCue("convert", mutedRef.current);
     if (enteredExchange) playCue("shuffle", mutedRef.current);
     if (assassinateLanded) {
@@ -802,6 +833,7 @@ function useAppViewModel() {
           "fx-gain",
           "fx-shield",
           "fx-steal-hit",
+          "fx-challenger",
           "fx-challenge-hit",
           "fx-faction-loyalist",
           "fx-faction-reformist",
@@ -931,7 +963,7 @@ function useAppViewModel() {
         const to = seatPt(newChallenge.claimantId);
         if (from && to) fx.spawnChallenge(from, to);
         pulseSeat(newChallenge.claimantId, "fx-challenge-hit");
-        shakeBoard(false);
+        pulseSeat(newChallenge.challengerId, "fx-challenger");
       }
 
       if (challengeVisual) {
@@ -959,7 +991,7 @@ function useAppViewModel() {
 
       if (justFinished && game.winnerId) {
         const winPt = seatPt(game.winnerId);
-        fx.spawnVictory(winPt);
+        if (!iLost) fx.spawnVictory(winPt);
         pulseSeat(game.winnerId, "fx-gain");
       }
     });
@@ -1034,7 +1066,7 @@ function useAppViewModel() {
     if (task) {
       const fn = task;
       const delay = soloFastBots ? 170 + Math.random() * 140 : 540 + Math.random() * 420;
-      botTimerRef.current = window.setTimeout(() => runSoloStep(fn, eng.phase === "challenge" ? "challenge" : "tap"), delay);
+      botTimerRef.current = window.setTimeout(() => runSoloStep(fn, eng.phase === "challenge" ? null : "tap"), delay);
     }
     return () => window.clearTimeout(botTimerRef.current);
   }, [screen, roomId, dealActive, replacementPending, game, runSoloStep, soloFastBots]);
@@ -1520,7 +1552,10 @@ function useAppViewModel() {
     BOT_NAMES.slice(0, playerCount - 1).forEach((botName, i) => defs.push({ id: `bot-${i + 1}`, name: botName, isBot: true }));
     const starterIdx = firstSeat < 0 ? Math.floor(Math.random() * defs.length) : Math.min(firstSeat, defs.length - 1);
     const starter = defs[starterIdx] ?? defs[0];
-    const eng = createGame(defs, starter.id, Math.random, { reformation: soloReformation, botDifficulty: soloBotDifficulty });
+    // With the animation off nothing is shown, so nothing is drawn from the bag either.
+    const shuffle = shuffleSetting === "off" ? null : drawShuffle(shuffleSetting, storedShuffleBag());
+    if (shuffle) localStorage.setItem("court-shuffle-bag", JSON.stringify(shuffle.bag));
+    const eng = createGame(defs, starter.id, undefined, { reformation: soloReformation, botDifficulty: soloBotDifficulty, shuffleStyle: shuffle?.style });
     engineRef.current = eng;
     prevGameRef.current = null;
     soloMatchIdRef.current = `solo:${crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`}`;
@@ -1534,7 +1569,7 @@ function useAppViewModel() {
     syncSoloView(eng, cleanName, playerCount, firstSeat);
     setScreen("game");
     setDealActive(true);
-  }, [playerCount, firstSeat, soloReformation, soloBotDifficulty, resetMatchTracking, syncSoloView]);
+  }, [playerCount, firstSeat, soloReformation, soloBotDifficulty, shuffleSetting, resetMatchTracking, syncSoloView]);
 
   /** Another solo round keeps the same name and table settings instead of going back to setup. */
   const playAgainSolo = useCallback(() => {
@@ -1850,6 +1885,41 @@ function useAppViewModel() {
                   {m["app.bgm_theme_space"]()}
                 </button>
               </div>
+              <div className="audio-settings__shuffle">
+                <label className="audio-settings__label" htmlFor="shuffle-setting"><Shuffle size={15} /><span>{m["shuffle.setting"]()}</span></label>
+                <select
+                  id="shuffle-setting"
+                  value={roomId && !isHost && shuffleSetting !== "off" ? "random" : shuffleSetting}
+                  aria-describedby={roomId ? "shuffle-setting-note" : undefined}
+                  onChange={(event) => {
+                    const next = event.target.value === "off" ? "off" : parseShuffleChoice(event.target.value);
+                    localStorage.setItem("court-shuffle", next);
+                    setShuffleSetting(next);
+                  }}
+                >
+                  <option value="random">{roomId && !isHost ? m["shuffle.host_choice"]() : m["app.random"]()}</option>
+                  {(!roomId || isHost) && SHUFFLE_STYLES.map((style) => <option key={style} value={style}>{shuffleStyleName(style)}</option>)}
+                  <option value="off">{m["app.off"]()}</option>
+                </select>
+                {(!roomId || isHost) && (
+                  <button
+                    type="button"
+                    className="audio-settings__toggle"
+                    disabled={reduceMotion || shuffleSetting === "off"}
+                    onClick={() => {
+                      if (audioMenuRef.current) audioMenuRef.current.open = false;
+                      setShowShufflePreview(true);
+                    }}
+                  >
+                    <Play size={12} /> {m["shuffle.preview"]()}
+                  </button>
+                )}
+                {(roomId || reduceMotion) && (
+                  <p id="shuffle-setting-note" className="field-hint">
+                    {reduceMotion ? m["shuffle.reduced_note"]() : isHost ? m["shuffle.host_note"]() : m["shuffle.guest_note"]()}
+                  </p>
+                )}
+              </div>
             </div>
           </details>
     );
@@ -1979,10 +2049,10 @@ function useAppViewModel() {
         </div>
       </header>
     );
-  }, [roomId, setupTab, screen, chatOpen, unreadChat, setLang, lang, muted, bgmEnabled, sfxVolume, setMuted, setSfxVolumeState, setBgmOn, bgmVolume, setBgmVolumeState, bgmTheme, setBgmThemeState, reduceMotion, setReduceMotion, showToast, setShowProfile, setShowRules, t, audioMenuRef, confirmLeaveAndRestart, game, spectatorCount, roundNumber, copyInviteLink]);
+  }, [roomId, setupTab, screen, chatOpen, unreadChat, setLang, lang, muted, bgmEnabled, sfxVolume, setMuted, setSfxVolumeState, setBgmOn, bgmVolume, setBgmVolumeState, bgmTheme, setBgmThemeState, shuffleSetting, isHost, reduceMotion, setReduceMotion, showToast, setShowProfile, setShowRules, t, audioMenuRef, confirmLeaveAndRestart, game, spectatorCount, roundNumber, copyInviteLink]);
 
   return useMemo(
-    () => ({ lang, setLang, muted, setMuted, reduceMotion, setReduceMotion, sfxVolume, setSfxVolumeState, bgmVolume, setBgmVolumeState, bgmEnabled, setBgmOn, bgmTheme, setBgmThemeState, screen, setScreen, setupTab, setSetupTab, playerCount, setPlayerCount, soloReformation, setSoloReformation, soloBotDifficulty, setSoloBotDifficulty, soloFastBots, setSoloFastBots, autoPassChallenge, setAutoPassChallenge, gyroEnabled, setGyroEnabled, gyroGranted, setGyroGranted, createPublic, setCreatePublic, createBotDifficulty, setCreateBotDifficulty, publicRooms, setPublicRooms, loadingPublicRooms, setLoadingPublicRooms, firstSeat, setFirstSeat, name, setName, roomCodeInput, setRoomCodeInput, roomId, setRoomId, myId, setMyId, isHost, setIsHost, isSpectator, setIsSpectator, spectatorCount, setSpectatorCount, roomHostId, setRoomHostId, livekitEnabled, setLivekitEnabled, lobby, setLobby, rosterPlayers, lobbyFirstId, setLobbyFirstId, chatMessages, setChatMessages, chatOpen, setChatOpen, unreadChat, setUnreadChat, matchHistory, setMatchHistory, playerStats, setPlayerStats, showProfile, setShowProfile, game, setGame, turnDeadline, setTurnDeadline, afkIds, setAfkIds, scores, setScores, roundNumber, setRoundNumber, seatReactions, setSeatReactions, selectedAction, setSelectedAction, selectedTarget, setSelectedTarget, turnModalHidden, setTurnModalHidden, dealActive, setDealActive, unopenedSlots, setUnopenedSlots, replacementDraw, setReplacementDraw, replacementQueue, setReplacementQueue, toast, setToast, inspectRole, setInspectRole, showRules, setShowRules, showReference, setShowReference, assassinationImpactId, setAssassinationImpactId, media, setMedia, engineRef, socketRef, pingTimerRef, disposeSocketRef, suppressReconnectRef, reconnectTimerRef, reconnectAttemptRef, botTimerRef, toastTimerRef, fxRef, liveMediaRef, liveMediaPromiseRef, prevGameRef, latestGameRef, audioMenuRef, chatDrawerRef, chatLogRef, chatRoomRef, seenChatIdsRef, chatOpenRef, lastPromptKeyRef, langRef, mutedRef, reduceMotionRef, myIdRef, isSpectatorRef, soloMatchIdRef, recordedMatchKeyRef, playerStatsRef, matchDeltaRef, activeBluffRef, activeChallengeRef, resetMatchTracking, t, showToast, handleInspectRole, handleGyroToggle, sendReaction, fetchPublicRooms, ensureLiveMedia, chronicleItems, saveSoloState, syncSoloView, runSoloStep, clearRoomSession, sendRoom, connectRoom, restartGame, playAgainSolo, joinPending, joinRequests, cancelJoin, handleSetupSubmit, isWinner, myTurn, humanResponder, isMyAction, isMyResponse, needsMyInput, promptKey, showTurnModal, confirmLeaveAndRestart, handleToggleCamera, handleToggleMic, copyInviteLink, handleChatSubmit, renderRoomUtilities, showReformationRules, renderHeader }),
+    () => ({ lang, setLang, muted, setMuted, reduceMotion, setReduceMotion, sfxVolume, setSfxVolumeState, bgmVolume, setBgmVolumeState, bgmEnabled, setBgmOn, bgmTheme, setBgmThemeState, shuffleSetting, shuffleChoice, showShufflePreview, setShowShufflePreview, screen, setScreen, setupTab, setSetupTab, playerCount, setPlayerCount, soloReformation, setSoloReformation, soloBotDifficulty, setSoloBotDifficulty, soloFastBots, setSoloFastBots, autoPassChallenge, setAutoPassChallenge, gyroEnabled, setGyroEnabled, gyroGranted, setGyroGranted, createPublic, setCreatePublic, createBotDifficulty, setCreateBotDifficulty, publicRooms, setPublicRooms, loadingPublicRooms, setLoadingPublicRooms, firstSeat, setFirstSeat, name, setName, roomCodeInput, setRoomCodeInput, roomId, setRoomId, myId, setMyId, isHost, setIsHost, isSpectator, setIsSpectator, spectatorCount, setSpectatorCount, roomHostId, setRoomHostId, livekitEnabled, setLivekitEnabled, lobby, setLobby, rosterPlayers, lobbyFirstId, setLobbyFirstId, chatMessages, setChatMessages, chatOpen, setChatOpen, unreadChat, setUnreadChat, matchHistory, setMatchHistory, playerStats, setPlayerStats, showProfile, setShowProfile, game, setGame, turnDeadline, setTurnDeadline, afkIds, setAfkIds, scores, setScores, roundNumber, setRoundNumber, seatReactions, setSeatReactions, selectedAction, setSelectedAction, selectedTarget, setSelectedTarget, turnModalHidden, setTurnModalHidden, dealActive, setDealActive, unopenedSlots, setUnopenedSlots, replacementDraw, setReplacementDraw, replacementQueue, setReplacementQueue, toast, setToast, inspectRole, setInspectRole, showRules, setShowRules, showReference, setShowReference, assassinationImpactId, setAssassinationImpactId, media, setMedia, engineRef, socketRef, pingTimerRef, disposeSocketRef, suppressReconnectRef, reconnectTimerRef, reconnectAttemptRef, botTimerRef, toastTimerRef, fxRef, liveMediaRef, liveMediaPromiseRef, prevGameRef, latestGameRef, audioMenuRef, chatDrawerRef, chatLogRef, chatRoomRef, seenChatIdsRef, chatOpenRef, lastPromptKeyRef, langRef, mutedRef, reduceMotionRef, myIdRef, isSpectatorRef, soloMatchIdRef, recordedMatchKeyRef, playerStatsRef, matchDeltaRef, activeBluffRef, activeChallengeRef, resetMatchTracking, t, showToast, handleInspectRole, handleGyroToggle, sendReaction, fetchPublicRooms, ensureLiveMedia, chronicleItems, saveSoloState, syncSoloView, runSoloStep, clearRoomSession, sendRoom, connectRoom, restartGame, playAgainSolo, joinPending, joinRequests, cancelJoin, handleSetupSubmit, isWinner, myTurn, humanResponder, isMyAction, isMyResponse, needsMyInput, promptKey, showTurnModal, confirmLeaveAndRestart, handleToggleCamera, handleToggleMic, copyInviteLink, handleChatSubmit, renderRoomUtilities, showReformationRules, renderHeader }),
     [
       lang,
       setLang,
@@ -1998,6 +2068,10 @@ function useAppViewModel() {
       setBgmOn,
       bgmTheme,
       setBgmThemeState,
+      shuffleSetting,
+      shuffleChoice,
+      showShufflePreview,
+      setShowShufflePreview,
       screen,
       setScreen,
       setupTab,
@@ -2836,7 +2910,7 @@ function ReplacementDrawModal({
 }
 
 function GameScreen() {
-  const { lang, muted, reduceMotion, screen, soloFastBots, setSoloFastBots, autoPassChallenge, setAutoPassChallenge, name, roomId, myId, isHost, isSpectator, spectatorCount, livekitEnabled, lobby, lobbyFirstId, game, turnDeadline, afkIds, scores, roundNumber, seatReactions, setSeatReactions, selectedAction, setSelectedAction, selectedTarget, setSelectedTarget, turnModalHidden, setTurnModalHidden, dealActive, setDealActive, unopenedSlots, setUnopenedSlots, replacementDraw, setReplacementDraw, toast, setShowRules, setShowReference, media, matchDeltaRef, activeBluffRef, activeChallengeRef, t, handleInspectRole, chronicleItems, runSoloStep, sendRoom, restartGame, isWinner, myTurn, isMyAction, needsMyInput, showTurnModal, confirmLeaveAndRestart, handleToggleCamera, handleToggleMic, copyInviteLink, renderRoomUtilities } = useAppView();
+  const { lang, muted, reduceMotion, shuffleSetting, screen, soloFastBots, setSoloFastBots, autoPassChallenge, setAutoPassChallenge, name, roomId, myId, isHost, isSpectator, spectatorCount, livekitEnabled, lobby, lobbyFirstId, game, turnDeadline, afkIds, scores, roundNumber, seatReactions, setSeatReactions, selectedAction, setSelectedAction, selectedTarget, setSelectedTarget, turnModalHidden, setTurnModalHidden, dealActive, setDealActive, unopenedSlots, setUnopenedSlots, replacementDraw, setReplacementDraw, toast, setShowRules, setShowReference, media, matchDeltaRef, activeBluffRef, activeChallengeRef, t, handleInspectRole, chronicleItems, runSoloStep, sendRoom, restartGame, isWinner, myTurn, isMyAction, needsMyInput, showTurnModal, confirmLeaveAndRestart, handleToggleCamera, handleToggleMic, copyInviteLink, renderRoomUtilities } = useAppView();
   return (
     <>
       {screen === "game" && game && (() => {
@@ -2995,7 +3069,7 @@ function GameScreen() {
                     activeChallengeRef.current = true;
                   }
                   if (roomId) sendRoom("challenge", { decision });
-                  else runSoloStep((g) => respondChallenge(g, LOCAL_ID, decision), decision === "challenge" ? "challenge" : null);
+                  else runSoloStep((g) => respondChallenge(g, LOCAL_ID, decision), null);
                 }}
                 onChooseFaction={(faction) => {
                   if (roomId) sendRoom("choose-faction", { faction });
@@ -3061,6 +3135,7 @@ function GameScreen() {
                   lang={lang}
                   muted={muted}
                   reduceMotion={reduceMotion}
+                  shuffleOff={shuffleSetting === "off"}
                   onDone={() => setDealActive(false)}
                 />
               </ModalDialog>
@@ -3207,7 +3282,7 @@ function LobbySeats() {
 
 function LobbyControls() {
   const view = useAppView();
-  const { lang, lobbyFirstId, setLobbyFirstId, isHost, sendRoom, t, isSpectator } = view;
+  const { lang, lobbyFirstId, setLobbyFirstId, isHost, sendRoom, t, isSpectator, shuffleChoice } = view;
   const lobby = view.lobby;
   if (!lobby) return null;
   return (
@@ -3249,6 +3324,7 @@ function LobbyControls() {
             turnTimeoutSec: lobby.turnTimeoutSec ?? 45,
             reformation: Boolean(lobby.reformation),
             botDifficulty: lobby.botDifficulty ?? "normal",
+            shuffle: shuffleChoice,
           })}
         >
           {t("hostStart")} <ArrowRight size={16} />
@@ -3643,9 +3719,13 @@ function JoinApprovals() {
 
 
 function AppDialogs() {
-  const { lang, reduceMotion, soloReformation, gyroEnabled, setGyroEnabled, gyroGranted, setGyroGranted, name, lobby, playerStats, setPlayerStats, showProfile, setShowProfile, game, inspectRole, setInspectRole, showRules, setShowRules, showReference, setShowReference, t, showReformationRules } = useAppView();
+  const { lang, muted, shuffleChoice, showShufflePreview, setShowShufflePreview, reduceMotion, soloReformation, gyroEnabled, setGyroEnabled, gyroGranted, setGyroGranted, name, lobby, playerStats, setPlayerStats, showProfile, setShowProfile, game, inspectRole, setInspectRole, showRules, setShowRules, showReference, setShowReference, t, showReformationRules } = useAppView();
   return (
     <>
+      {showShufflePreview && (
+        <ShufflePreview choice={shuffleChoice} muted={muted} onClose={() => setShowShufflePreview(false)} />
+      )}
+
       {inspectRole && (
         <CardInspectModal
           role={inspectRole}
@@ -3838,7 +3918,7 @@ function GameTable(props: GameTableProps) {
   const { game, hand, waitingPlayerId, waitingPhaseLabel, afkIdSet, activeFactionCount, activeActionObj, activeActionTargetsRival, tableTurnText, liveMoveText } = props;
   const { lang, reduceMotion, roomId, myId, turnDeadline, scores, seatReactions, setSeatReactions, selectedTarget, setSelectedTarget, setTurnModalHidden, t, handleInspectRole, sendRoom, isWinner, isMyAction, autoPassChallenge, setAutoPassChallenge, soloFastBots, setSoloFastBots, isSpectator, chronicleItems } = useAppView();
   return (
-<section className="table-board">
+<section className="table-board" data-mood={scoreMood(game, myId)}>
                   <div className="table-board__rim">
                     <div className="table-board__header">
                       <span className="table-board__turn">
@@ -4318,15 +4398,17 @@ interface GameWinnerBannerProps {
   endHeading: string;
 }
 function GameWinnerBanner({ game, winnerPlayer, iWon, endHeading }: GameWinnerBannerProps) {
-  const { lang, name, roomId, myId, isHost, lobby, lobbyFirstId, t, sendRoom, restartGame, playAgainSolo, isWinner } = useAppView();
+  const { lang, name, roomId, myId, isHost, lobby, lobbyFirstId, t, sendRoom, restartGame, playAgainSolo, isWinner, shuffleChoice } = useAppView();
   return (
     <>
 {isWinner && (
               <>
-                <div key={`victory-${game.winnerId ?? "unknown"}`} className="victory-celebration" aria-hidden="true">
-                  {Array.from({ length: 8 }, (_, index) => <i key={index} className="victory-celebration__star">✦</i>)}
-                </div>
                 <section className={`winner-banner${iWon ? " is-victory" : ""}`} aria-live="polite">
+                  {iWon && (
+                    <div key={`victory-${game.winnerId}`} className="victory-celebration" aria-hidden="true">
+                      {Array.from({ length: 8 }, (_, index) => <i key={index} className="victory-celebration__star">✦</i>)}
+                    </div>
+                  )}
                   <span className="winner-sigil" aria-hidden="true"><Crown size={28} /></span>
                   <div className="winner-banner__copy">
                     <p className="eyebrow">{endHeading}</p>
@@ -4339,7 +4421,7 @@ function GameWinnerBanner({ game, winnerPlayer, iWon, endHeading }: GameWinnerBa
                         <button
                           type="button"
                           className="button button--primary"
-                          onClick={() => { sendRoom("rematch", { firstPlayerId: lobbyFirstId, reformation: Boolean(lobby?.reformation ?? game.reformation) }); }}
+                          onClick={() => { sendRoom("rematch", { firstPlayerId: lobbyFirstId, reformation: Boolean(lobby?.reformation ?? game.reformation), shuffle: shuffleChoice }); }}
                         >
                           {m["app.rematch_in_room"]()} <ArrowRight size={16} />
                         </button>

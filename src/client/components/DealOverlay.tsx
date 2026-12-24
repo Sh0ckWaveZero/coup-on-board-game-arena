@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowRight, ChevronsRight, Crown } from "lucide-react";
 import { ROLES, TEXT, type GameView, type Lang } from "../../shared/engine";
-import { playCue } from "../audio";
+import type { ShuffleStyle } from "../../shared/shuffle";
+import { playCue, stopShuffleSounds } from "../audio";
 import { applyHoloAtPoint, clearHoloTilt, getStoredGyroEnabled, isGyroGranted, subscribeGyroTilt } from "../gyro";
 import { holoPointerLeave, holoPointerMove, RoleCard } from "./RoleCard";
 import { roleColor } from "../theme";
@@ -17,8 +18,9 @@ function drawCitadel(canvas: HTMLCanvasElement, started: number, duration: numbe
   const layers = Array.from({ length: 4 }, () => document.createElement("canvas"));
 
   function resize() {
-    w = canvas.clientWidth || window.innerWidth;
-    h = canvas.clientHeight || window.innerHeight;
+    // A tab opened in the background can report no size at all, and drawing a 0px canvas throws.
+    w = canvas.clientWidth || window.innerWidth || 1;
+    h = canvas.clientHeight || window.innerHeight || 1;
     const d = Math.min(2, window.devicePixelRatio || 1);
     canvas.width = w * d;
     canvas.height = h * d;
@@ -121,11 +123,16 @@ function drawCitadel(canvas: HTMLCanvasElement, started: number, duration: numbe
   };
 }
 
+const PROLOGUE_MS = 4500;
+const PROLOGUE_SECOND_LINE_MS = 2200;
+const PROLOGUE_TICK_MS = 90;
+
 type DealStage = "prologue" | "shuffle" | "reveal";
 type DealCard = { index: number; role: NonNullable<GameView["players"][number]["influence"][number]["role"]>; faceUp: boolean };
 
 function usePrologueSequence(
   stage: DealStage,
+  next: DealStage,
   muted: boolean,
   reduceMotion: boolean,
   canvasRef: React.RefObject<HTMLCanvasElement | null>,
@@ -136,22 +143,21 @@ function usePrologueSequence(
   useEffect(() => {
     if (stage !== "prologue") return;
     void import("../deck3d").catch(() => {});
-    const duration = 4500;
     const started = performance.now();
     playCue("bell", muted);
-    const stopCanvas = canvasRef.current ? drawCitadel(canvasRef.current, started, duration, reduceMotion) : () => {};
+    const stopCanvas = canvasRef.current ? drawCitadel(canvasRef.current, started, PROLOGUE_MS, reduceMotion) : () => {};
     const interval = window.setInterval(() => {
       const elapsed = performance.now() - started;
-      setCountdown(Math.max(0, Math.ceil((duration - elapsed) / 1000)));
-      if (elapsed >= 2200) setBeat(1);
-    }, 90);
-    const timer = window.setTimeout(() => setStage("shuffle"), duration);
+      setCountdown(Math.max(0, Math.ceil((PROLOGUE_MS - elapsed) / 1000)));
+      if (elapsed >= PROLOGUE_SECOND_LINE_MS) setBeat(1);
+    }, PROLOGUE_TICK_MS);
+    const timer = window.setTimeout(() => setStage(next), PROLOGUE_MS);
     return () => {
       window.clearInterval(interval);
       window.clearTimeout(timer);
       stopCanvas();
     };
-  }, [stage, muted, reduceMotion, canvasRef, setStage, setCountdown, setBeat]);
+  }, [stage, next, muted, reduceMotion, canvasRef, setStage, setCountdown, setBeat]);
 }
 
 function useShuffleSequence(
@@ -160,34 +166,36 @@ function useShuffleSequence(
   playersRef: React.RefObject<GameView["players"]>,
   playerCount: number,
   viewerId: string,
+  style: ShuffleStyle,
   muted: boolean,
-  reduceMotion: boolean,
   setDealPhase: (phase: number) => void,
   setStage: (stage: DealStage) => void,
 ) {
+  // Read through a ref: changing the sound setting must not start the shuffle over.
+  const mutedRef = useRef(muted);
+  useLayoutEffect(() => { mutedRef.current = muted; });
   useEffect(() => {
     if (stage !== "shuffle" || !deckStageRef.current) return;
     const host = deckStageRef.current;
     const players = playersRef.current;
     const myIndex = Math.max(0, players.findIndex((player) => player.id === viewerId));
-    playCue("deal", muted);
+    playCue("deal", mutedRef.current);
     let cancelled = false;
     let cleanup: (() => void) | undefined;
     void import("../deck3d")
       .then(({ startThreeDeckShuffle }) => {
         if (cancelled) return;
-        cleanup = startThreeDeckShuffle(
-          host,
-          players.map((player) => ({ id: player.id, name: player.name })),
+        cleanup = startThreeDeckShuffle(host, {
+          style,
+          players: players.map((player) => ({ id: player.id, name: player.name })),
           myIndex,
-          setDealPhase,
-          (kind) => playCue(kind, muted),
-          () => {
-            playCue("coin", muted);
+          onPhaseChange: setDealPhase,
+          onSound: (cue, step) => playCue(cue, mutedRef.current, step),
+          onComplete: () => {
+            playCue("coin", mutedRef.current);
             setStage("reveal");
           },
-          reduceMotion,
-        );
+        });
       })
       .catch(() => {
         if (!cancelled) setStage("reveal");
@@ -195,8 +203,9 @@ function useShuffleSequence(
     return () => {
       cancelled = true;
       cleanup?.();
+      stopShuffleSounds();
     };
-  }, [stage, deckStageRef, playersRef, playerCount, viewerId, muted, reduceMotion, setDealPhase, setStage]);
+  }, [stage, deckStageRef, playersRef, playerCount, viewerId, style, setDealPhase, setStage]);
 }
 
 function useRevealGyro(stage: DealStage, reduceMotion: boolean) {
@@ -408,16 +417,17 @@ function DealRitual({ game, lang, stage, dealPhase, reduceMotion, muted, cards, 
   );
 }
 
-export function DealOverlay({ game, viewerId, lang, muted, reduceMotion, onDone }: {
+export function DealOverlay({ game, viewerId, lang, muted, reduceMotion, shuffleOff, onDone }: {
   game: GameView;
   viewerId: string;
   lang: Lang;
   muted: boolean;
   reduceMotion: boolean;
+  shuffleOff: boolean;
   onDone: () => void;
 }) {
   const [stage, setStage] = useState<DealStage>(reduceMotion ? "reveal" : "prologue");
-  const [countdown, setCountdown] = useState(5);
+  const [countdown, setCountdown] = useState(Math.ceil(PROLOGUE_MS / 1000));
   const [beat, setBeat] = useState(0);
   const [dealPhase, setDealPhase] = useState(0);
   const [flipped, setFlipped] = useState<Record<number, boolean>>({});
@@ -426,14 +436,15 @@ export function DealOverlay({ game, viewerId, lang, muted, reduceMotion, onDone 
   const playersRef = useRef(game.players);
   useLayoutEffect(() => { playersRef.current = game.players; });
 
-  usePrologueSequence(stage, muted, reduceMotion, canvasRef, setStage, setCountdown, setBeat);
-  useShuffleSequence(stage, deckStageRef, playersRef, game.players.length, viewerId, muted, reduceMotion, setDealPhase, setStage);
+  const afterPrologue: DealStage = reduceMotion || shuffleOff ? "reveal" : "shuffle";
+  usePrologueSequence(stage, afterPrologue, muted, reduceMotion, canvasRef, setStage, setCountdown, setBeat);
+  useShuffleSequence(stage, deckStageRef, playersRef, game.players.length, viewerId, game.shuffleStyle, muted, setDealPhase, setStage);
   useRevealGyro(stage, reduceMotion);
 
   const viewer = game.players.find((player) => player.id === viewerId);
   const ownCards = (viewer?.influence ?? []).filter((card): card is DealCard => Boolean(card.role));
   const flipCard = (index: number) => setFlipped((previous) => ({ ...previous, [index]: true }));
-  const skip = () => setStage("shuffle");
+  const skip = () => setStage(afterPrologue);
   const reveal = () => setStage("reveal");
 
   return stage === "prologue" ? (

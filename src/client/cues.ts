@@ -55,3 +55,12 @@ export function challengeOutcomeTargetOnTransition(
   }
   return next.loss?.playerId ? { kind: "caught", playerId: next.loss.playerId } : null;
 }
+
+export function scoreMood(game: GameView, myId: string) {
+  if (game.phase === "finished") return "calm";
+  if (game.phase === "prove" || game.phase === "embezzleResponse") return "challenge";
+  const alive = game.players.filter((player) => player.alive);
+  if (alive.length === 2) return "duel";
+  const self = alive.find((player) => player.id === myId);
+  return self?.influence.filter((card) => !card.faceUp).length === 1 ? "danger" : "calm";
+}

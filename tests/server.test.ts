@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { GameView } from "../src/shared/engine";
+import { SHUFFLE_STYLES } from "../src/shared/shuffle";
 
 interface Msg {
   type: string;
@@ -419,7 +420,7 @@ test("room persistence restores active rooms and ongoing games across server res
     await host1.wait("lobby", (m) => Array.isArray(m.players) && m.players.length === 2);
     host1.send({ type: "chat", text: "Survive restart!" });
     await host1.wait("chat");
-    host1.send({ type: "start", firstPlayerId: joined1.playerId });
+    host1.send({ type: "start", firstPlayerId: joined1.playerId, shuffle: "galaxy" });
     const s1 = await host1.wait("state");
     expect((s1.state as GameView).turnNumber).toBe(1);
 
@@ -454,6 +455,7 @@ test("room persistence restores active rooms and ongoing games across server res
     expect(resumed.isHost).toBe(true);
     const state2 = await host2.wait("state");
     expect((state2.state as GameView).botDifficulty).toBe("hard");
+    expect((state2.state as GameView).shuffleStyle).toBe("galaxy");
     expect((state2.chat as { text: string }[]).some((c) => c.text === "Survive restart!")).toBe(true);
   } finally {
     for (const client of clients) {
@@ -798,3 +800,38 @@ test("mid-game start, premature rematch, and non-object JSON frames are rejected
     await child.exited;
   }
 }, 30_000);
+
+test("the host picks one shuffle per round, and everyone in the room gets it", async () => {
+  await withFinishedRound(async ({ host, joined, connect }) => {
+    const guest = await connect();
+    guest.send({ type: "spectate", roomId: joined.roomId, name: "Guest" });
+    await guest.wait("joined", (m) => m.isSpectator === true);
+    guest.send({ type: "join-as-player" });
+    const request = await host.wait("join-request");
+    host.send({ type: "join-respond", requestId: request.requestId, approve: true });
+    const seated = await guest.wait("joined", (m) => m.isSpectator === false);
+
+    guest.send({ type: "rematch", shuffle: "fan" });
+    expect(String((await guest.wait("error")).message)).toContain("Only the host");
+
+    const playing = (m: Msg) => (m.state as GameView).phase !== "finished";
+    // The finished round's own states may still be queued.
+    while (host.has("state")) await host.wait("state");
+    host.send({ type: "rematch", firstPlayerId: joined.playerId, turnTimeoutSec: 0, shuffle: "vortex" });
+    const views = await Promise.all([host.wait("state", playing), guest.wait("state", playing)]);
+    expect(views.map((m) => (m.state as GameView).shuffleStyle)).toEqual(["vortex", "vortex"]);
+
+    const again = await connect();
+    again.send({ type: "resume", roomId: joined.roomId, sessionToken: seated.sessionToken });
+    expect(((await again.wait("state")).state as GameView).shuffleStyle).toBe("vortex");
+  });
+}, 60_000);
+
+test("an unknown shuffle request still deals a real style", async () => {
+  await withFinishedRound(async ({ host, joined }) => {
+    while (host.has("state")) await host.wait("state");
+    host.send({ type: "rematch", firstPlayerId: joined.playerId, turnTimeoutSec: 0, shuffle: "off" });
+    const view = await host.wait("state", (m) => (m.state as GameView).phase !== "finished");
+    expect(SHUFFLE_STYLES).toContain((view.state as GameView).shuffleStyle);
+  });
+}, 60_000);
