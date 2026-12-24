@@ -436,7 +436,7 @@
   },
   "crests": {
     "all": "All 10 house crests",
-    "note": "Crests identify seats. They grant no abilities and reveal no card roles.",
+    "note": "Crests are drawn at random each game. They grant no abilities and reveal no card roles.",
     "lion": "Golden Lion",
     "lion_story": "When the palace gates burned, this house held its ground until the last person escaped. The lion honours the courage to stay behind.",
     "eagle": "Silver Eagle",

@@ -9,6 +9,6 @@ const playerColors = [
   "#db8c50", "#50b7bd", "#acbc60", "#cf7da6", "#9999db",
 ];
 
-export function playerColor(seat: number) {
-  return playerColors[seat % playerColors.length];
+export function playerColor(crest: number) {
+  return playerColors[crest % playerColors.length];
 }

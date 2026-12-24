@@ -286,15 +286,14 @@ export function TargetPanel({ game, lang, effectiveAction: action, rivals, valid
       <h3 className="target-picker__label">{t("target")}</h3>
       <div className="target-pills" role="group" aria-label={t("target")}>
         {rivals.map((rival) => {
-          const seat = game.players.findIndex((player) => player.id === rival.id);
           const left = rival.influence.filter((card) => !card.faceUp).length;
           const picked = rival.id === validTarget;
           return (
             <button key={rival.id} type="button" className={`target-pill${picked ? " is-selected" : ""}`}
-              style={{ "--player-color": playerColor(seat) } as CSSProperties}
+              style={{ "--player-color": playerColor(rival.crest) } as CSSProperties}
               aria-pressed={picked} onClick={() => onSelectTarget(rival.id)}>
               {picked && <Check className="target-check" size={18} aria-hidden="true" />}
-              <HouseCrest seat={seat} damaged={left < rival.influence.length} winner={false} />
+              <HouseCrest crest={rival.crest} damaged={left < rival.influence.length} winner={false} />
               <strong>{rival.name} {rival.faction && <span className={`faction-dot faction-dot--${rival.faction}`} title={rival.faction} />}</strong>
               <small><SunCoin size={17} />{rival.coins} · {left} {t("cardsLeft")}</small>
               {action.id === "steal" && (
@@ -363,8 +362,9 @@ function TurnResponsePanel(props: TurnResponsePanelProps) {
 
 
 function PlayerName({ game, id }: { game: GameView; id: string }) {
-  const seat = game.players.findIndex((player) => player.id === id);
-  return <strong className="log-player" style={{ "--player-color": playerColor(seat) } as CSSProperties}>{game.players[seat]?.name}</strong>;
+  const player = game.players.find((item) => item.id === id);
+  if (!player) return null;
+  return <strong className="log-player" style={{ "--player-color": playerColor(player.crest) } as CSSProperties}>{player.name}</strong>;
 }
 
 /** Whether full explanations are shown. Off by default and remembered on this device. */
@@ -397,7 +397,7 @@ function VerdictPanel({ game, playerId, tile, title, line, detail, role, childre
   role?: RoleId;
   children: ReactNode;
 }) {
-  const seat = game.players.findIndex((player) => player.id === playerId);
+  const player = game.players.find((item) => item.id === playerId);
   const { open } = useContext(DetailsContext);
   const heading = useQuestionFocus(`${playerId ?? ""} ${typeof title === "string" ? title : ""}`);
   const lineId = useId();
@@ -406,7 +406,7 @@ function VerdictPanel({ game, playerId, tile, title, line, detail, role, childre
       <header className="verdict-heading">
         {tile !== undefined
           ? <span className="verdict-heading__art" aria-hidden="true" style={courtArtwork(tile)} />
-          : seat >= 0 && <HouseCrest seat={seat} damaged={game.players[seat].influence.some((card) => card.faceUp)} winner={false} />}
+          : player && <HouseCrest crest={player.crest} damaged={player.influence.some((card) => card.faceUp)} winner={false} />}
         <div>
           <h2 ref={heading} tabIndex={-1} aria-describedby={lineId}>{title}</h2>
           <p id={lineId}>{line}</p>
@@ -465,7 +465,8 @@ const emblem = (kind: string) => <ChronicleBadge kind={kind} line="" />;
 
 /** The cracked crest of whoever loses a card. */
 function LossCrest({ game, id }: { game: GameView; id: string }) {
-  return <HouseCrest seat={game.players.findIndex((player) => player.id === id)} damaged winner={false} />;
+  const player = game.players.find((item) => item.id === id);
+  return player ? <HouseCrest crest={player.crest} damaged winner={false} /> : null;
 }
 
 /** One choice and what follows from it, in plain words. `detail` is the full sentence, shown on request. */

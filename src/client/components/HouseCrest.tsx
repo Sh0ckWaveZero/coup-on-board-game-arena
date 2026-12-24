@@ -3,10 +3,10 @@ import { houseCrests } from "../cardArt";
 import { Crown } from "lucide-react";
 import { m } from "../../paraglide/messages";
 
-// Two rows of five shields, ordered by seat color.
-export function HouseCrest({ seat, damaged, winner }: { seat: number; damaged: boolean; winner: boolean }) {
-  const column = seat % 5;
-  const row = Math.floor(seat / 5);
+// Two rows of five shields, ordered by player color.
+export function HouseCrest({ crest, damaged, winner }: { crest: number; damaged: boolean; winner: boolean }) {
+  const column = crest % 5;
+  const row = Math.floor(crest / 5);
   return (
     <>
       <svg className="house-crest" viewBox="0 0 40 44" aria-hidden="true" overflow="hidden">
@@ -31,11 +31,11 @@ const crestStories = [
   [m["crests.star"], m["crests.star_story"]],
 ] as const;
 
-export function CrestStory({ seat }: { seat: number }) {
-  const [name, story] = crestStories[seat];
+export function CrestStory({ crest }: { crest: number }) {
+  const [name, story] = crestStories[crest];
   return (
     <div className="crest-story">
-      <HouseCrest seat={seat} damaged={false} winner={false} />
+      <HouseCrest crest={crest} damaged={false} winner={false} />
       <div><strong>{name()}</strong><p>{story()}</p></div>
     </div>
   );
@@ -48,7 +48,7 @@ export function CrestGallery() {
       <h2 id="crest-gallery-title">{m["crests.all"]()}</h2>
       <p>{m["crests.note"]()}</p>
       <div className="crest-gallery__grid">
-        {crestStories.map((_, seat) => <CrestStory key={seat} seat={seat} />)}
+        {crestStories.map((_, crest) => <CrestStory key={crest} crest={crest} />)}
       </div>
     </section>
   );

@@ -255,11 +255,11 @@ function SummaryStandings({ standings, winnerId, viewerId, lang }: {
   );
 }
 
-function SummaryTimeline({ items, summary, lang, playerNames, tab, onTabChange }: {
+function SummaryTimeline({ items, summary, lang, players, tab, onTabChange }: {
   items: SummaryEvent[];
   summary: SummaryData;
   lang: Lang;
-  playerNames: string[];
+  players: GameView["players"];
   tab: "key" | "all";
   onTabChange: (tab: "key" | "all") => void;
 }) {
@@ -280,7 +280,7 @@ function SummaryTimeline({ items, summary, lang, playerNames, tab, onTabChange }
         {items.map((item) => (
           <p key={`${item.index}-${item.raw}`} className={`chronicle-entry chronicle-entry--${item.kind}`}>
             <ChronicleBadge kind={item.kind} line={item.raw} />
-            <span className="chronicle-text">{renderLogTokens(item.raw, lang, playerNames)}</span>
+            <span className="chronicle-text">{renderLogTokens(item.raw, lang, players)}</span>
           </p>
         ))}
       </div>
@@ -302,7 +302,6 @@ export function MatchSummary({
   const [timelineTab, setTimelineTab] = useState<"key" | "all">("key");
   const [open, setOpen] = useState(() => localStorage.getItem(RECAP_OPEN_KEY) !== "false");
   const summary = useMemo(() => buildMatchSummary(game), [game]);
-  const playerNames = useMemo(() => game.players.map((p) => p.name), [game.players]);
   const timelineItems = timelineTab === "key" ? summary.keyMoments : summary.allEvents;
   const winnerName = game.players.find((p) => p.id === game.winnerId)?.name;
 
@@ -333,7 +332,7 @@ export function MatchSummary({
         <SummaryKpis summary={summary} lang={lang} />
         <div className="match-summary__grid">
           <SummaryStandings standings={summary.standings} winnerId={game.winnerId} viewerId={viewerId} lang={lang} />
-          <SummaryTimeline items={timelineItems} summary={summary} lang={lang} playerNames={playerNames} tab={timelineTab} onTabChange={setTimelineTab} />
+          <SummaryTimeline items={timelineItems} summary={summary} lang={lang} players={game.players} tab={timelineTab} onTabChange={setTimelineTab} />
         </div>
       </details>
     </section>
