@@ -1,3 +1,27 @@
+# Court of Ashes — v0.4.0
+
+## มีอะไรใหม่
+
+- เปิดเกมด้วยการสับไพ่ 8 แบบ แต่ละแบบมีเสียงของตัวเอง โหมดสุ่มจะเล่นครบทั้ง 8 แบบก่อนวนซ้ำ
+- เลือกแบบ ดูตัวอย่าง หรือปิดการสับไพ่ได้จากปุ่มลำโพง ในห้องออนไลน์โฮสต์เลือกให้ทุกคน แต่ปิดเฉพาะเครื่องตัวเองได้
+- การอ้างเก็บภาษีและแลกไพ่มีเสียงเฉพาะ ดนตรีเปลี่ยนตามสถานการณ์เมื่อคุณเหลือไพ่ใบสุดท้ายหรือเหลือผู้เล่นสองคน
+- บนมือถือ ไพ่ตอนสับ หน้าตั้งค่าเสียง และรายการการกระทำไม่ล้นจอแล้ว
+- เมื่อมีคนขอเข้าห้อง คำขอจะค้างไว้จนกว่าคุณจะตอบ
+
+กติกาเหมือนเดิมทั้งหมด
+
+## What's new
+
+- Each game opens with one of 8 card shuffles, each with its own sound. Random plays all 8 before any repeats.
+- Pick a shuffle, preview it or turn it off from the speaker button. In an online room the host picks for everyone, and you can still turn it off for yourself.
+- Claiming Tax or Exchange has its own sound, and the music changes when you are down to your last card or only two players are left.
+- On phones, shuffled cards, the sound settings and the action list no longer run off the screen.
+- When someone asks to join your room, the request stays open until you answer it.
+
+The rules are unchanged.
+
+---
+
 # Court of Ashes — v0.3.0
 
 ## มีอะไรใหม่
