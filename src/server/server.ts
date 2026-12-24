@@ -512,7 +512,12 @@ function scheduleTurnTimer(room: RoomRecord): void {
     if (activeDecisionPlayerId(room.game) !== actorId) return;
     try {
       if (roomPlayer.isBot || roomPlayer.autoBot) {
-        runAutoBotStep(room.game, actorId);
+        try {
+          runAutoBotStep(room.game, actorId);
+        } catch (botErr) {
+          console.warn(`Auto-bot step failed in room ${room.id} (${room.game.phase}):`, botErr);
+          runSafeTimeoutStep(room.game, actorId);
+        }
       } else {
         roomPlayer.afkStrikes += 1;
         if (roomPlayer.afkStrikes >= AFK_MAX_STRIKES) {
@@ -521,8 +526,9 @@ function scheduleTurnTimer(room: RoomRecord): void {
         runSafeTimeoutStep(room.game, actorId);
       }
       emitGame(room);
-    } catch {
-      scheduleTurnTimer(room);
+    } catch (err) {
+      console.warn(`Turn timeout step failed in room ${room.id} (${room.game.phase}):`, err);
+      emitGame(room);
     }
   }, delay);
 }
@@ -556,11 +562,13 @@ function emitGame(room: RoomRecord): void {
   const scores = scoresMap(room);
   const isFinished = room.game.phase === "finished";
   const spectatorCount = room.spectators.length;
+  const turnRemainingMs = room.turnDeadline !== null ? Math.max(0, room.turnDeadline - Date.now()) : null;
   for (const player of room.players) {
     const payload: Record<string, unknown> = {
       type: "state",
       state: viewGameForPlayer(room.game, player.id),
       turnDeadline: room.turnDeadline,
+      turnRemainingMs,
       afkIds,
       scores,
       roundNumber: room.roundNumber,
@@ -575,6 +583,7 @@ function emitGame(room: RoomRecord): void {
       type: "state",
       state: viewGameForPlayer(room.game, spec.id),
       turnDeadline: room.turnDeadline,
+      turnRemainingMs,
       afkIds,
       scores,
       roundNumber: room.roundNumber,
@@ -618,6 +627,7 @@ function attachPlayer(socket: ServerWebSocket<SocketData>, room: RoomRecord, pla
       type: "state",
       state: viewGameForPlayer(room.game, player.id),
       turnDeadline: room.turnDeadline,
+      turnRemainingMs: room.turnDeadline !== null ? Math.max(0, room.turnDeadline - Date.now()) : null,
       afkIds: afkIdList(room),
       scores: scoresMap(room),
       roundNumber: room.roundNumber,
@@ -664,6 +674,7 @@ function attachSpectator(socket: ServerWebSocket<SocketData>, room: RoomRecord, 
       type: "state",
       state: viewGameForPlayer(room.game, spec.id),
       turnDeadline: room.turnDeadline,
+      turnRemainingMs: room.turnDeadline !== null ? Math.max(0, room.turnDeadline - Date.now()) : null,
       afkIds: afkIdList(room),
       scores: scoresMap(room),
       roundNumber: room.roundNumber,
@@ -1340,6 +1351,16 @@ const server = Bun.serve<SocketData>({
 });
 
 // Periodically clean up empty / stale rooms to prevent memory leaks
+setInterval(() => {
+  const now = Date.now();
+  for (const [, room] of rooms) {
+    if (room.game && room.game.phase !== "finished" && room.turnDeadline !== null && !room.turnTimer && now >= room.turnDeadline + 1_000) {
+      console.warn(`Stale turn deadline detected in room ${room.id}; re-arming timer.`);
+      emitGame(room);
+    }
+  }
+}, 5_000).unref();
+
 setInterval(() => {
   const now = Date.now();
   for (const [id, room] of rooms) {

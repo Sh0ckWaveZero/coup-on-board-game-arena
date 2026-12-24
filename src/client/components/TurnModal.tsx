@@ -1177,7 +1177,7 @@ export function TurnModal({
       className={`turn-modal is-entering ${threatClass}`}
       label={picking ? t("target") : isMyAction ? t("chooseAction") : t("yourTurn")}
       backdrop={isAssassinateThreat || isCoupThreat ? "danger" : "default"}
-      onDismiss={picking ? backToActions : onMinimize}
+      onDismiss={picking ? backToActions : undefined}
     >
         <TurnHeader
           game={game}

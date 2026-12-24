@@ -171,7 +171,9 @@ test("AFK timeout auto-acts then hands off to Auto-Bot on 2nd strike and lets pl
     const second = await b.wait("joined");
 
     a.send({ type: "start", firstPlayerId: host.playerId });
-    await Promise.all([a.wait("state"), b.wait("state")]);
+    const [initialState] = await Promise.all([a.wait("state"), b.wait("state")]);
+    expect(typeof initialState.turnRemainingMs).toBe("number");
+    expect(initialState.turnRemainingMs as number).toBeGreaterThan(0);
 
     // Host does nothing -> 1st AFK timeout auto-acts Income -> turn 2 belongs to Second
     const turn2 = await b.wait("state", (m) => (m.state as GameView).turnNumber === 2);

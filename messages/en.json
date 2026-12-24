@@ -71,6 +71,7 @@
     "join": "Join",
     "join_as_player": "Join as player",
     "join_next_round": "Join next round",
+    "queued_next_round": "Next round",
     "open_card": "Turn it over",
     "keep_in_hand": "Keep in hand",
     "kicked_by_host": "You were removed from the room by the host.",

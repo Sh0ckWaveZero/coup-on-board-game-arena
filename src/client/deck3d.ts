@@ -153,7 +153,7 @@ export function startThreeDeckShuffle(
   renderer.domElement.style.inset = "0";
   node.append(renderer.domElement);
 
-  const cards: { obj: CSS3DObject; seatIdx: number; cardIdx: number; isMine: boolean; nameEl: HTMLElement | null }[] = [];
+  const cards: { obj: CSS3DObject; seatIdx: number; cardIdx: number; isMine: boolean; nameEl: HTMLElement | null; lastOpacity: number; lastNameOpacity: number }[] = [];
   players.forEach((player, seatIdx) => {
     for (let cardIdx = 0; cardIdx < 2; cardIdx += 1) {
       const el = document.createElement("div");
@@ -176,7 +176,7 @@ export function startThreeDeckShuffle(
       }
       const obj = new CSS3DObject(el);
       scene.add(obj);
-      cards.push({ obj, seatIdx, cardIdx, isMine: seatIdx === myIndex, nameEl });
+      cards.push({ obj, seatIdx, cardIdx, isMine: seatIdx === myIndex, nameEl, lastOpacity: -1, lastNameOpacity: -1 });
     }
   });
 
@@ -202,6 +202,7 @@ export function startThreeDeckShuffle(
       rowGap: cssMetric(style, "--deck3d-row-gap", DEFAULT_LAYOUT_METRICS.rowGap),
     };
     layout = calculateDealLayout(players.length, w, h, layoutMetrics);
+    node.style.setProperty("--deck3d-inverse-scale", String(1 / (layout.scale || 1)));
     camera.aspect = w / h;
     camera.position.z = h / (2 * Math.tan(Math.PI / 9));
     camera.updateProjectionMatrix();
@@ -287,11 +288,18 @@ export function startThreeDeckShuffle(
           fly * cardOffsetRot * (1 - lift),
       );
       card.obj.scale.setScalar(scale * (0.9 + lift * 0.28));
-      card.obj.element.style.setProperty("--deck3d-inverse-scale", String(1 / scale));
-      card.obj.element.style.opacity = String(
-        card.isMine ? Math.min(1, entry * 1.4) : Math.max(0, Math.min(1, entry * 1.4) * (1 - pick)),
-      );
-      if (card.nameEl) card.nameEl.style.opacity = String(fly * (1 - pick));
+      const nextOpacity = Math.round((card.isMine ? Math.min(1, entry * 1.4) : Math.max(0, Math.min(1, entry * 1.4) * (1 - pick))) * 1000) / 1000;
+      if (nextOpacity !== card.lastOpacity) {
+        card.lastOpacity = nextOpacity;
+        card.obj.element.style.opacity = String(nextOpacity);
+      }
+      if (card.nameEl) {
+        const nextNameOpacity = Math.round(fly * (1 - pick) * 1000) / 1000;
+        if (nextNameOpacity !== card.lastNameOpacity) {
+          card.lastNameOpacity = nextNameOpacity;
+          card.nameEl.style.opacity = String(nextNameOpacity);
+        }
+      }
     });
 
     renderer.render(scene, camera);

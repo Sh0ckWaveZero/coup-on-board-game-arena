@@ -147,17 +147,18 @@ async function takeStep(page: Page, last: Step): Promise<Step> {
     const button = buttons.nth(index);
     if (!(await button.isVisible())) continue;
     const name = ((await button.getAttribute("aria-label")) ?? (await button.innerText())).trim().replace(/\s+/g, " ");
-    // "View table" hides the modal; bare role names are card previews.
-    if (!name || /hide|close|minimi|role reference|view table|×/i.test(name)) continue;
-    if (/^(Duke|Assassin|Captain|Ambassador|Contessa)$/.test(name)) continue;
+    // "View table" hides the modal; bare role names and "What X does" / "Details" open info overlays.
+    if (!name || /hide|close|minimi|role reference|view table|×|^details$|^what .+ does$/i.test(name)) continue;
+    if (/^(Duke|Assassin|Captain|Ambassador|Contessa|Inquisitor)$/.test(name)) continue;
     options.push({ index, name });
   }
   if (!options.length) return last;
 
   const pickRandom = <T>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
-  const targets = options.filter((o) => /\d+ cards?$/i.test(o.name));
-  const confirm = options.find((o) => /^(declare|confirm|submit|keep|done|lock)/i.test(o.name));
+  const targets = options.filter((o) => /\d+ cards?\b/i.test(o.name));
+  const confirm = options.find((o) => /^(declare|confirm|submit|keep|done|lock|coup |assassinate |examine |convert |steal \d+ coins? from )/i.test(o.name));
   const actions = options.filter((o) => /Claim|Take \d|Pay \d|OPEN ACTION/i.test(o.name));
+  const nonBack = options.filter((o) => !/^(back|cancel)$/i.test(o.name));
 
   let pick: { index: number; name: string } | undefined;
   let next: Step = null;
@@ -170,8 +171,11 @@ async function takeStep(page: Page, last: Step): Promise<Step> {
     if (Math.random() < 0.8) for (const re of ACTION_PRIORITY) if ((pick = actions.find((o) => re.test(o.name)))) break;
     pick ??= pickRandom(actions);
     next = "action";
+  } else if (targets.length) {
+    pick = pickRandom(targets);
+    next = "target";
   } else {
-    pick = pickRandom(options);
+    pick = pickRandom(nonBack.length ? nonBack : options);
   }
   await buttons.nth(pick.index).click({ timeout: 2000 }).catch(() => {});
   return next;

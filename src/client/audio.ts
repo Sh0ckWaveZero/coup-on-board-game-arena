@@ -107,12 +107,12 @@ function buildHallImpulse(ctx: AudioContext): AudioBuffer {
   return buf;
 }
 
-/** Linear up to 0.8, then eases toward a 0.98 ceiling. */
+/** Linear up to 0.78, then eases toward a 0.94 ceiling. */
 function softClipCurve(): Float32Array<ArrayBuffer> {
   const n = 4096;
   const curve = new Float32Array(n);
-  const knee = 0.8;
-  const room = 0.18;
+  const knee = 0.78;
+  const room = 0.16;
   for (let i = 0; i < n; i += 1) {
     const x = (i / (n - 1)) * 2 - 1;
     const a = Math.abs(x);
@@ -134,7 +134,8 @@ function getMixer(ctx: AudioContext): Mixer {
   // attack. A soft clipper after it keeps the output under full scale.
   const ceiling = ctx.createWaveShaper();
   ceiling.curve = softClipCurve();
-  ceiling.oversample = "4x";
+  // Oversampling's downsampling FIR filter rings past 1.0 on sharp transients; keep 1x so the ceiling holds strictly.
+  ceiling.oversample = "none";
   limiter.connect(ceiling).connect(ctx.destination);
 
   const master = ctx.createGain();
@@ -492,6 +493,8 @@ export type CueKind =
   | "coup"
   | "assassinate"
   | "assassinateHit"
+  | "examine"
+  | "convert"
   | "block"
   | "blockHeld"
   | "challenge"
@@ -597,6 +600,29 @@ const CUES: Record<CueKind, Cue> = {
       tone(v, { freq: 110, freqEnd: 32, at: hit, decay: 0.48, peak: 0.32, wet: 0.3 });
       bell(v, N.D3, hit + 0.06, 0.05, 2.6, 0.8);
       strings(v, [N.D3, N.Eb3, N.A3], hit + 0.05, 1.4, 0.05);
+    },
+  },
+
+  examine: {
+    trim: 1.5,
+    weight: "major",
+    render: (v) => {
+      // Quiet inquisitorial glance: glass chime over a hushed minor second.
+      swish(v, v.t, 1200, 3400, 0.16, 0.06);
+      harpsichord(v, N.A4, v.t + 0.03, 0.035, 0.45, 0.45);
+      harpsichord(v, N.Bb4, v.t + 0.14, 0.032, 0.55, 0.5);
+      bell(v, N.D5, v.t + 0.2, 0.022, 0.9, 0.6);
+    },
+  },
+
+  convert: {
+    trim: 1.6,
+    weight: "minor",
+    render: (v) => {
+      // Banner turned: cloth sweep and a resonant fifth.
+      swish(v, v.t, 900, 2200, 0.18, 0.06);
+      strings(v, [N.D3, N.A3], v.t + 0.04, 0.55, 0.045);
+      bell(v, N.A4, v.t + 0.06, 0.022, 0.85, 0.5);
     },
   },
 
