@@ -85,6 +85,27 @@ export function deriveTurnActions(game: GameView, viewerId: string, handFaction:
   return { availableActions, getActionCost, isActionUnavailable, effectiveAction, targetNeeded, rivals, validTarget, forced };
 }
 
+type IncomingThreat = { actionId: "steal" | "examine" | "assassinate"; actorId: string; coinsLost: number };
+
+/** The declared action aimed at the viewer, while it can still be answered. Later questions are about something else. */
+export function incomingThreat(game: GameView, viewerId: string): IncomingThreat | null {
+  const pending = game.pending;
+  if (!pending || pending.action.targetId !== viewerId) return null;
+  const answering = (game.phase === "challenge" && game.challengeContext === "action") || game.phase === "block" || game.phase === "examineSelect";
+  const actionId = pending.action.id;
+  if (!answering || (actionId !== "steal" && actionId !== "examine" && actionId !== "assassinate")) return null;
+  const coins = game.players.find((player) => player.id === viewerId)?.coins ?? 0;
+  return { actionId, actorId: pending.actorId, coinsLost: actionId === "steal" ? Math.min(STEAL_LIMIT, coins) : 0 };
+}
+
+function threatTitle(game: GameView, viewerId: string): string | undefined {
+  const threat = incomingThreat(game, viewerId);
+  if (!threat) return undefined;
+  const name = game.players.find((player) => player.id === threat.actorId)?.name ?? m["turn.they"]();
+  if (threat.actionId === "steal") return m["turn.threat_steal"]({ name });
+  return threat.actionId === "examine" ? m["turn.threat_examine"]({ name }) : m["turn.threat_assassinate"]({ name });
+}
+
 function useTurnModel({ game, viewerId, lang, selectedAction, selectedTarget, muted }: {
   game: GameView;
   viewerId: string;
@@ -105,7 +126,8 @@ function useTurnModel({ game, viewerId, lang, selectedAction, selectedTarget, mu
     (game.pending?.action.id === "assassinate" && game.pending.action.targetId === viewerId) || game.loss?.reason === "assassinate"
   );
   const isCoupThreat = !isMyAction && game.loss?.reason === "coup";
-  const threatClass = isAssassinateThreat ? "turn-modal--assassinate" : isCoupThreat ? "turn-modal--coup" : "";
+  const threat = incomingThreat(game, viewerId);
+  const threatClass = isAssassinateThreat ? "turn-modal--assassinate" : isCoupThreat ? "turn-modal--coup" : threat ? `turn-modal--${threat.actionId}` : "";
 
   useEffect(() => {
     if ((isAssassinateThreat || isCoupThreat) && !muted) {
@@ -121,7 +143,7 @@ function useTurnModel({ game, viewerId, lang, selectedAction, selectedTarget, mu
 
   return {
     keptPoolIndices, setKeptPoolIndices, hasDrawnExchange, setHasDrawnExchange, revealedDraws, setRevealedDraws,
-    t, hand, handCoins, isMyAction, ...actions, isAssassinateThreat, isCoupThreat, threatClass, pending,
+    t, hand, handCoins, isMyAction, ...actions, threat, isAssassinateThreat, isCoupThreat, threatClass, pending,
     hiddenCards, blockRoles,
   };
 }
@@ -387,12 +409,15 @@ function useQuestionFocus(question: string) {
 }
 
 /** The frame every answer shares: who is involved, what happened, then the choices. */
-function VerdictPanel({ game, playerId, tile, title, line, detail, role, children }: {
+function VerdictPanel({ game, playerId, tile, title, threat, line, detail, role, children }: {
   game: GameView;
   playerId?: string | null;
   tile?: number;
   title: ReactNode;
-  line: ReactNode;
+  /** Headline when the viewer is the target. It takes the heading, and the question moves down to the line. */
+  threat?: string;
+  /** What happened, under the heading. Leave out whatever the threat headline already says. */
+  line?: ReactNode;
   detail?: string;
   role?: RoleId;
   children: ReactNode;
@@ -404,15 +429,21 @@ function VerdictPanel({ game, playerId, tile, title, line, detail, role, childre
   return (
     <section className="verdict-panel" style={role ? { "--role-color": roleColor(role) } as CSSProperties : undefined}>
       <header className="verdict-heading">
-        {tile !== undefined
+        {threat && player && game.pending
+          ? <span className="verdict-heading__threat" aria-hidden="true">
+              <span className="verdict-heading__art" style={courtArtwork(actionTile(game, game.pending.action.id))} />
+              <HouseCrest crest={player.crest} damaged={player.influence.some((card) => card.faceUp)} winner={false} />
+            </span>
+          : tile !== undefined
           ? <span className="verdict-heading__art" aria-hidden="true" style={courtArtwork(tile)} />
           : player && <HouseCrest crest={player.crest} damaged={player.influence.some((card) => card.faceUp)} winner={false} />}
         <div>
-          <h2 ref={heading} tabIndex={-1} aria-describedby={lineId}>{title}</h2>
-          <p id={lineId}>{line}</p>
+          <h2 ref={heading} tabIndex={-1} aria-describedby={lineId}>{threat ?? title}</h2>
+          {threat && <span className="verdict-target" aria-hidden="true">{m["turn.threat_target_you"]()}</span>}
         </div>
         <DetailsToggle />
       </header>
+      <p className="verdict-line" id={lineId}>{line}{threat && <>{line && " · "}<strong className="verdict-question">{title}</strong></>}</p>
       {open && detail && <p className="verdict-detail">{detail}</p>}
       {children}
     </section>
@@ -526,6 +557,7 @@ export function BlockResponsePanel({ game, viewerId, hiddenCards, t, onBlock }: 
   const bluffs = claims.filter((claim) => !claim.held);
   const blockLabel = (group: typeof claims) => m["turn.block_with"]({ role: group.map(({ role }) => ROLES[role].name).join(" / ") });
   const stolen = Math.min(2, viewer?.coins ?? 0);
+  const threat = threatTitle(game, viewerId);
   const allowOutcome: Outcome = {
     label: t("allow"),
     art: actionArt(game, pending.action.id),
@@ -539,8 +571,8 @@ export function BlockResponsePanel({ game, viewerId, hiddenCards, t, onBlock }: 
           : { result: m["turn.no_coins_to_lose"]() }),
   };
   return (
-    <VerdictPanel game={game} playerId={pending.actorId} title={t("blockOptions")}
-      line={<><PlayerName game={game} id={pending.actorId} /> {m["turn.block_trying_to"]()} <strong className="log-action">{phrase}</strong></>}>
+    <VerdictPanel game={game} playerId={pending.actorId} title={t("blockOptions")} threat={threat}
+      line={!threat && <><PlayerName game={game} id={pending.actorId} /> {m["turn.block_trying_to"]()} <strong className="log-action">{phrase}</strong></>}>
       <div className="verdict-layout">
         <div className="verdict-hand">
           {claims.map(({ role, held }) => <RolePortrait key={role} role={role} held={held} />)}
@@ -574,7 +606,7 @@ function claimEvidence(game: GameView, hiddenCards: TurnResponsePanelProps["hidd
     : { cards, detail, certain: false, text: m["turn.evidence_seen"]({ seen, total }) };
 }
 
-function ChallengeResponsePanel({ game, viewerId, hiddenCards, t, onChallenge }: TurnResponsePanelProps) {
+export function ChallengeResponsePanel({ game, viewerId, hiddenCards, t, onChallenge }: TurnResponsePanelProps) {
   const pending = game.pending;
   const role = game.challengeRole;
   if (game.phase !== "challenge" || !pending || !role) return null;
@@ -588,6 +620,7 @@ function ChallengeResponsePanel({ game, viewerId, hiddenCards, t, onChallenge }:
   const target = targetId === viewerId ? <strong className="log-player">{m["turn.you"]()}</strong> : <PlayerName game={game} id={targetId} />;
   const actId = pending.action.id;
   const roleName = ROLES[role].name;
+  const threat = threatTitle(game, viewerId);
   const evidence = isEmbezzle ? null : claimEvidence(game, hiddenCards, role);
   const actorOwner = actor?.id === viewerId ? m["turn.owner_yours"]() : m["turn.owner_player"]({ name: actor?.name ?? "" });
   const blockAfter = m["turn.challenge_block_after"]({ owner: actorOwner });
@@ -614,11 +647,12 @@ function ChallengeResponsePanel({ game, viewerId, hiddenCards, t, onChallenge }:
   return (
     <VerdictPanel game={game} playerId={claimantId} role={role} detail={[evidence?.detail, m["turn.challenge_pass_result"]()].filter(Boolean).join(" ")}
       title={isEmbezzle ? m["turn.challenge_embezzle_title"]() : isBlock ? m["turn.challenge_block_title"]() : m["turn.challenge_title"]()}
+      threat={threat}
       line={<>
         <PlayerName game={game} id={claimantId} />{" "}
         {isEmbezzle
           ? m["turn.challenge_embezzle_claim"]({ count: game.treasuryReserve })
-          : <>{m["turn.challenge_claims"]()} <span className="log-role">{roleName}</span> {m["turn.challenge_to"]()} {actionPhrase}</>}
+          : <>{m["turn.challenge_claims"]()} <span className="log-role">{roleName}</span>{!threat && <> {m["turn.challenge_to"]()} {actionPhrase}</>}</>}
       </>}>
       <div className="verdict-layout">
         <RolePortrait role={role} caption={isEmbezzle ? m["turn.challenge_no_duke"]() : roleName} absent={isEmbezzle}
@@ -822,7 +856,7 @@ function ExamineSelectResponsePanel({ game, viewerId, lang, reduceMotion, hidden
   const pending = game.pending;
   if (game.phase !== "examineSelect" || pending?.examine?.targetId !== viewerId) return null;
   return (
-    <VerdictPanel game={game} playerId={pending.actorId} title={m["turn.examine_select_kicker"]()} detail={m["turn.examine_select_hint"]()}
+    <VerdictPanel game={game} playerId={pending.actorId} title={m["turn.examine_select_kicker"]()} threat={threatTitle(game, viewerId)} detail={m["turn.examine_select_hint"]()}
       line={<><PlayerName game={game} id={pending.actorId} /> {m["turn.examine_select_title"]()}</>}>
       <CardChoices cards={hiddenCards} lang={lang} reduceMotion={reduceMotion} tone="primary"
         label={(role) => m["turn.examine_select_show"]({ role })} onChoose={onExamineSelect} onInspectRole={onInspectRole} />
@@ -1006,7 +1040,7 @@ function ExchangeResponsePanel({ game, onInspectRole, lang, reduceMotion, muted,
 
 type TurnInfluence = { index: number; role: RoleId; faceUp: boolean };
 
-function TurnHeader({ game, hand, handCoins, isMyAction, effectiveAction, blockRoles, t, turnDeadline, onMinimize, onInspectRole, isAssassinateThreat }: {
+function TurnHeader({ game, hand, handCoins, isMyAction, effectiveAction, blockRoles, t, turnDeadline, onMinimize, onInspectRole, isAssassinateThreat, threat }: {
   game: GameView;
   hand?: GameView["players"][number];
   handCoins: number;
@@ -1018,14 +1052,24 @@ function TurnHeader({ game, hand, handCoins, isMyAction, effectiveAction, blockR
   onMinimize: () => void;
   onInspectRole: (role: RoleId) => void;
   isAssassinateThreat: boolean;
+  threat: IncomingThreat | null;
 }) {
   const influences = (hand?.influence ?? []).filter((card): card is TurnInfluence => Boolean(card.role));
+  const coinsLost = threat?.coinsLost ?? 0;
+  const cardsAtRisk = threat?.actionId === "examine";
   return (
     <>
       {isAssassinateThreat && <div className="turn-modal__slash" aria-hidden="true" />}
+      {threat && !isAssassinateThreat && <div className="turn-modal__glow" aria-hidden="true" />}
       <div className="turn-modal__bar">
         <div className="turn-modal__summary">
-          <span className="hand-coins"><SunCoin size={22} /><b>{handCoins}</b></span>
+          {coinsLost > 0 ? (
+            <span className="hand-coins is-at-risk" role="img" aria-label={m["turn.threat_coins"]({ from: handCoins, to: handCoins - coinsLost })}>
+              <SunCoin size={22} />
+              {Array.from({ length: coinsLost }, (_, index) => <span key={index} className="hand-coins__tug"><SunCoin size={22} /></span>)}
+              <b>{handCoins}</b><ArrowRight size={15} /><b className="hand-coins__after">{handCoins - coinsLost}</b>
+            </span>
+          ) : <span className="hand-coins"><SunCoin size={22} /><b>{handCoins}</b></span>}
           <div className="turn-modal__pills">
             {influences.map((card) => {
               const isMatching = !card.faceUp && (
@@ -1037,7 +1081,7 @@ function TurnHeader({ game, hand, handCoins, isMyAction, effectiveAction, blockR
                 <button
                   key={card.index}
                   type="button"
-                  className={`turn-modal__pill${card.faceUp ? " is-revealed" : ""}${isMatching ? " is-matching" : ""}`}
+                  className={`turn-modal__pill${card.faceUp ? " is-revealed" : ""}${isMatching ? " is-matching" : ""}${cardsAtRisk && !card.faceUp ? " is-at-risk" : ""}`}
                   style={{ "--role-color": roleColor(card.role) } as CSSProperties}
                   onClick={() => onInspectRole(card.role)}
                   title={`${t("inspectCard")}: ${ROLES[card.role].name}`}
@@ -1146,7 +1190,7 @@ export function TurnModal({
   const {
     keptPoolIndices, setKeptPoolIndices, hasDrawnExchange, setHasDrawnExchange, revealedDraws, setRevealedDraws,
     t, hand, handCoins, isMyAction, forced, availableActions, getActionCost, isActionUnavailable,
-    effectiveAction, targetNeeded, rivals, validTarget, isAssassinateThreat, isCoupThreat, threatClass, pending,
+    effectiveAction, targetNeeded, rivals, validTarget, threat, isAssassinateThreat, isCoupThreat, threatClass, pending,
     hiddenCards, blockRoles,
   } = useTurnModel({ game, viewerId, lang, selectedAction, selectedTarget, muted });
 
@@ -1192,6 +1236,7 @@ export function TurnModal({
           onMinimize={onMinimize}
           onInspectRole={onInspectRole}
           isAssassinateThreat={isAssassinateThreat}
+          threat={threat}
         />
 
         <DetailsContext value={{ open: detailsOpen, toggle: toggleDetails }}>

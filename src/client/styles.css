@@ -1536,6 +1536,45 @@ html:has(dialog.modal-dialog[open]) .table-live-banner__dot { animation-play-sta
 .turn-modal--coup { border-color: color-mix(in srgb, var(--gold-79) 88%, transparent); background: radial-gradient(ellipse at 18% 0%, rgba(206, 98, 42, .25), transparent 56%), linear-gradient(155deg, rgba(36, 25, 18, .98), color-mix(in srgb, var(--neutral-16) 99%, transparent)); box-shadow: 0 28px 80px color-mix(in srgb, var(--black) 82%, transparent), 0 0 42px rgba(236, 138, 66, .3); }
 .turn-modal__slash { position: absolute; inset: 0; pointer-events: none; z-index: 5; background: linear-gradient(116deg, transparent 42%, rgba(255, 220, 220, .55) 49.5%, rgba(235, 68, 58, .7) 50.5%, transparent 58%); transform: translateX(-120%); animation: modal-blade-sweep .68s cubic-bezier(.16,.84,.3,1) both; }
 
+/* Aimed at the viewer, but not deadly: a role-coloured edge that flares once and then holds still. */
+.turn-modal--steal { --threat: var(--role-captain); }
+.turn-modal--examine { --threat: var(--role-inquisitor); }
+.turn-modal--assassinate { --threat: #ff8278; }
+:is(.turn-modal--steal, .turn-modal--examine) { border-color: var(--threat); background: radial-gradient(ellipse at 18% 0%, color-mix(in srgb, var(--threat) 20%, transparent), transparent 56%), linear-gradient(155deg, color-mix(in srgb, var(--panel) 98%, transparent), color-mix(in srgb, var(--ink) 99%, transparent)); box-shadow: 0 28px 80px color-mix(in srgb, var(--black) 78%, transparent), 0 0 34px color-mix(in srgb, var(--threat) 30%, transparent); }
+.turn-modal__glow { position: absolute; inset: 0; z-index: 5; pointer-events: none; opacity: 0; box-shadow: inset 0 0 70px color-mix(in srgb, var(--threat) 75%, transparent), inset 0 0 0 2px var(--threat); animation: threat-flare .6s ease-out .15s; }
+@keyframes threat-flare { 0%, 100% { opacity: 0; } 35% { opacity: 1; } }
+.verdict-target { display: inline-block; margin-left: 10px; padding: 1px 9px; border: 1px solid var(--threat); border-radius: 4px; background: color-mix(in srgb, var(--threat) 20%, transparent); color: var(--gold-97); font: 700 .8rem/1.6 var(--sans); vertical-align: middle; white-space: nowrap; }
+.verdict-heading h2:has(+ .verdict-target) { display: inline; vertical-align: middle; }
+.verdict-panel > .verdict-line { padding-top: 12px; }
+@media (min-width: 621px) and (max-height: 680px) {
+  .verdict-panel > .verdict-line { padding-top: 6px; }
+  .verdict-panel > .verdict-heading { padding-bottom: 6px; }
+  .verdict-panel > .verdict-layout { padding-top: 6px; }
+}
+.verdict-question { color: var(--gold-hi); }
+.verdict-heading > div { min-width: 0; }
+.verdict-heading h2 { overflow-wrap: anywhere; }
+/* On phones the badge would take a row of its own and push the answers off screen. The heading already says "you". */
+@media (max-width: 620px) {
+  .verdict-target { display: none; }
+  /* Room for a long attacker name: the toggle keeps its icon and its accessible name. */
+  .verdict-heading:has(.verdict-heading__threat) { gap: 8px; }
+  .verdict-heading:has(.verdict-heading__threat) h2 { font-size: 1.05rem; }
+  .verdict-heading:has(.verdict-heading__threat) .details-toggle { width: 40px; padding-inline: 0; justify-content: center; gap: 0; font-size: 0; }
+}
+.turn-modal__bar .hand-coins.is-at-risk { position: relative; border-color: var(--threat); box-shadow: 0 0 16px color-mix(in srgb, var(--threat) 45%, transparent); }
+.hand-coins__after { color: #ffb3ab; }
+.hand-coins__tug { position: absolute; left: 8px; top: 50%; display: inline-flex; opacity: 0; pointer-events: none; animation: coin-tug .6s ease-in-out .2s; }
+.hand-coins__tug + .hand-coins__tug { animation-delay: .28s; }
+@keyframes coin-tug {
+  0% { opacity: 1; transform: translate(0, -50%); }
+  30% { opacity: 1; transform: translate(14px, -62%) rotate(14deg); }
+  50% { opacity: 1; transform: translate(6px, -44%) rotate(-10deg); }
+  100% { opacity: 0; transform: translate(46px, -80%) rotate(24deg); }
+}
+.turn-modal__pill.is-at-risk { border-color: var(--threat); box-shadow: 0 0 0 1px var(--threat), 0 0 18px color-mix(in srgb, var(--threat) 60%, transparent); }
+@media (prefers-reduced-motion: reduce) { .turn-modal__glow, .hand-coins__tug { animation: none; } }
+
 .fx-danger-vignette { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 50%, transparent 40%, rgba(178, 22, 22, .52) 100%); box-shadow: inset 0 0 90px rgba(220, 38, 38, .65); }
 .fx-danger-vignette.is-intense { background: radial-gradient(ellipse at 50% 50%, rgba(160, 20, 20, .14) 32%, rgba(196, 24, 24, .72) 100%); box-shadow: inset 0 0 130px rgba(245, 50, 45, .85); }
 .assassination-impact { position: fixed; z-index: 52; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 47%, color-mix(in srgb, var(--black) 0%, transparent) 22%, rgba(9, 0, 3, .12) 68%, rgba(48, 0, 9, .2) 100%); box-shadow: inset 0 0 112px color-mix(in srgb, var(--red-28) 22%, transparent); animation: assassination-dread .64s cubic-bezier(.22, .61, .36, 1) both; }
@@ -2869,13 +2908,17 @@ html:has(.chat-drawer[data-open="true"]) .join-requests { top: calc(72px + env(s
 }
 .verdict-heading .house-crest, .verdict-heading__art { width: 46px; height: 50px; flex: none; }
 .verdict-heading__art { width: 50px; border-radius: 6px; }
-.verdict-heading h2 { margin: 0 0 6px; color: var(--gold-hi); font: 700 1.25rem/1.3 var(--serif); text-wrap: balance; }
-.verdict-heading p, .verdict-note, .verdict-evidence, .verdict-outcomes {
+/* What is being done to the viewer, with the crest of whoever is doing it on the corner. */
+.verdict-heading__threat { position: relative; flex: none; margin: 0 8px 6px 0; }
+.verdict-heading__threat .verdict-heading__art { display: block; width: 56px; height: 56px; border: 1px solid var(--threat); }
+.verdict-heading .verdict-heading__threat .house-crest { position: absolute; right: -9px; bottom: -8px; width: 27px; height: 30px; }
+.verdict-heading h2 { margin: 0; color: var(--gold-hi); font: 700 1.25rem/1.3 var(--serif); text-wrap: balance; }
+.verdict-line, .verdict-note, .verdict-evidence, .verdict-outcomes {
   margin: 0; font: 500 .96rem/1.55 var(--sans); color: var(--neutral-87); overflow-wrap: anywhere;
 }
 /* Cards show their whole 2:3 artwork, so the dialog grows to fit and --card-w shrinks them on short screens. */
 dialog.turn-modal:has(.verdict-panel) { width: min(980px, calc(100% - 32px)); max-height: min(94dvh, 900px); }
-.verdict-panel { --card-w: clamp(120px, calc((94dvh - 300px) / 1.5), 320px); }
+.verdict-panel { --card-w: clamp(120px, calc((94dvh - 340px) / 1.5), 320px); }
 .verdict-layout { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 28px; padding-top: 18px; }
 .verdict-layout > .verdict-portrait { width: var(--card-w); }
 .verdict-portrait {
@@ -3018,7 +3061,7 @@ dialog.turn-modal:has(.verdict-panel) { width: min(980px, calc(100% - 32px)); ma
   .verdict-outcomes strong { font-size: .98rem; }
   .verdict-outcomes__art { width: 38px; height: 40px; }
   .verdict-portrait figcaption { font-size: .95rem; padding: 28px 4px 6px; }
-  .verdict-heading p, .verdict-note, .verdict-evidence, .verdict-outcomes { font-size: .88rem; }
+  .verdict-line, .verdict-note, .verdict-evidence, .verdict-outcomes { font-size: .88rem; }
   .verdict-heading { padding-bottom: 10px; }
   .verdict-panel .exchange-pool { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .verdict-hand { flex-direction: row; justify-content: center; }
