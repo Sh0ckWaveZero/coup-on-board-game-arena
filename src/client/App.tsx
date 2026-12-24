@@ -1089,9 +1089,10 @@ function useAppViewModel() {
     window.clearTimeout(reconnectTimerRef.current);
     if (mode !== "resume") reconnectAttemptRef.current = 0;
     if (mode === "resume") {
-      setScreen("lobby");
+      setScreen((prev) => (prev === "game" ? prev : "lobby"));
     } else {
       setLobby(null);
+      setRosterPlayers([]);
       setGame(null);
       latestGameRef.current = null;
       if (mode !== "spectate") setIsSpectator(false);
@@ -1101,6 +1102,7 @@ function useAppViewModel() {
     setJoinRequests([]);
     // Local to this connection: a code joiner that drops while waiting has no seat to resume.
     let waitingByCode = false;
+    let sentResume = false;
 
     const prevSock = socketRef.current;
     const protocol = location.protocol === "https:" ? "wss:" : "ws:";
@@ -1139,6 +1141,7 @@ function useAppViewModel() {
       const existingRoom = args.roomId || sessionStorage.getItem("court-room-id");
       // A resume without a token still goes out so the server answers "expired" and the session is cleared.
       if (mode === "resume" || (mode !== "spectate" && existingToken && existingRoom && args.roomCode === existingRoom)) {
+        sentResume = true;
         socket.send(JSON.stringify({ type: "resume", sessionToken: existingToken ?? "", roomId: existingRoom ?? "", soft: Boolean(args.soft) }));
       } else if (mode === "create") {
         socket.send(JSON.stringify({ type: "create", name: args.name, isPublic: Boolean(args.isPublic), botDifficulty: args.botDifficulty ?? "normal" }));
@@ -1150,6 +1153,7 @@ function useAppViewModel() {
     });
 
     socket.addEventListener("message", (event) => {
+      if (socketRef.current !== socket) return;
       awaitingPong = false;
       let data: Record<string, unknown>;
       try { data = JSON.parse(String(event.data)); } catch { return; }
@@ -1212,9 +1216,12 @@ function useAppViewModel() {
         suppressReconnectRef.current = true;
         socket.close();
         socketRef.current = null;
+        setJoinPending(null);
+        setJoinRequests([]);
         setRoomId(null);
         setRoomHostId("");
         setLobby(null);
+        setRosterPlayers([]);
         setToast(null);
         setSetupTab("join");
         setScreen("setup");
@@ -1253,6 +1260,8 @@ function useAppViewModel() {
         socket.close();
         socketRef.current = null;
         clearRoomSession();
+        setJoinPending(null);
+        setJoinRequests([]);
         setRoomId(null);
         setRoomHostId("");
         setIsSpectator(false);
@@ -1316,13 +1325,16 @@ function useAppViewModel() {
         setScreen("game");
       } else if (data.type === "error") {
         const msg = String(data.message || "");
-        if (msg.includes("expired") && mode === "resume") {
+        if (msg.includes("expired") && sentResume) {
           suppressReconnectRef.current = true;
           socket.close();
           socketRef.current = null;
           clearRoomSession();
+          setJoinPending(null);
+          setJoinRequests([]);
           setRoomId(null);
           setLobby(null);
+          setRosterPlayers([]);
           setGame(null);
           setScreen("setup");
         }
@@ -1479,6 +1491,7 @@ function useAppViewModel() {
     setSpectatorCount(0);
     setMyId(LOCAL_ID);
     setLobby(null);
+    setRosterPlayers([]);
     setGame(null);
     setTurnDeadline(null);
     setAfkIds([]);

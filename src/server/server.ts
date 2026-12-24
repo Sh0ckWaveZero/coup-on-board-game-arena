@@ -52,8 +52,8 @@ interface JoinRequest {
   spectatorId: string | null;
   /** True while the game is still being played: players are asked only once it finishes. */
   waiting: boolean;
-  /** Expires the current stage: the wait for the game, or the wait for an answer. */
-  timer: ReturnType<typeof setTimeout>;
+  /** Expires the wait while the game is still being played; cleared once players are asked. */
+  timer: ReturnType<typeof setTimeout> | null;
 }
 
 interface SpectatorClient {
@@ -129,7 +129,6 @@ const AFK_RESPONSE_MS = Number(process.env.AFK_RESPONSE_MS || 27_000);
 const AFK_CHOICE_MS = Number(process.env.AFK_CHOICE_MS || 36_000);
 const AFK_AUTOBOT_DELAY_MS = Number(process.env.AFK_AUTOBOT_DELAY_MS || 900);
 const AFK_MAX_STRIKES = Number(process.env.AFK_MAX_STRIKES || 2);
-const JOIN_REQUEST_TIMEOUT_MS = Number(process.env.JOIN_REQUEST_TIMEOUT_MS || 60_000);
 const JOIN_WAIT_TIMEOUT_MS = Number(process.env.JOIN_WAIT_TIMEOUT_MS || 30 * 60_000);
 const JOIN_COOLDOWN_MS = Number(process.env.JOIN_COOLDOWN_MS || 30_000);
 const MAX_JOIN_REQUESTS = 10;
@@ -722,7 +721,10 @@ function sendJoinRequestResolved(room: RoomRecord, request: JoinRequest): void {
 /** Removes a pending request and closes its popup for the players. False if it was already resolved. */
 function closeJoinRequest(room: RoomRecord, request: JoinRequest): boolean {
   if (!room.joinRequests.delete(request.id)) return false;
-  clearTimeout(request.timer);
+  if (request.timer) {
+    clearTimeout(request.timer);
+    request.timer = null;
+  }
   request.socket.data.pendingJoin = null;
   sendJoinRequestResolved(room, request);
   return true;
@@ -766,6 +768,10 @@ function cancelJoinRequest(socket: ServerWebSocket<SocketData>): void {
   closeJoinRequest(room, request);
 }
 
+function activeSeatCount(room: RoomRecord): number {
+  return room.players.filter((p) => !p.left).length;
+}
+
 function approveJoinRequest(room: RoomRecord, request: JoinRequest): void {
   const spectator = room.spectators.find((s) => s.id === request.spectatorId && s.socket === request.socket);
   if (request.socket.readyState !== 1 || (request.spectatorId && !spectator)) {
@@ -773,7 +779,7 @@ function approveJoinRequest(room: RoomRecord, request: JoinRequest): void {
     return;
   }
   if (room.game?.phase !== "finished") return holdJoinRequest(room, request);
-  if (room.players.length >= 10) return denyJoinRequest(room, request, "Room is full.");
+  if (activeSeatCount(room) >= 10) return denyJoinRequest(room, request, "Room is full.");
   // Close first, so the newcomer is not replayed their own request.
   closeJoinRequest(room, request);
   if (spectator) seatSpectator(room, spectator);
@@ -781,10 +787,9 @@ function approveJoinRequest(room: RoomRecord, request: JoinRequest): void {
 }
 
 function expireJoinRequest(room: RoomRecord, request: JoinRequest, ms: number, reason: string): void {
-  clearTimeout(request.timer);
+  if (request.timer) clearTimeout(request.timer);
   request.timer = setTimeout(() => {
-    // Ignoring a popup counts as a refusal; running out of time while the game is played does not.
-    if (!request.waiting) startJoinCooldown(room, request);
+    request.timer = null;
     denyJoinRequest(room, request, reason);
   }, ms);
 }
@@ -806,7 +811,10 @@ function askPlayers(room: RoomRecord, request: JoinRequest): void {
   const approvers = room.players.filter((p) => !p.isBot && p.socket?.readyState === 1);
   if (approvers.length === 0) return denyJoinRequest(room, request, "No player is online to approve the request.");
   request.waiting = false;
-  expireJoinRequest(room, request, JOIN_REQUEST_TIMEOUT_MS, "Nobody answered the join request in time.");
+  if (request.timer) {
+    clearTimeout(request.timer);
+    request.timer = null;
+  }
   sendJoinPending(request);
   for (const player of approvers) safeSend(player.socket, joinRequestMessage(request));
 }
@@ -820,8 +828,7 @@ function requestJoin(room: RoomRecord, socket: ServerWebSocket<SocketData>, name
     safeSend(socket, { type: "join-denied", requestId: id, message: `Please wait ${Math.ceil(remaining / 1000)}s before asking to join again.` });
     return;
   }
-  // Each stage below replaces this placeholder with its own expiry.
-  const request: JoinRequest = { id, name, socket, spectatorId, waiting: true, timer: setTimeout(() => {}, 0) };
+  const request: JoinRequest = { id, name, socket, spectatorId, waiting: true, timer: null };
   room.joinRequests.set(id, request);
   socket.data.pendingJoin = { roomId: room.id, requestId: id };
   if (room.game?.phase === "finished") askPlayers(room, request);
@@ -874,7 +881,7 @@ function handleInitial(socket: ServerWebSocket<SocketData>, message: Record<stri
   }
   if (message.type === "join") {
     const room = rooms.get(String(message.roomId || "").toUpperCase());
-    if (!room || room.players.length >= 10) {
+    if (!room || activeSeatCount(room) >= 10) {
       sendError(socket, "Room code not found or full.");
       return;
     }
@@ -977,7 +984,7 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
         return;
       }
       if (message.type === "join-as-player") {
-        if (room.players.length >= 10) throw new Error("Room is full.");
+        if (activeSeatCount(room) >= 10) throw new Error("Room is full.");
         if (room.game) requestJoin(room, socket, spectator.name, spectator.id);
         else seatSpectator(room, spectator);
         return;
@@ -1053,6 +1060,8 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
       const idx = room.players.findIndex((p) => p.id === targetId);
       if (idx < 0) return;
       const [removed] = room.players.splice(idx, 1);
+      clearDisconnectTimer(removed);
+      room.conference.drop(removed.id);
       if (removed.socket) {
         safeSend(removed.socket, { type: "kicked" });
         removed.socket.data.roomId = null;
@@ -1093,16 +1102,21 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
       return;
     }
     if (message.type === "start" || message.type === "rematch") {
-      if (message.type === "rematch") {
-        room.players = room.players.filter(
-          (p) => p.isBot || (!p.left && (Boolean(p.socket) || Boolean(p.disconnectTimer))),
-        );
-        promoteNextHost(room);
-      }
       if (player.id !== room.hostId) throw new Error("Only the host can start the game.");
-      if (room.players.length < 2 || room.players.length > 10) throw new Error("Coup rooms need 2 to 10 players.");
+      if (message.type === "start" && room.game) {
+        throw new Error("The game has already started.");
+      }
       if (message.type === "rematch" && room.game && room.game.phase !== "finished") {
         throw new Error("The current game is still in progress.");
+      }
+      const nextPlayers =
+        message.type === "rematch"
+          ? room.players.filter((p) => p.isBot || (!p.left && (Boolean(p.socket) || Boolean(p.disconnectTimer))))
+          : room.players;
+      if (nextPlayers.length < 2 || nextPlayers.length > 10) throw new Error("Coup rooms need 2 to 10 players.");
+      if (message.type === "rematch") {
+        room.players = nextPlayers;
+        promoteNextHost(room);
       }
       if (typeof message.turnTimeoutSec === "number" && Number.isFinite(message.turnTimeoutSec) && message.turnTimeoutSec >= 0 && message.turnTimeoutSec <= 120) {
         room.turnTimeoutSec = Math.round(message.turnTimeoutSec);
@@ -1136,6 +1150,7 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
       return;
     }
     if (message.type === "resume-control") {
+      if (!player.autoBot && player.afkStrikes === 0) return;
       player.afkStrikes = 0;
       player.autoBot = false;
       if (room.game) emitGame(room);
@@ -1166,8 +1181,6 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
       return;
     }
     if (!room.game) throw new Error("The host has not started the game.");
-    player.afkStrikes = 0;
-    player.autoBot = false;
     const game = room.game;
     if (message.type === "action") submitAction(game, player.id, (message.action as Parameters<typeof submitAction>[2]) || { id: "income" });
     else if (message.type === "choose-faction") chooseStartingFaction(game, player.id, message.faction === "reformist" ? "reformist" : "loyalist");
@@ -1180,6 +1193,8 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
     else if (message.type === "examine-select") chooseExamineCard(game, player.id, Number(message.slotIndex));
     else if (message.type === "examine") completeExamine(game, player.id, message.decision === "forceSwap" ? "forceSwap" : "keep");
     else throw new Error("Unknown room action.");
+    player.afkStrikes = 0;
+    player.autoBot = false;
     emitGame(room);
   } catch (error) {
     sendError(socket, error instanceof Error ? error.message : "The action could not be applied.");
@@ -1307,8 +1322,10 @@ const server = Bun.serve<SocketData>({
     open() {},
     message(socket, raw) {
       if (String(raw).length > 128_000) return sendError(socket, "Message is too large.");
-      let message: Record<string, unknown>;
-      try { message = JSON.parse(String(raw)); } catch { return sendError(socket, "Invalid message."); }
+      let parsed: unknown;
+      try { parsed = JSON.parse(String(raw)); } catch { return sendError(socket, "Invalid message."); }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return sendError(socket, "Invalid message.");
+      const message = parsed as Record<string, unknown>;
       if (message.type === "ping") {
         safeSend(socket, { type: "pong" });
         return;
