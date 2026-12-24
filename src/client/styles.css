@@ -2906,6 +2906,16 @@ dialog.turn-modal:has(.verdict-panel) { width: min(980px, calc(100% - 32px)); ma
 .claim-status-mark:focus-visible { outline: 2px solid #ffe7a6; outline-offset: 3px; }
 .claim-status-mark.is-result { width: 48px; height: 48px; cursor: pointer; }
 .claim-status-lockup.is-result { z-index: 40; }
+/* On phones the mark sits beside the role name like an icon. ::after keeps the tap area at its full size. */
+@media (max-width: 620px) {
+  .claim-status-lockup { gap: 6px; }
+  .claim-status-mark { width: 24px; height: 24px; border-radius: 6px; box-shadow: inset 0 0 0 1px #100d0b, 0 2px 6px #0009; }
+  .claim-status-mark::before { inset: 2px; border-radius: 3px; }
+  .claim-status-mark::after { content: ""; position: absolute; inset: -8px; }
+  .claim-status-mark svg { width: 14px; height: 14px; }
+  .claim-status-mark.is-result { width: 32px; height: 32px; }
+  .claim-status-mark.is-result svg { width: 18px; height: 18px; }
+}
 /* Embezzle claims the card is NOT held, so its portrait is drained and struck through. */
 .verdict-portrait.is-absent img { filter: grayscale(1) brightness(.55); }
 .verdict-portrait.is-absent::after {
