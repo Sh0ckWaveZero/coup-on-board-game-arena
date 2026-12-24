@@ -43,6 +43,8 @@ import {
   completeExamine,
   completeExchange,
   createGame,
+  shuffleSeats,
+  CREST_COUNT,
   formatLog,
   localizeError,
   respondBlock,
@@ -685,13 +687,12 @@ function useAppViewModel() {
 
   const chronicleItems = useMemo(() => {
     if (!game) return [];
-    const names = game.players.map((p) => p.name);
     return game.log.slice(-12).reverse().map((line, i) => ({
       key: `${game.log.length - i}-${line}`,
       isLatest: i === 0,
       line,
       ...classifyLog(line),
-      nodes: renderLogTokens(line, lang, names),
+      nodes: renderLogTokens(line, lang, game.players),
     }));
   }, [game, lang]);
 
@@ -1546,8 +1547,8 @@ function useAppViewModel() {
     setScreen("setup");
   }, [clearRoomSession]);
 
-  /** Deals a fresh solo table from the current setup choices: seat count, starter, mode and bot difficulty. */
-  const startSoloGame = useCallback((cleanName: string) => {
+  /** Deals a fresh solo table from the current setup choices: seat count, starter, mode and bot difficulty. Seats are drawn at random unless `seatOrder` lists the player ids to keep. */
+  const startSoloGame = useCallback((cleanName: string, seatOrder?: string[]) => {
     const defs = [{ id: LOCAL_ID, name: cleanName, isBot: false }];
     BOT_NAMES.slice(0, playerCount - 1).forEach((botName, i) => defs.push({ id: `bot-${i + 1}`, name: botName, isBot: true }));
     const starterIdx = firstSeat < 0 ? Math.floor(Math.random() * defs.length) : Math.min(firstSeat, defs.length - 1);
@@ -1555,7 +1556,10 @@ function useAppViewModel() {
     // With the animation off nothing is shown, so nothing is drawn from the bag either.
     const shuffle = shuffleSetting === "off" ? null : drawShuffle(shuffleSetting, storedShuffleBag());
     if (shuffle) localStorage.setItem("court-shuffle-bag", JSON.stringify(shuffle.bag));
-    const eng = createGame(defs, starter.id, undefined, { reformation: soloReformation, botDifficulty: soloBotDifficulty, shuffleStyle: shuffle?.style });
+    const seated = seatOrder
+      ? [...defs].sort((a, b) => seatOrder.indexOf(a.id) - seatOrder.indexOf(b.id))
+      : shuffleSeats(defs);
+    const eng = createGame(seated, starter.id, undefined, { reformation: soloReformation, botDifficulty: soloBotDifficulty, shuffleStyle: shuffle?.style });
     engineRef.current = eng;
     prevGameRef.current = null;
     soloMatchIdRef.current = `solo:${crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`}`;
@@ -1571,11 +1575,12 @@ function useAppViewModel() {
     setDealActive(true);
   }, [playerCount, firstSeat, soloReformation, soloBotDifficulty, shuffleSetting, resetMatchTracking, syncSoloView]);
 
-  /** Another solo round keeps the same name and table settings instead of going back to setup. */
+  /** Another solo round keeps the same name, seats and table settings instead of going back to setup. */
   const playAgainSolo = useCallback(() => {
     const cleanName = name.trim().slice(0, 22);
+    const seatOrder = engineRef.current?.players.map((player) => player.id);
     restartGame();
-    if (cleanName) startSoloGame(cleanName);
+    if (cleanName) startSoloGame(cleanName, seatOrder);
   }, [name, restartGame, startSoloGame]);
 
   const handleSetupSubmit = useCallback((event: FormEvent) => {
@@ -3940,7 +3945,7 @@ function GameTable(props: GameTableProps) {
                         {liveMoveText.split(" · ").map((part, index) => (
                           <Fragment key={index}>
                             {index > 0 && <i> · </i>}
-                            <span>{highlightLogText(part, game.players.map((p) => p.name))}</span>
+                            <span>{highlightLogText(part, game.players)}</span>
                           </Fragment>
                         ))}
                       </span>
@@ -4090,6 +4095,8 @@ function SeatGrid(props: GameTableProps) {
     () => (isWinner && roomId ? rosterPlayers.filter((p) => !gamePlayerIds.has(p.id)) : []),
     [isWinner, roomId, rosterPlayers, gamePlayerIds],
   );
+  const freeCrests = Array.from({ length: CREST_COUNT }, (_, crest) => crest)
+    .filter((crest) => !game.players.some((player) => player.crest === crest));
   return (
 <>
 {historyPlayerId && (
@@ -4128,7 +4135,7 @@ function SeatGrid(props: GameTableProps) {
                                 {seatReactions[player.id].emoji}
                               </span>
                             )}
-                            <div className="seat-card__head" style={{ "--player-color": playerColor(seatIdx) } as CSSProperties}>
+                            <div className="seat-card__head" style={{ "--player-color": playerColor(player.crest) } as CSSProperties}>
                               <button
                                 type="button"
                                 className="seat-monogram seat-history-trigger"
@@ -4137,7 +4144,7 @@ function SeatGrid(props: GameTableProps) {
                                 onClick={(e) => { e.stopPropagation(); setHistoryPlayerId(player.id); }}
                                 onKeyDown={(e) => e.stopPropagation()}
                               >
-                                <HouseCrest seat={seatIdx} damaged={remaining < player.influence.length} winner={seatIsWinner} />
+                                <HouseCrest crest={player.crest} damaged={remaining < player.influence.length} winner={seatIsWinner} />
                               </button>
                               <span className="crest-stats" role="tooltip" id={`crest-stats-${seatIdx}`}>
                                 {m["app.crest_stats"]({ coins: player.coins, left: remaining, total: player.influence.length })}
@@ -4220,7 +4227,7 @@ function SeatGrid(props: GameTableProps) {
                         );
                       })}
                       {queuedPlayers.map((qp, idx) => {
-                        const seatIdx = game.players.length + idx;
+                        const crest = freeCrests[idx % freeCrests.length] ?? idx;
                         const isYou = qp.id === myId;
                         return (
                           <div
@@ -4234,9 +4241,9 @@ function SeatGrid(props: GameTableProps) {
                                 {seatReactions[qp.id].emoji}
                               </span>
                             )}
-                            <div className="seat-card__head" style={{ "--player-color": playerColor(seatIdx) } as CSSProperties}>
+                            <div className="seat-card__head" style={{ "--player-color": playerColor(crest) } as CSSProperties}>
                               <span className="seat-monogram" aria-hidden="true">
-                                <HouseCrest seat={seatIdx} damaged={false} winner={false} />
+                                <HouseCrest crest={crest} damaged={false} winner={false} />
                               </span>
                               <div className="seat-name">
                                 <strong>

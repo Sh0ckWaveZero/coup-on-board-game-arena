@@ -88,6 +88,8 @@ export interface PlayerState {
   coins: number;
   faction: FactionId | null;
   influence: InfluenceCard[];
+  /** House crest and matching colour, drawn anew each game. Absent in games saved before it existed. */
+  crest?: number;
 }
 
 export interface PlayerView {
@@ -98,6 +100,7 @@ export interface PlayerView {
   faction: FactionId | null;
   alive: boolean;
   influence: InfluenceCardView[];
+  crest: number;
 }
 
 export interface ActionInput {
@@ -558,6 +561,11 @@ export function canTarget(game: Pick<GameState, "players" | "reformation">, acto
   return !split || actor.faction !== target.faction;
 }
 
+/** A new array with the players in a random seat order. */
+export const shuffleSeats = <T>(players: T[]): T[] => shuffle([...players], null);
+
+export const CREST_COUNT = 10;
+
 export function createGame(
   definitions: PlayerDefinition[],
   firstPlayerId: string = definitions[0]?.id ?? "",
@@ -570,6 +578,8 @@ export function createGame(
   const copiesPerRole = definitions.length <= 6 ? 3 : definitions.length <= 8 ? 4 : 5;
   const deck = shuffle(roleSet.flatMap((role) => Array.from({ length: copiesPerRole }, () => role)), random);
   const turnIndex = Math.max(0, definitions.findIndex((player) => player.id === firstPlayerId));
+  // Never drawn from `random`, so a seeded deal stays the same.
+  const crests = shuffle(Array.from({ length: CREST_COUNT }, (_, crest) => crest), null);
   const players: PlayerState[] = definitions.map((definition, idx) => {
     return {
       id: definition.id,
@@ -581,6 +591,7 @@ export function createGame(
         { role: drawCard({ deck }), faceUp: false },
         { role: drawCard({ deck }), faceUp: false },
       ],
+      crest: crests[idx],
     };
   });
   const starter = players[turnIndex] ?? players[0];
@@ -1239,7 +1250,7 @@ export function viewGameForPlayer(game: GameState, viewerId: string): GameView {
     currentPlayerId: actorId,
     nextPlayerId: actorId && game.phase !== "finished" ? activeAfter(game, actorId)[0] ?? null : null,
     currentResponderId: game.currentResponderId,
-    players: game.players.map((player) => ({
+    players: game.players.map((player, seat) => ({
       id: player.id,
       name: player.name,
       isBot: player.isBot,
@@ -1251,6 +1262,7 @@ export function viewGameForPlayer(game: GameState, viewerId: string): GameView {
         role: card.faceUp || player.id === viewerId || game.phase === "finished" ? card.role : null,
         faceUp: card.faceUp,
       })),
+      crest: player.crest ?? seat,
     })),
     pending,
     challengeContext: game.challengeContext,

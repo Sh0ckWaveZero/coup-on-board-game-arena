@@ -1,6 +1,8 @@
 import type { CSSProperties, ReactNode } from "react";
-import { ALL_ROLE_IDS, ROLES, formatLog, type Lang } from "../shared/engine";
+import { ALL_ROLE_IDS, ROLES, formatLog, type Lang, type PlayerView } from "../shared/engine";
 import { playerColor, roleColor } from "./theme";
+
+type NamedCrest = Pick<PlayerView, "name" | "crest">;
 
 export function classifyLog(rawLine: string): { kind: string } {
   if (/wins the court/i.test(rawLine)) return { kind: "win" };
@@ -15,14 +17,14 @@ export function classifyLog(rawLine: string): { kind: string } {
   return { kind: "info" };
 }
 
-export function renderLogTokens(rawLine: string, lang: Lang, playerNames: string[]) {
-  return highlightLogText(formatLog(rawLine, lang), playerNames);
+export function renderLogTokens(rawLine: string, lang: Lang, players: NamedCrest[]) {
+  return highlightLogText(formatLog(rawLine, lang), players);
 }
 
 /** Highlights player names, role names and coin amounts in already-localized text. */
-export function highlightLogText(text: string, playerNames: string[]) {
+export function highlightLogText(text: string, players: NamedCrest[]) {
   const roleMap = new Map(ALL_ROLE_IDS.map((id) => [ROLES[id].name, roleColor(id)]));
-  const sortedNames = [...new Set(playerNames.filter(Boolean))].sort((a, b) => b.length - a.length);
+  const sortedNames = [...new Set(players.map((player) => player.name).filter(Boolean))].sort((a, b) => b.length - a.length);
 
   const parts: ReactNode[] = [];
   const escapedNames = sortedNames.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
@@ -44,9 +46,9 @@ export function highlightLogText(text: string, playerNames: string[]) {
     } else if (/^\d+\s*(?:เหรียญ|coins?)$/i.test(token)) {
       parts.push(<span key={key++} className="log-coin">{token}</span>);
     } else {
-      const seat = playerNames.indexOf(token.replace(/'s$/, ""));
-      parts.push(seat < 0 ? token : (
-        <strong key={key++} className="log-player" style={{ "--player-color": playerColor(seat) } as CSSProperties}>
+      const player = players.find(({ name }) => name === token.replace(/'s$/, ""));
+      parts.push(!player ? token : (
+        <strong key={key++} className="log-player" style={{ "--player-color": playerColor(player.crest) } as CSSProperties}>
           {token}
         </strong>
       ));

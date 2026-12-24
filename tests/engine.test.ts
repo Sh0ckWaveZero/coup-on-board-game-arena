@@ -43,6 +43,15 @@ const setOneHidden = (game: GameState, id: string, role: RoleId, revealed: RoleI
 const passCurrent = (game: GameState) => respondChallenge(game, game.currentResponderId!, "pass");
 
 describe("Coup rules and state transitions (TS)", () => {
+  test("every viewer sees the same unique crests, and older saves fall back to seat order", () => {
+    const game = createGame(definitions(10), "p0");
+    const seen = (viewer: string) => viewGameForPlayer(game, viewer).players.map((item) => item.crest);
+    expect([...seen("p0")].sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(seen("p5")).toEqual(seen("p0"));
+    for (const item of game.players) delete item.crest;
+    expect(seen("p0")).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  });
+
   test("sets up 3 through 6 seats with a 15-card deck, visible coins, and private hands", () => {
     for (let count = 3; count <= 6; count += 1) {
       const defs = definitions(count);

@@ -114,22 +114,27 @@ test("a 3-player Bun TS WebSocket room keeps hidden hands private and advances a
       expect(state.players.filter((item) => item.id !== state.viewerId).every((item) => item.influence.every((card) => card.faceUp || card.role === null))).toBe(true);
     }
 
+    // Seats are drawn at random, so whoever sits after Second answers first and plays next.
+    const nextId = (states[0].state as GameView).nextPlayerId!;
+    expect([host.playerId, third.playerId]).toContain(nextId);
+    const next = nextId === third.playerId ? c : a;
+
     b.send({ type: "action", action: { id: "taxes" } });
-    const challengerState = await c.wait("state", (m) => (m.state as GameView).phase === "challenge");
-    expect((challengerState.state as GameView).currentResponderId).toBe(String(third.playerId));
-    c.send({ type: "challenge", decision: "challenge" });
+    const challengerState = await next.wait("state", (m) => (m.state as GameView).phase === "challenge");
+    expect((challengerState.state as GameView).currentResponderId).toBe(nextId);
+    next.send({ type: "challenge", decision: "challenge" });
     const proofState = await b.wait("state", (m) => ["prove", "loseInfluence"].includes((m.state as GameView).phase));
     const secondHand = (proofState.state as GameView).players.find((item) => item.id === second.playerId)!.influence;
     const duke = secondHand.find((card) => !card.faceUp && card.role === "duke");
     if (duke) {
       b.send({ type: "prove", decision: "prove", slotIndex: duke.index });
-      await c.wait("state", (m) => (m.state as GameView).phase === "loseInfluence");
-      c.send({ type: "lose", slotIndex: 0 });
+      await next.wait("state", (m) => (m.state as GameView).phase === "loseInfluence");
+      next.send({ type: "lose", slotIndex: 0 });
     } else {
       b.send({ type: "lose", slotIndex: 0 });
     }
     const finalStates = await Promise.all(players.map((client) => client.wait("state", (m) => (m.state as GameView).turnNumber === 2)));
-    expect(finalStates.every((m) => (m.state as GameView).currentPlayerId === third.playerId)).toBe(true);
+    expect(finalStates.every((m) => (m.state as GameView).currentPlayerId === nextId)).toBe(true);
   } finally {
     for (const client of clients) {
       try { client.socket.close(); } catch {}
@@ -519,7 +524,7 @@ test("resume requires the private session token, so a spectator cannot take over
   }
 });
 
-type RoundContext = { host: ReturnType<typeof roomClient>; joined: Msg; connect: () => Promise<ReturnType<typeof roomClient>> };
+type RoundContext = { host: ReturnType<typeof roomClient>; joined: Msg; lobbyIds: string[]; connect: () => Promise<ReturnType<typeof roomClient>> };
 
 /** Plays one round to the end. `duringPlay` runs while the host's first turn is still open. */
 async function withFinishedRound(
@@ -527,6 +532,7 @@ async function withFinishedRound(
   duringPlay?: (ctx: RoundContext) => Promise<void>,
   // Every test client shares one address, so the cooldown is off unless a test is about it.
   cooldownMs = 0,
+  bots = 1,
 ) {
   const port = 45000 + Math.floor(Math.random() * 12000);
   const base = `http://127.0.0.1:${port}`;
@@ -556,15 +562,16 @@ async function withFinishedRound(
     await host.opened;
     host.send({ type: "create", name: "Host", isPublic: true });
     const joined = await host.wait("joined");
-    host.send({ type: "add-bot" });
-    await host.wait("lobby", (m) => Array.isArray(m.players) && m.players.length === 2);
+    for (let i = 0; i < bots; i += 1) host.send({ type: "add-bot" });
+    const lobby = await host.wait("lobby", (m) => Array.isArray(m.players) && m.players.length === bots + 1);
+    const lobbyIds = (lobby.players as { id: string }[]).map((player) => player.id);
     host.send({ type: "start", firstPlayerId: joined.playerId });
     const connect = async () => {
       const client = roomClient(`ws://127.0.0.1:${port}/coup/ws`); clients.push(client);
       await client.opened;
       return client;
     };
-    await duringPlay?.({ host, joined, connect });
+    await duringPlay?.({ host, joined, lobbyIds, connect });
 
     // The idle host becomes an Auto-Bot after one timeout, so the round plays itself out.
     let finished: Msg | null = null;
@@ -574,7 +581,7 @@ async function withFinishedRound(
     }
     expect(finished).not.toBeNull();
 
-    await run({ host, joined, connect });
+    await run({ host, joined, lobbyIds, connect });
   } finally {
     for (const client of clients) {
       try { client.socket.close(); } catch {}
@@ -834,4 +841,23 @@ test("an unknown shuffle request still deals a real style", async () => {
     const view = await host.wait("state", (m) => (m.state as GameView).phase !== "finished");
     expect(SHUFFLE_STYLES).toContain((view.state as GameView).shuffleStyle);
   });
+}, 60_000);
+
+test("the first game draws the seats, a rematch keeps them, and every game draws new crests", async () => {
+  const ids = (view: GameView) => view.players.map((player) => player.id);
+  const crests = (view: GameView) => Object.fromEntries(view.players.map((player) => [player.id, player.crest]));
+  let first: GameView | null = null;
+  await withFinishedRound(async ({ host, joined }) => {
+    while (host.has("state")) await host.wait("state");
+    host.send({ type: "rematch", firstPlayerId: joined.playerId, turnTimeoutSec: 0 });
+    const rematch = (await host.wait("state", (m) => (m.state as GameView).phase !== "finished")).state as GameView;
+    expect(ids(rematch)).toEqual(ids(first!));
+    expect(new Set(Object.values(crests(rematch))).size).toBe(10);
+    // Ten players make an accidental repeat a 1 in 3.6 million chance.
+    expect(crests(rematch)).not.toEqual(crests(first!));
+  }, async ({ host, lobbyIds }) => {
+    first = (await host.wait("state")).state as GameView;
+    expect([...ids(first)].sort()).toEqual([...lobbyIds].sort());
+    expect(ids(first)).not.toEqual(lobbyIds);
+  }, 0, 9);
 }, 60_000);

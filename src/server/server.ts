@@ -11,6 +11,7 @@ import {
   completeExamine,
   completeExchange,
   createGame,
+  shuffleSeats,
   respondBlock,
   respondChallenge,
   respondEmbezzle,
@@ -1123,6 +1124,8 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
         room.players = nextPlayers;
         promoteNextHost(room);
       }
+      // Only the room's first game draws seats; rematches keep them.
+      if (!room.game) room.players = shuffleSeats(room.players);
       if (typeof message.turnTimeoutSec === "number" && Number.isFinite(message.turnTimeoutSec) && message.turnTimeoutSec >= 0 && message.turnTimeoutSec <= 120) {
         room.turnTimeoutSec = Math.round(message.turnTimeoutSec);
       }

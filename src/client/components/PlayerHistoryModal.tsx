@@ -18,7 +18,6 @@ interface PlayerHistoryModalProps {
 export function PlayerHistoryModal({ game, playerId, lang, onClose }: PlayerHistoryModalProps) {
   const player = game.players.find((p) => p.id === playerId);
   if (!player) return null;
-  const names = game.players.map((p) => p.name);
   const entries = historyOf(game.history, playerId);
   const turns: { turn: number; items: typeof entries }[] = [];
   for (const entry of entries) {
@@ -44,7 +43,7 @@ export function PlayerHistoryModal({ game, playerId, lang, onClose }: PlayerHist
       <p className="player-history__summary">
         {m["history.summary"]({ coins: player.coins, revealed, total: player.influence.length, claims: claims.length })}
       </p>
-      <CrestStory seat={game.players.indexOf(player)} />
+      <CrestStory crest={player.crest} />
       {entries.length === 0 ? (
         <p className="player-history__empty">{m["history.empty"]()}</p>
       ) : (
@@ -57,7 +56,7 @@ export function PlayerHistoryModal({ game, playerId, lang, onClose }: PlayerHist
                 return (
                   <p key={index} className={`chronicle-entry chronicle-entry--${kind}`}>
                     <ChronicleBadge kind={kind} line={entry.line} />
-                    <span className="chronicle-text">{renderLogTokens(entry.line, lang, names)}</span>
+                    <span className="chronicle-text">{renderLogTokens(entry.line, lang, game.players)}</span>
                     <span className="player-history__coins" title={m["history.coins_after"]()}>
                       <SunCoin size={14} />{entry.coins[playerId] ?? "–"}
                     </span>
