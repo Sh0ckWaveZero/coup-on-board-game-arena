@@ -10,6 +10,11 @@ type Release = { version: string; items: Copy[]; note: Copy };
 /** Every release, newest first. Add the next one at the top when the version is bumped. */
 export const RELEASES: Release[] = [
   {
+    version: "0.5.0",
+    items: [m["whats_new.v050_effects"], m["whats_new.v050_aimed"], m["whats_new.v050_crests"], m["whats_new.v050_screens"], m["whats_new.v050_forms"], m["whats_new.v050_chat"]],
+    note: m["whats_new.v050_note"],
+  },
+  {
     version: "0.4.0",
     items: [m["whats_new.v040_shuffle"], m["whats_new.v040_choose"], m["whats_new.v040_sound"], m["whats_new.v040_mobile"], m["whats_new.v040_join"]],
     note: m["whats_new.v040_note"],

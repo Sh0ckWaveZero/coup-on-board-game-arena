@@ -1,3 +1,35 @@
+# Court of Ashes — v0.5.0
+
+## มีอะไรใหม่
+
+- การกระทำมีเอฟเฟกต์ไฟ วงเวทลุกไหม้ และรอยฟันของรัฐประหารกับลอบสังหาร พร้อมเสียงเข้าชุดกัน และลดการเคลื่อนไหวตามการตั้งค่าของเครื่อง
+- เมื่อมีคนเล็งคุณ หน้าต่างเทิร์นบอกชัดว่าใครทำอะไร และแสดงเหรียญที่จะเสียให้เห็นก่อน
+- ตราตระกูลสุ่มใหม่ทุกเกม และสลับที่นั่งในเกมแรกของโต๊ะ
+- โต๊ะเกมขยายเต็มจอใหญ่ ส่วนบนมือถือปุ่มกดง่ายขึ้นและภาพปกโหลดเบาลง
+- กรอกข้อมูลไม่ครบ คำเตือนจะขึ้นข้างช่องนั้น และใช้งานด้วยคีย์บอร์ดหรือโปรแกรมอ่านหน้าจอได้ง่ายขึ้น
+- แชทไม่เลื่อนหนีระหว่างอ่านข้อความเก่า กดปุ่ม "มีข้อความใหม่" เพื่อไปยังข้อความล่าสุด
+
+กติกาเหมือนเดิมทั้งหมด
+
+## What's new
+
+- Actions burn: fire circles, slashes for Coup and Assassinate, and sounds to match. Effects follow your device's reduced motion setting.
+- When an action targets you, the turn dialog says so, shows the attacker and previews the coins you would lose.
+- House crests are drawn at random every game, and seats are shuffled for a table's first game.
+- The table fills large monitors. On phones, buttons are easier to tap and the cover image is lighter.
+- Missing details are marked next to the field, and buttons are clearer for screen readers and keyboards.
+- Chat no longer jumps while you read older messages. Tap New messages to catch up.
+
+The rules are unchanged.
+
+## Upgrade notes for self-hosting
+
+- WebSocket connections without an `Origin` header are now refused with 403. Browsers always send it; scripts and health checks that open the socket must add it.
+- Browsers now report Content Security Policy violations to `csp-report`, and the server logs each one once.
+- Seats saved in a browser are forgotten after 7 days.
+
+---
+
 # Court of Ashes — v0.4.0
 
 ## มีอะไรใหม่
