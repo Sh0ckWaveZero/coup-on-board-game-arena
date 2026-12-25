@@ -1,16 +1,13 @@
-import { useEffect, useState } from "react";
 import { m } from "../../../paraglide/messages";
 import { MessageCircle, Send, X } from "lucide-react";
 import { useAppView } from "../../app/appView";
+import { useChatDraft } from "./useChatDraft";
+import { useDrawerFocus } from "./useDrawerFocus";
 
 export function ChatDrawer() {
   const { screen, roomId, chatMessages, chatOpen, setChatOpen, chatDrawerRef, handleChatSubmit } = useAppView();
-  // The draft lives here so a keystroke re-renders the chat alone, not every screen that reads the app view.
-  const [chatDraft, setChatDraft] = useState("");
-  // A draft belongs to one room: it is dropped when the room changes, as the session reset used to do.
-  useEffect(() => {
-    setChatDraft("");
-  }, [roomId]);
+  const { chatDraft, setChatDraft, submit } = useChatDraft(roomId, handleChatSubmit);
+  const closeRef = useDrawerFocus(chatOpen, chatDrawerRef);
   if (!roomId || screen === "setup") return null;
   return (
     <>
@@ -32,6 +29,7 @@ export function ChatDrawer() {
           <div className="room-chat__head-right">
             <span>{chatMessages.length}/40</span>
             <button
+              ref={closeRef}
               type="button"
               className="icon-button chat-drawer__close"
               aria-label={m["app.close_chat"]()}
@@ -42,12 +40,13 @@ export function ChatDrawer() {
           </div>
         </div>
         <ChatMessageList />
-        <form className="room-chat__form" onSubmit={(event) => { if (handleChatSubmit(event, chatDraft)) setChatDraft(""); }}>
+        <form className="room-chat__form" onSubmit={submit}>
           <label className="sr-only" htmlFor="room-chat-input">{m["app.chat_message"]()}</label>
           <input
             id="room-chat-input"
             value={chatDraft}
             maxLength={140}
+            enterKeyHint="send"
             onChange={(event) => setChatDraft(event.target.value)}
             placeholder={m["app.chat_placeholder"]()}
           />

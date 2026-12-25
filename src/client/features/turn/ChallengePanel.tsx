@@ -1,4 +1,4 @@
-import { cardArt, cardBackArt } from "../../lib/cardArt";
+import { cardArtSmall, cardBackArtSmall } from "../../lib/cardArt";
 import { ROLES, type GameView, roleCopiesCount, type RoleId } from "../../../shared/engine";
 import { m } from "../../../paraglide/messages";
 import { LossCrest, PlayerName, RolePortrait, VerdictActions, VerdictOutcomes, VerdictPanel, youLose } from "./verdict";
@@ -86,7 +86,7 @@ function EvidenceStrip({ evidence, role }: { evidence: Evidence; role: RoleId })
     <div className={`verdict-evidence${evidence.certain ? " is-certain" : ""}`}>
       <div className="verdict-evidence__cards" aria-hidden="true">
         {evidence.cards.map((kind, index) => (
-          <img key={index} className={`is-${kind}`} src={kind === "unseen" ? cardBackArt : cardArt(role)} alt="" />
+          <img key={index} className={`is-${kind}`} src={kind === "unseen" ? cardBackArtSmall : cardArtSmall(role)} alt="" />
         ))}
       </div>
       <p>{evidence.text}</p>

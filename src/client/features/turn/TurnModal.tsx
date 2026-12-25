@@ -1,4 +1,3 @@
-import { useEffect, useMemo, useRef, useState } from "react";
 import type { ActionId, ExchangeSelection, FactionId, GameView, Lang, RoleId } from "../../../shared/engine";
 import { ModalDialog } from "../../components/ModalDialog";
 import { ActionPanel } from "./ActionPanel";
@@ -13,6 +12,8 @@ import { LoseInfluenceResponsePanel } from "./LossPanel";
 import { TargetPanel } from "./TargetPanel";
 import { TurnHeader } from "./TurnHeader";
 import { type TurnResponsePanelProps, useTurnModel } from "./turnModel";
+import { useTargetStep } from "./useTargetStep";
+import { useTurnDetails } from "./useTurnDetails";
 
 function TurnResponsePanel(props: TurnResponsePanelProps) {
   return (
@@ -83,31 +84,10 @@ export function TurnModal({
     hiddenCards, blockRoles,
   } = useTurnModel({ game, viewerId, lang, selectedAction, selectedTarget, muted });
 
-  const [targetStep, setTargetStep] = useState(Boolean(selectedTarget));
-  const [detailsOpen, setDetailsOpen] = useState(() => localStorage.getItem("court-details") === "true");
-  const details = useMemo(() => ({
-    open: detailsOpen,
-    toggle: () => {
-      localStorage.setItem("court-details", String(!detailsOpen));
-      setDetailsOpen(!detailsOpen);
-    },
-  }), [detailsOpen]);
-  const picking = isMyAction && targetNeeded && targetStep;
-  const body = useRef<HTMLDivElement>(null);
-  const previousStep = useRef(picking);
-  useEffect(() => {
-    if (previousStep.current === picking) return;
-    previousStep.current = picking;
-    const panel = body.current;
-    if (!panel) return;
-    panel.scrollTop = 0;
-    panel.querySelector<HTMLElement>(picking ? ".target-picker__nav button" : ".action-card.is-selected")?.focus();
-  }, [picking]);
-
-  function backToActions() {
-    onSelectTarget("");
-    setTargetStep(false);
-  }
+  const details = useTurnDetails();
+  const { picking, body, backToActions, openTargets } = useTargetStep({
+    selectedTarget, canTarget: isMyAction && targetNeeded, onSelectTarget,
+  });
 
   return (
     <ModalDialog
@@ -155,7 +135,7 @@ export function TurnModal({
               onSelectAction={onSelectAction}
               onOpenTargets={(id) => {
                 onSelectAction(id);
-                setTargetStep(true);
+                openTargets();
               }}
               onDeclare={onDeclare}
             />

@@ -30,8 +30,8 @@ const INFLUENCE_TARGETS_CONSIDERED = 2;
 function legalActions(game: GameState, actorId: string): ActionInput[] {
   const actor = playerById(game, actorId)!;
   const rivals = game.players.filter((player) => canTargetPlayer(game, actorId, player.id));
-  const byCoins = [...rivals].sort((a, b) => b.coins - a.coins).slice(0, COIN_TARGETS_CONSIDERED);
-  const byInfluence = [...rivals].sort((a, b) => hiddenCount(b) - hiddenCount(a) || b.coins - a.coins).slice(0, INFLUENCE_TARGETS_CONSIDERED);
+  const byCoins = rivals.toSorted((a, b) => b.coins - a.coins).slice(0, COIN_TARGETS_CONSIDERED);
+  const byInfluence = rivals.toSorted((a, b) => hiddenCount(b) - hiddenCount(a) || b.coins - a.coins).slice(0, INFLUENCE_TARGETS_CONSIDERED);
   const targets = [...new Set([...byCoins, ...byInfluence].map((player) => player.id))];
   const list: ActionInput[] = [];
   if (actor.coins >= MUST_COUP_COINS) return targets.map((targetId) => ({ id: "coup", targetId }));

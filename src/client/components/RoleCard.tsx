@@ -1,4 +1,4 @@
-import { cardArt, cardBackArt, roleEmblems, factionArt } from "../lib/cardArt";
+import { cardBackImage, factionArt, roleCardImage, roleEmblems } from "../lib/cardArt";
 import { memo, type CSSProperties, type PointerEvent } from "react";
 import { Info } from "lucide-react";
 import { ROLES, type FactionId, type Lang, type RoleId } from "../../shared/engine";
@@ -40,7 +40,6 @@ export function FactionCard({ faction, lang }: { faction: FactionId; lang: Lang 
               alt=""
               aria-hidden="true"
               draggable={false}
-              loading="lazy"
               decoding="async"
             />
           </div>
@@ -89,7 +88,7 @@ export function TreasuryReserveCard({
 export function CardBack({ tiny = false, label = "Hidden" }: { tiny?: boolean; label?: string }) {
   return (
     <div className={`card-back${tiny ? " card-back--tiny" : ""}`} role="img" aria-label={label}>
-      <img className="card-back__art" src={cardBackArt} alt="" aria-hidden="true" decoding="async" />
+      <img className="card-back__art" {...cardBackImage(tiny)} alt="" aria-hidden="true" decoding="async" />
     </div>
   );
 }
@@ -172,7 +171,7 @@ export const RoleCard = memo(function RoleCard({
       onPointerLeave={handleLeave}
     >
       <div className="role-card__art">
-        <img className="role-card__portrait" src={cardArt(role)} alt="" aria-hidden="true" draggable={false} loading="lazy" decoding="async" />
+        <img className="role-card__portrait" {...roleCardImage(role, { micro, compact, artworkOnly, showAbility })} alt="" aria-hidden="true" draggable={false} />
         <span className="role-card__stamp" aria-hidden="true">
           <RoleInsignia role={role} />
         </span>

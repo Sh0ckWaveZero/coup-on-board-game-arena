@@ -1,19 +1,12 @@
-import { cardBackArt, cardArt } from "../../lib/cardArt";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { cardBackArt } from "../../lib/cardArt";
+import type { CSSProperties } from "react";
 import { m } from "../../../paraglide/messages";
 import { ArrowRight } from "lucide-react";
 import type { RoleId } from "../../../shared/engine";
-import { playCue } from "../../audio/audio";
 import { ModalDialog } from "../../components/ModalDialog";
 import { RolePortrait } from "../turn/verdict";
 import { roleColor } from "../../lib/theme";
-import { useSystemReduceMotion } from "../../app/hooks/useMotion";
-
-type ReplacementPhase = "draw" | "drawing" | "flip" | "revealing" | "done";
-
-/** Match the .ritual-card animation and transition in styles.css. */
-const REPLACEMENT_DRAW_MS = 520;
-const REPLACEMENT_FLIP_MS = 640;
+import { useReplacementRitual, type ReplacementPhase } from "./useReplacementRitual";
 
 const REPLACEMENT_STEP_COPY: Record<ReplacementPhase, () => string> = {
   draw: m["app.replacement_step_draw"],
@@ -22,99 +15,6 @@ const REPLACEMENT_STEP_COPY: Record<ReplacementPhase, () => string> = {
   revealing: m["app.replacement_step_revealing"],
   done: m["app.replacement_step_revealed"],
 };
-
-type ReplacementMutableValue<T> = { current: T };
-
-function scheduleReplacementTimer(
-  timerIdsRef: ReplacementMutableValue<number[]>,
-  mountedRef: ReplacementMutableValue<boolean>,
-  callback: () => void,
-  delay: number,
-) {
-  let timerId = 0;
-  timerId = window.setTimeout(() => {
-    timerIdsRef.current = timerIdsRef.current.filter((id) => id !== timerId);
-    if (mountedRef.current) callback();
-  }, delay);
-  timerIdsRef.current.push(timerId);
-}
-
-type ReplacementRitualActionContext = {
-  slotIndex: number;
-  muted: boolean;
-  reduceMotion: boolean;
-  setPhase: (phase: ReplacementPhase) => void;
-  onReveal: (slotIndex: number) => void;
-  actionLockedRef: ReplacementMutableValue<boolean>;
-  scheduleTimer: (callback: () => void, delay: number) => void;
-};
-
-function startReplacementDraw(context: ReplacementRitualActionContext) {
-  if (context.actionLockedRef.current) return;
-  context.actionLockedRef.current = true;
-  playCue("shuffle", context.muted);
-  if (context.reduceMotion) {
-    context.setPhase("flip");
-    context.actionLockedRef.current = false;
-    return;
-  }
-  context.setPhase("drawing");
-  context.scheduleTimer(() => {
-    context.setPhase("flip");
-    context.actionLockedRef.current = false;
-  }, REPLACEMENT_DRAW_MS);
-}
-
-function startReplacementFlip(context: ReplacementRitualActionContext) {
-  if (context.actionLockedRef.current) return;
-  context.actionLockedRef.current = true;
-  if (context.reduceMotion) {
-    playCue("reveal", context.muted);
-    context.onReveal(context.slotIndex);
-    context.setPhase("done");
-    return;
-  }
-  context.setPhase("revealing");
-  playCue("reveal", context.muted);
-  context.scheduleTimer(() => {
-    context.onReveal(context.slotIndex);
-    context.setPhase("done");
-  }, REPLACEMENT_FLIP_MS);
-}
-
-function useReplacementRitual(draw: { slotIndex: number; role: RoleId }, muted: boolean, reduceMotion: boolean, onReveal: (slotIndex: number) => void) {
-  const [phase, setPhase] = useState<ReplacementPhase>("draw");
-  const systemReduceMotion = useSystemReduceMotion();
-  const timerIdsRef = useRef<number[]>([]);
-  const actionLockedRef = useRef(false);
-  const mountedRef = useRef(false);
-  const effectiveReduceMotion = reduceMotion || systemReduceMotion;
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      for (const timerId of timerIdsRef.current) window.clearTimeout(timerId);
-      timerIdsRef.current = [];
-      actionLockedRef.current = false;
-    };
-  }, []);
-
-  // The face is first drawn mid-turn, so its artwork must already be loaded.
-  useEffect(() => { new Image().src = cardArt(draw.role); }, [draw.role]);
-
-  const scheduleTimer = (callback: () => void, delay: number) => {
-    scheduleReplacementTimer(timerIdsRef, mountedRef, callback, delay);
-  };
-  const context = { slotIndex: draw.slotIndex, muted, reduceMotion: effectiveReduceMotion, setPhase, onReveal, actionLockedRef, scheduleTimer };
-
-  return {
-    phase,
-    effectiveReduceMotion,
-    drawCard: () => startReplacementDraw(context),
-    flipCard: () => startReplacementFlip(context),
-  };
-}
 
 /** One card from start to finish: it leaves the deck, then turns over in place. */
 export function ReplacementDrawModal({
@@ -130,12 +30,7 @@ export function ReplacementDrawModal({
   onReveal: (slotIndex: number) => void;
   onKeep: () => void;
 }) {
-  const { phase, effectiveReduceMotion, drawCard, flipCard } = useReplacementRitual(draw, muted, reduceMotion, onReveal);
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus({ preventScroll: true }), []);
-  const onDeck = phase === "draw" || phase === "drawing";
-  const faceUp = phase === "revealing" || phase === "done";
-  const busy = phase === "drawing" || phase === "revealing";
+  const { phase, onDeck, faceUp, busy, heading, effectiveReduceMotion, drawCard, flipCard } = useReplacementRitual(draw, muted, reduceMotion, onReveal);
   const step = onDeck
     ? { label: m["app.draw_card"](), go: drawCard }
     : phase === "done"

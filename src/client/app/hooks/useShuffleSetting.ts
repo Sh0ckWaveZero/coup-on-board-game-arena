@@ -26,8 +26,13 @@ export function drawStoredShuffle(setting: ShuffleSetting) {
 }
 
 export function useShuffleSetting() {
-  const [shuffleSetting, setShuffleSetting] = useState(storedShuffleSetting);
+  const [shuffleSetting, setShuffleState] = useState(storedShuffleSetting);
   const [showShufflePreview, setShowShufflePreview] = useState(false);
   const shuffleChoice: ShuffleChoice = shuffleSetting === "off" ? "random" : shuffleSetting;
+  const setShuffleSetting = (value: string) => {
+    const next: ShuffleSetting = value === "off" ? value : parseShuffleChoice(value);
+    localStorage.setItem("court-shuffle", next);
+    setShuffleState(next);
+  };
   return { shuffleSetting, setShuffleSetting, showShufflePreview, setShowShufflePreview, shuffleChoice };
 }

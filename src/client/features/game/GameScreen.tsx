@@ -1,8 +1,9 @@
 import { ACTIONS, type ActionId, type GameView } from "../../../shared/engine";
 import { MediaStrip } from "../media/MediaStrip";
 import { useAppView } from "../../app/appView";
+import { ToastMessage } from "../../components/ToastMessage";
 import { RoomUtilities } from "../lobby/RoomUtilities";
-import { GameAfkBanner, GameSpectatorBanner, GameToast, GameWinnerBanner } from "./GameBanners";
+import { GameAfkBanner, GameSpectatorBanner, GameWinnerBanner } from "./GameBanners";
 import { GameDialogs } from "./GameDialogs";
 import { GameDock } from "./GameDock";
 import { GameTable } from "./GameTable";
@@ -34,7 +35,7 @@ function GameBoard({ game }: { game: GameView }) {
   return (
     <main id="main-content" className={`page-shell game-shell${!isWinner ? " game-shell--mobile-hud" : ""}`} tabIndex={-1}>
       <h1 className="visually-hidden">{isWinner ? endHeading : t("statusPlaying")}</h1>
-      <GameToast />
+      <ToastMessage />
       <GameSpectatorBanner />
       <GameWinnerBanner game={game} winnerPlayer={winnerPlayer} iWon={iWon} endHeading={endHeading} />
       <GameAfkBanner />

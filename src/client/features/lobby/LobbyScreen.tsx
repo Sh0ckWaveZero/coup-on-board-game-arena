@@ -1,6 +1,7 @@
 import { m } from "../../../paraglide/messages";
 import { ArrowRight, Copy, Crown, Eye, Globe, Lock, X } from "lucide-react";
 import { MediaStrip } from "../media/MediaStrip";
+import { ToastMessage } from "../../components/ToastMessage";
 import { useAppView } from "../../app/appView";
 import { appBasePath } from "../../app/model";
 import { RoomUtilities } from "./RoomUtilities";
@@ -12,7 +13,7 @@ function initials(name: string): string {
 
 export function LobbyScreen() {
   const {
-    lang, screen, roomId, myId, isHost, isSpectator, livekitEnabled, lobby, toast, setShowRules, media, t, sendRoom,
+    lang, screen, roomId, myId, isHost, isSpectator, livekitEnabled, lobby, setShowRules, media, t, sendRoom,
     restartGame, handleToggleCamera, handleToggleMic, copyInviteLink,
   } = useAppView();
   if (screen !== "lobby" || !lobby) return null;
@@ -67,7 +68,7 @@ export function LobbyScreen() {
             onToggleMic={() => void handleToggleMic()}
           />
         )}
-        {toast && <p className={toast.isError ? "inline-error" : "inline-notice"}>{toast.text}</p>}
+        <ToastMessage />
 
         <LobbySeats />
 
@@ -114,6 +115,7 @@ function LobbySeats() {
                     type="button"
                     className="lobby-seat__btn"
                     title={m["app.make_host"]()}
+                    aria-label={m["app.make_host_named"]({ name: player.name })}
                     onClick={() => sendRoom("transfer-host", { targetId: player.id })}
                   >
                     <Crown size={13} />
@@ -123,6 +125,7 @@ function LobbySeats() {
                   type="button"
                   className="lobby-seat__btn is-danger"
                   title={m["app.remove_player"]()}
+                  aria-label={m["app.remove_player_named"]({ name: player.name })}
                   onClick={() => sendRoom("remove-player", { targetId: player.id })}
                 >
                   <X size={13} />
@@ -145,8 +148,8 @@ function LobbyControls() {
   return (
     <div className="lobby-controls">
       <div className="field-group">
-        <span className="field-label">{t("chooseFirst")}</span>
-        <div className="choice-pills" role="group">
+        <span id="lobby-first-turn-label" className="field-label">{t("chooseFirst")}</span>
+        <div className="choice-pills" role="group" aria-labelledby="lobby-first-turn-label">
           <ChoicePill
             selected={lobbyFirstId === "random"}
             disabled={!isHost}
@@ -202,7 +205,6 @@ function LobbyRuleSettings() {
           <ChoicePill
             key={String(enabled)}
             selected={Boolean(lobby.reformation) === enabled}
-            aria-pressed={Boolean(lobby.reformation) === enabled}
             disabled={!isHost}
             onClick={() => sendRoom("room-settings", { reformation: enabled })}
           >
@@ -224,8 +226,8 @@ function LobbyTimerSettings() {
   if (!lobby) return null;
   return (
     <div className="field-group">
-      <span className="field-label">{m["app.turn_timer"]()}</span>
-      <div className="choice-pills" role="group">
+      <span id="lobby-timer-label" className="field-label">{m["app.turn_timer"]()}</span>
+      <div className="choice-pills" role="group" aria-labelledby="lobby-timer-label">
         {[15, 25, 45, 60, 0].map((seconds) => {
           const currentSeconds = lobby.turnTimeoutSec ?? 45;
           return (
@@ -249,8 +251,8 @@ function LobbyVisibilitySettings() {
   if (!lobby) return null;
   return (
     <div className="field-group">
-      <span className="field-label">{m["app.visibility_and_bot_ai"]()}</span>
-      <div className="choice-pills" role="group">
+      <span id="lobby-visibility-label" className="field-label">{m["app.visibility_and_bot_ai"]()}</span>
+      <div className="choice-pills" role="group" aria-labelledby="lobby-visibility-label">
         <ChoicePill
           selected={!lobby.isPublic}
           disabled={!isHost}

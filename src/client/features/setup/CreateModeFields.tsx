@@ -12,8 +12,8 @@ export function CreateModeFields() {
       </div>
       <div className="form-row solo-ai-row">
         <div className="field-group">
-          <span className="field-label">{m["app.room_visibility"]()}</span>
-          <div className="choice-pills" role="group">
+          <span id="room-visibility-label" className="field-label">{m["app.room_visibility"]()}</span>
+          <div className="choice-pills" role="group" aria-labelledby="room-visibility-label">
             <ChoicePill selected={!createPublic} onClick={() => setCreatePublic(false)}>
               <Lock size={13} /> {m["app.private"]()}
             </ChoicePill>
@@ -23,8 +23,8 @@ export function CreateModeFields() {
           </div>
         </div>
         <div className="field-group">
-          <span className="field-label">{m["app.bot_ai"]()}</span>
-          <div className="choice-pills" role="group">
+          <span id="create-bot-ai-label" className="field-label">{m["app.bot_ai"]()}</span>
+          <div className="choice-pills" role="group" aria-labelledby="create-bot-ai-label">
             <ChoicePill selected={createBotDifficulty === "normal"} onClick={() => setCreateBotDifficulty("normal")}>
               {m["app.bot_standard"]()}
             </ChoicePill>

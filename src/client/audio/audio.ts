@@ -483,7 +483,8 @@ let coinBufferPromise: Promise<AudioBuffer | null> | null = null;
 function loadCoinBuffer(ctx: AudioContext): Promise<AudioBuffer | null> {
   if (coinBuffer) return Promise.resolve(coinBuffer);
   if (coinBufferPromise) return coinBufferPromise;
-  coinBufferPromise = fetch(coinDropUrl)
+  // Fetched ahead of the first coin sound, so it must not compete with what the page needs now.
+  coinBufferPromise = fetch(coinDropUrl, { priority: "low" })
     .then((response) => {
       if (!response.ok) throw new Error(`Coin drop audio request failed: ${response.status}`);
       return response.arrayBuffer();

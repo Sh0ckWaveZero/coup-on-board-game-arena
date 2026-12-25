@@ -1,7 +1,7 @@
-import { useMemo, useState, type CSSProperties } from "react";
+import type { CSSProperties } from "react";
 import { m } from "../../../paraglide/messages";
 import { Crown } from "lucide-react";
-import { ACTIONS, ROLES, CREST_COUNT, type GameView } from "../../../shared/engine";
+import { ACTIONS, ROLES, type GameView } from "../../../shared/engine";
 import { SunCoin } from "../../components/SunCoin";
 import { HouseCrest } from "../../components/HouseCrest";
 import { PlayerHistoryModal } from "./PlayerHistoryModal";
@@ -9,6 +9,7 @@ import { CardBack, FactionCard, RoleCard } from "../../components/RoleCard";
 import { SeatWaitBadge } from "./TurnCountdown";
 import { playerColor, roleColor } from "../../lib/theme";
 import { useAppView } from "../../app/appView";
+import { useSeatGrid } from "./useSeatGrid";
 
 export type Player = GameView["players"][number];
 
@@ -28,23 +29,16 @@ export interface GameTableProps {
 export function SeatGrid(props: GameTableProps) {
   const { game, hand, waitingPlayerId, waitingPhaseLabel, afkIdSet, activeFactionCount, activeActionObj, activeActionTargetsRival } = props;
   const {
-    lang, reduceMotion, roomId, myId, turnDeadline, scores, seatReactions, selectedTarget, setSelectedTarget,
-    setTurnModalHidden, t, handleInspectRole, isWinner, isMyAction, rosterPlayers,
+    lang, reduceMotion, roomId, myId, turnDeadline, scores, seatReactions, selectedTarget,
+    t, handleInspectRole, isWinner, isMyAction,
   } = useAppView();
-  const [historyPlayerId, setHistoryPlayerId] = useState<string | null>(null);
-  const gamePlayerIds = useMemo(() => new Set(game.players.map((p) => p.id)), [game.players]);
-  const queuedPlayers = useMemo(
-    () => (isWinner && roomId ? rosterPlayers.filter((p) => !gamePlayerIds.has(p.id)) : []),
-    [isWinner, roomId, rosterPlayers, gamePlayerIds],
-  );
-  const freeCrests = Array.from({ length: CREST_COUNT }, (_, crest) => crest)
-    .filter((crest) => !game.players.some((player) => player.crest === crest));
+  const { gridRef, historyPlayerId, setHistoryPlayerId, queuedPlayers, freeCrests } = useSeatGrid(game);
   return (
     <>
       {historyPlayerId && (
         <PlayerHistoryModal game={game} playerId={historyPlayerId} lang={lang} onClose={() => setHistoryPlayerId(null)} />
       )}
-      <div className="seat-grid" data-seats={game.players.length + queuedPlayers.length}>
+      <div ref={gridRef} className="seat-grid" data-seats={game.players.length + queuedPlayers.length}>
         {game.players.map((player, seatIdx) => {
           const remaining = player.influence.filter((card) => !card.faceUp).length;
           const seatIsWinner = Boolean(isWinner && game.winnerId === player.id);
@@ -56,16 +50,13 @@ export function SeatGrid(props: GameTableProps) {
           const targetable = isMyAction && !isYou && player.alive && activeActionTargetsRival && (!factionRestricted || player.faction !== hand?.faction);
           const targeted = targetable && selectedTarget === player.id;
           return (
-            <div
+            <article
               key={player.id}
               data-seat-player={player.id}
               className={`seat-card${active ? " is-active" : ""}${isNext ? " is-next" : ""}${seatIsWinner ? " is-winner" : ""}${isWaiting ? " is-waiting-action" : ""}${isYou ? " is-you" : ""}${player.alive ? "" : " is-out"}${targetable ? " is-targetable" : ""}${targeted ? " is-targeted" : ""}`}
-              role={targetable ? "button" : "article"}
-              tabIndex={targetable ? 0 : undefined}
-              aria-pressed={targetable ? targeted : undefined}
-              onClick={targetable ? () => { setSelectedTarget(player.id); setTurnModalHidden(false); } : undefined}
-              onKeyDown={targetable ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelectedTarget(player.id); setTurnModalHidden(false); } } : undefined}
             >
+              {/* The keyboard and screen reader target. Pointers pass through it, and its click bubbles to the card. */}
+              {targetable && <button type="button" className="seat-target" aria-label={player.name} aria-pressed={targeted} />}
               {isWaiting && <span className="seat-waiting-scan" aria-hidden="true" />}
               {seatIsWinner && (
                 <span className="seat-winner-aura" aria-hidden="true">
@@ -84,7 +75,6 @@ export function SeatGrid(props: GameTableProps) {
                   aria-label={m["app.view_player_history"]({ name: player.name })}
                   aria-describedby={`crest-stats-${seatIdx}`}
                   onClick={(e) => { e.stopPropagation(); setHistoryPlayerId(player.id); }}
-                  onKeyDown={(e) => e.stopPropagation()}
                 >
                   <HouseCrest crest={player.crest} damaged={remaining < player.influence.length} winner={seatIsWinner} />
                 </button>
@@ -152,7 +142,7 @@ export function SeatGrid(props: GameTableProps) {
                 )}
               </div>
               {(game.claimHistory?.[player.id]?.length ?? 0) > 0 && (
-                <div className="seat-claims" aria-label={m["app.claimed_roles"]()}>
+                <div className="seat-claims" role="group" aria-label={m["app.claimed_roles"]()}>
                   <span className="seat-claims__label">{m["app.claims_label"]()}</span>
                   {game.claimHistory[player.id].map((r) => (
                     <span
@@ -165,7 +155,7 @@ export function SeatGrid(props: GameTableProps) {
                   ))}
                 </div>
               )}
-            </div>
+            </article>
           );
         })}
         {queuedPlayers.map((qp, idx) => {

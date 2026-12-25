@@ -7,11 +7,6 @@ import type { Player } from "./SeatGrid";
 
 const LazyMatchSummary = lazy(() => import("./MatchSummary").then((m) => ({ default: m.MatchSummary })));
 
-export function GameToast() {
-  const { toast } = useAppView();
-  return toast && <p className={toast.isError ? "inline-error" : "inline-notice"}>{toast.text}</p>;
-}
-
 export function GameSpectatorBanner() {
   const { roomId, isSpectator, joinPending, cancelJoin, sendRoom, t } = useAppView();
   if (!isSpectator) return null;

@@ -3,6 +3,8 @@ import { BarChart3, BookOpen, Copy, Crown, Eye, Globe, HelpCircle, Menu, Message
 import type { GameView } from "../../shared/engine";
 import { AudioMenu } from "./AudioMenu";
 import { useAppView } from "./appView";
+import { closeMenu } from "./hooks/useHeaderMenus";
+import { useChatToggle, useLanguageToggle, useMotionToggle } from "./hooks/useTopbarToggles";
 
 export function Topbar() {
   const { screen, game } = useAppView();
@@ -90,7 +92,7 @@ function GameMenu({ finished }: { finished: boolean }) {
   const toggleLanguage = useLanguageToggle();
   const toggleMotion = useMotionToggle();
   const fromMenu = (action: () => void) => () => {
-    if (gameMenuRef.current) gameMenuRef.current.open = false;
+    closeMenu(gameMenuRef.current);
     action();
   };
   return (
@@ -115,22 +117,9 @@ function GameMenu({ finished }: { finished: boolean }) {
   );
 }
 
-function useLanguageToggle() {
-  const { setLang } = useAppView();
-  return () => setLang((l) => (l === "en" ? "th" : "en"));
-}
-
-function useMotionToggle() {
-  const { reduceMotion, setReduceMotion, showToast } = useAppView();
-  return () => {
-    const next = !reduceMotion;
-    setReduceMotion(next);
-    showToast(next ? m["app.fx_toast_off"]() : m["app.fx_toast_on"](), false);
-  };
-}
-
 function ChatButton() {
-  const { roomId, screen, chatOpen, setChatOpen, unreadChat, audioMenuRef } = useAppView();
+  const { roomId, screen, chatOpen, unreadChat } = useAppView();
+  const toggleChat = useChatToggle();
   if (!roomId || (screen !== "lobby" && screen !== "game")) return null;
   const unreadLabel = unreadChat > 99 ? "99+" : unreadChat;
   return (
@@ -140,10 +129,7 @@ function ChatButton() {
       aria-label={chatOpen ? m["app.close_chat"]() : m["app.unread_chat"]({ count: unreadLabel })}
       data-tooltip={m["app.room_chat"]()}
       aria-expanded={chatOpen}
-      onClick={() => {
-        if (audioMenuRef.current) audioMenuRef.current.open = false;
-        setChatOpen((open) => !open);
-      }}
+      onClick={toggleChat}
     >
       <MessageCircle size={18} />
       {!chatOpen && (
@@ -184,10 +170,10 @@ function LanguageButton() {
 }
 
 function MotionButton() {
-  const { reduceMotion, t } = useAppView();
+  const { reduceMotion } = useAppView();
   const toggleMotion = useMotionToggle();
   return (
-    <button type="button" className="icon-button" aria-pressed={!reduceMotion} onClick={toggleMotion} aria-label={t("motion")}
+    <button type="button" className="icon-button" aria-pressed={!reduceMotion} onClick={toggleMotion} aria-label={m["app.animations"]()}
       data-tooltip={reduceMotion ? m["app.fx_title_off"]() : m["app.fx_title_on"]()}>
       {reduceMotion ? <ZapOff size={18} /> : <Sparkles size={18} />}
     </button>

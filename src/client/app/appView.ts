@@ -1,10 +1,13 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
+import { m } from "../../paraglide/messages";
 import type { GameView } from "../../shared/engine";
 import { classifyLog, renderLogTokens } from "../lib/logFormat";
 import { useAudioSettings, useScoreMood, useTapSound } from "./hooks/useAudioSettings";
 import { useChat } from "./hooks/useChat";
 import { useGyro } from "./hooks/useGyro";
 import { useHeaderMenus } from "./hooks/useHeaderMenus";
+import { useTooltipDismiss } from "./hooks/useTooltipDismiss";
+import { useDocumentTitle } from "./hooks/useDocumentTitle";
 import { useLanguage } from "./hooks/useLanguage";
 import { useLeaveTable } from "./hooks/useLeaveTable";
 import { useLiveMedia, useMediaToggles } from "./hooks/useLiveMedia";
@@ -59,7 +62,7 @@ export function useAppViewModel() {
   const fxRef = useFxEngine(table, reduceMotion, live);
   useScoreMood(table, myId);
   useTapSound(live);
-  const gyro = useGyro({ live, table, reduceMotion, soloReformation: form.soloReformation, showToast });
+  const gyro = useGyro({ table, reduceMotion, soloReformation: form.soloReformation, showToast });
   const publicRooms = usePublicRooms(table.screen, form.setupTab);
   const { media, ensureLiveMedia, disconnectMedia } = useLiveMedia({ live, roomId, livekitEnabled: room.livekitEnabled, showToast });
   const impact = useTableEffects({ table, tableActions, prevGameRef, fxRef, myId, reduceMotion, live });
@@ -85,6 +88,8 @@ export function useAppViewModel() {
   useAutoPass({ enabled: autoPassChallenge, table, room, sendRoom, runSoloStep });
   useTurnPrompt(table, turn.needsMyInput, tableActions, live);
   const menus = useHeaderMenus(room.chatOpen, roomActions.setChatOpen);
+  useTooltipDismiss();
+  useDocumentTitle(table.screen, language.lang);
 
   const sendReaction = useCallback((emoji: string) => {
     if (roomId) sendRoom("reaction", { emoji });
@@ -93,7 +98,10 @@ export function useAppViewModel() {
 
   const copyInviteLink = useCallback(() => {
     const value = roomId ? `${location.origin}${appBasePath()}?room=${encodeURIComponent(roomId)}` : location.href;
-    navigator.clipboard?.writeText(value).then(() => showToast(t("copied"), false)).catch(() => showToast(value, false));
+    // Insecure pages have no clipboard, and a browser can refuse the write.
+    const failed = () => showToast(m["app.copy_failed"]({ link: value }));
+    if (navigator.clipboard) navigator.clipboard.writeText(value).then(() => showToast(t("copied"), false), failed);
+    else failed();
   }, [roomId, showToast, t]);
 
   const chronicleItems = useMemo(() => {

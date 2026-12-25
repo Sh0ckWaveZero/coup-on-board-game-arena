@@ -1,59 +1,13 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Pause, Play, RotateCcw, Volume2, X } from "lucide-react";
-import { setBgmDuck, unlockAudio } from "../../audio/audio";
 import { createPortal } from "react-dom";
-import { ALL_ROLE_IDS, type Lang } from "../../../shared/engine";
+import type { Lang } from "../../../shared/engine";
 import { FactionCard, RoleCard, TreasuryReserveCard } from "../../components/RoleCard";
 import { ModalDialog } from "../../components/ModalDialog";
 import { m } from "../../../paraglide/messages";
-
-import rulesEnAudioAsset from "../../assets/rules-en.mp3";
-import rulesThAudioAsset from "../../assets/rules-th.mp3";
-
-const rulesAudioUrls: Record<Lang, string> = {
-  th: new URL(rulesThAudioAsset, import.meta.url).href,
-  en: new URL(rulesEnAudioAsset, import.meta.url).href,
-};
-
-type ChapterId = "overview" | "actions" | "bluff" | "prove" | "block" | "factions" | "reserve" | "inquisitor";
-
-interface RuleChapter {
-  id: ChapterId;
-  ruleNumbers: readonly string[];
-  startSec: number;
-  endSec: number;
-}
+import { formatClock, GUIDE_CARDS, ROLE_CUES, type ChapterId, type RoleCue } from "./narration";
+import { useRulesGuide, useRulesNarration, type NarrationState } from "./useRulesNarration";
 
 interface RuleItem { num: string; title: string; body: string }
-
-const RULES_TRACKS: Record<Lang, { classicEndSec: number; chapters: readonly RuleChapter[] }> = {
-  th: {
-    classicEndSec: 150.66,
-    chapters: [
-      { id: "overview", ruleNumbers: [], startSec: 0, endSec: 25.02 },
-      { id: "actions", ruleNumbers: ["01"], startSec: 25.02, endSec: 77.55 },
-      { id: "bluff", ruleNumbers: ["02"], startSec: 77.55, endSec: 97.14 },
-      { id: "prove", ruleNumbers: ["03"], startSec: 97.14, endSec: 118.09 },
-      { id: "block", ruleNumbers: ["04"], startSec: 118.09, endSec: 150.66 },
-      { id: "factions", ruleNumbers: ["05"], startSec: 150.66, endSec: 171.55 },
-      { id: "reserve", ruleNumbers: ["06"], startSec: 171.55, endSec: 194.94 },
-      { id: "inquisitor", ruleNumbers: ["07"], startSec: 194.94, endSec: 206.3 },
-    ],
-  },
-  en: {
-    classicEndSec: 107.73,
-    chapters: [
-      { id: "overview", ruleNumbers: [], startSec: 0, endSec: 17.71 },
-      { id: "actions", ruleNumbers: ["01"], startSec: 17.71, endSec: 58.1 },
-      { id: "bluff", ruleNumbers: ["02"], startSec: 58.1, endSec: 70.27 },
-      { id: "prove", ruleNumbers: ["03"], startSec: 70.27, endSec: 86.7 },
-      { id: "block", ruleNumbers: ["04"], startSec: 86.7, endSec: 107.73 },
-      { id: "factions", ruleNumbers: ["05"], startSec: 107.73, endSec: 124.49 },
-      { id: "reserve", ruleNumbers: ["06"], startSec: 124.49, endSec: 142.93 },
-      { id: "inquisitor", ruleNumbers: ["07"], startSec: 142.93, endSec: 152.58 },
-    ],
-  },
-};
 
 const CHAPTER_TITLES: Record<ChapterId, () => string> = {
   overview: m["rules.chapter_overview"],
@@ -66,61 +20,12 @@ const CHAPTER_TITLES: Record<ChapterId, () => string> = {
   inquisitor: m["rules.chapter_inquisitor"],
 };
 
-const PLAYBACK_RATES = [1, 1.2, 1.35] as const;
-
-function formatClock(seconds: number): string {
-  const safe = Math.max(0, Math.floor(seconds));
-  const mins = Math.floor(safe / 60);
-  const secs = safe % 60;
-  return `${mins}:${String(secs).padStart(2, "0")}`;
-}
-
 interface RulesModalProps {
   lang: Lang;
   showReformationRules: boolean;
   closeLabel: string;
   onClose: () => void;
 }
-
-// Seconds in the original rules recordings. The same character can recur in different chapters.
-const GUIDE_CARDS = [...ALL_ROLE_IDS, "loyalist", "reformist", "reserve"] as const;
-type RoleCue = readonly [start: number, end: number, role: (typeof GUIDE_CARDS)[number]];
-const ROLE_CUES: Record<Lang, readonly RoleCue[]> = {
-  th: [
-    [41.1, 43.2, "duke"],
-    [60, 62.95, "duke"],
-    [62.95, 67.25, "assassin"],
-    [67.25, 71.4, "captain"],
-    [71.4, 77.55, "ambassador"],
-    [123, 127, "duke"],
-    [130.65, 133, "contessa"],
-    [135.85, 136.95, "captain"],
-    [136.95, 139.5, "ambassador"],
-    [155, 179.1, "loyalist"],
-    [159, 179.1, "reformist"],
-    [179.1, 182.65, "reserve"],
-    [182.65, 194.94, "duke"],
-    [194.94, 206.3, "inquisitor"],
-    [197.25, 198.85, "ambassador"],
-  ],
-  en: [
-    [28.55, 30.25, "duke"],
-    [44.75, 47.05, "duke"],
-    [47.05, 50.4, "assassin"],
-    [50.4, 53.85, "captain"],
-    [53.85, 58.1, "ambassador"],
-    [90, 92, "duke"],
-    [94, 96, "contessa"],
-    [96.4, 97.2, "captain"],
-    [97.2, 99, "ambassador"],
-    [111.25, 130.5, "loyalist"],
-    [114.3, 130.5, "reformist"],
-    [130.5, 134.65, "reserve"],
-    [134.65, 142.93, "duke"],
-    [143.6, 152.58, "inquisitor"],
-    [145.3, 146.65, "ambassador"],
-  ],
-};
 
 function GuideCard({ role, lang, active = true }: { role: RoleCue[2]; lang: Lang; active?: boolean }) {
   if (role === "reserve") return <TreasuryReserveCard coins={null} lang={lang} active={active} />;
@@ -180,249 +85,6 @@ function getRuleItems(showReformationRules: boolean): RuleItem[] {
       { num: "07", title: "Inquisitor", body: m["rules.item_07_body"]() },
     ] : []),
   ];
-}
-
-interface NarrationState {
-  visibleChapters: readonly RuleChapter[];
-  maxDuration: number;
-  activeChapter: RuleChapter | null;
-  playing: boolean;
-  loading: boolean;
-  currentTime: number;
-  playbackRate: number;
-  audioError: boolean;
-  stopNarration: () => void;
-  togglePlay: () => void;
-  playFrom: (startSec: number) => void;
-  playRuleCard: (ruleNum: string) => void;
-  changePlaybackRate: () => void;
-  seekTo: (seconds: number) => void;
-}
-
-function useRulesNarration(lang: Lang, showReformationRules: boolean): NarrationState {
-  const track = RULES_TRACKS[lang];
-  const audioUrl = rulesAudioUrls[lang];
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const trackUrlRef = useRef(audioUrl);
-  const reformationRef = useRef(showReformationRules);
-  const classicEndRef = useRef(track.classicEndSec);
-  useLayoutEffect(() => {
-    trackUrlRef.current = audioUrl;
-    reformationRef.current = showReformationRules;
-    classicEndRef.current = track.classicEndSec;
-  });
-  const [playing, setPlaying] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [rateIdx, setRateIdx] = useState(0);
-  const [audioError, setAudioError] = useState(false);
-
-  const visibleChapters = useMemo(
-    () => (showReformationRules ? track.chapters : track.chapters.filter((chapter) => chapter.startSec < track.classicEndSec)),
-    [showReformationRules, track],
-  );
-  const maxDuration = showReformationRules
-    ? track.chapters[track.chapters.length - 1].endSec
-    : track.classicEndSec;
-  const playbackRate = PLAYBACK_RATES[rateIdx];
-
-  const activeChapter = useMemo(() => {
-    if (!playing && currentTime <= 0.05) return null;
-    return (
-      visibleChapters.find((ch) => currentTime >= ch.startSec && currentTime < ch.endSec) ??
-      visibleChapters[visibleChapters.length - 1]
-    );
-  }, [playing, currentTime, visibleChapters]);
-
-  const stopNarration = useCallback(() => {
-    const audio = audioRef.current;
-    if (audio) {
-      audio.pause();
-    }
-    setPlaying(false);
-    setLoading(false);
-    setBgmDuck(false);
-  }, []);
-
-  const disposerRef = useRef<(() => void) | null>(null);
-
-  const ensureAudio = useCallback((): HTMLAudioElement => {
-    if (audioRef.current) return audioRef.current;
-    const audio = new Audio(trackUrlRef.current);
-    audio.preload = "none";
-    audio.volume = 1;
-    const onWaiting = () => setLoading(true);
-    const onCanPlay = () => setLoading(false);
-    const onPlaying = () => {
-      setLoading(false);
-      setPlaying(true);
-      setBgmDuck(true);
-    };
-    const onPause = () => {
-      setPlaying(false);
-      setLoading(false);
-      setBgmDuck(false);
-    };
-    const onEnded = () => {
-      setPlaying(false);
-      setLoading(false);
-      setCurrentTime(0);
-      setBgmDuck(false);
-    };
-    const onError = () => {
-      setAudioError(true);
-      setPlaying(false);
-      setLoading(false);
-      setBgmDuck(false);
-    };
-    const onTimeUpdate = () => {
-      if (!reformationRef.current && audio.currentTime >= classicEndRef.current) {
-        audio.pause();
-        audio.currentTime = 0;
-        setCurrentTime(0);
-        return;
-      }
-      setCurrentTime(audio.currentTime);
-    };
-    audio.addEventListener("waiting", onWaiting);
-    audio.addEventListener("canplay", onCanPlay);
-    audio.addEventListener("playing", onPlaying);
-    audio.addEventListener("pause", onPause);
-    audio.addEventListener("ended", onEnded);
-    audio.addEventListener("error", onError);
-    audio.addEventListener("timeupdate", onTimeUpdate);
-    audioRef.current = audio;
-    disposerRef.current = () => {
-      audio.pause();
-      audio.removeEventListener("waiting", onWaiting);
-      audio.removeEventListener("canplay", onCanPlay);
-      audio.removeEventListener("playing", onPlaying);
-      audio.removeEventListener("pause", onPause);
-      audio.removeEventListener("ended", onEnded);
-      audio.removeEventListener("error", onError);
-      audio.removeEventListener("timeupdate", onTimeUpdate);
-    };
-    return audio;
-  }, []);
-
-  useEffect(() => () => disposerRef.current?.(), []);
-
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    audio.playbackRate = playbackRate;
-  }, [playbackRate]);
-
-  useEffect(() => {
-    return () => {
-      const audio = audioRef.current;
-      if (audio) {
-        audio.pause();
-        audio.removeAttribute("src");
-        audio.load();
-        audioRef.current = null;
-      }
-      setBgmDuck(false);
-    };
-  }, []);
-
-  const requestedTime = useRef(0);
-  const playFrom = useCallback((startSec: number) => {
-    unlockAudio();
-    setAudioError(false);
-    const audio = ensureAudio();
-    audio.playbackRate = playbackRate;
-    const clamped = Math.max(0, Math.min(maxDuration - 0.5, startSec));
-    requestedTime.current = clamped;
-    const startPlay = () => {
-      try {
-        audio.currentTime = clamped;
-        setCurrentTime(clamped);
-      } catch {}
-      setLoading(true);
-      void audio.play().catch(() => {
-        setLoading(false);
-        setPlaying(false);
-        setBgmDuck(false);
-      });
-    };
-    if (audio.readyState >= 1) {
-      startPlay();
-    } else {
-      const onMeta = () => {
-        audio.removeEventListener("loadedmetadata", onMeta);
-        try {
-          audio.currentTime = requestedTime.current;
-          setCurrentTime(requestedTime.current);
-        } catch {}
-      };
-      audio.addEventListener("loadedmetadata", onMeta);
-      setLoading(true);
-      void audio.play().then(() => {
-        if (requestedTime.current > 0.2 && Math.abs(audio.currentTime - requestedTime.current) > 0.8) {
-          try {
-            audio.currentTime = requestedTime.current;
-            setCurrentTime(requestedTime.current);
-          } catch {}
-        }
-      }).catch(() => {
-        audio.removeEventListener("loadedmetadata", onMeta);
-        setLoading(false);
-        setPlaying(false);
-        setBgmDuck(false);
-      });
-    }
-  }, [ensureAudio, maxDuration, playbackRate]);
-
-  const togglePlay = useCallback(() => {
-    const audio = audioRef.current;
-    if (audio && !audio.paused) {
-      stopNarration();
-      return;
-    }
-    const resumeAt = currentTime > 0.5 && currentTime < maxDuration - 1 ? currentTime : 0;
-    playFrom(resumeAt);
-  }, [currentTime, maxDuration, playFrom, stopNarration]);
-
-  const changePlaybackRate = useCallback(() => {
-    setRateIdx((index) => (index + 1) % PLAYBACK_RATES.length);
-  }, []);
-
-  const playRuleCard = useCallback((ruleNum: string) => {
-    const chapter = visibleChapters.find((ch) => ch.ruleNumbers.includes(ruleNum));
-    if (!chapter) return;
-    if (playing && activeChapter?.id === chapter.id) {
-      stopNarration();
-      return;
-    }
-    playFrom(chapter.startSec);
-  }, [visibleChapters, playing, activeChapter, stopNarration, playFrom]);
-
-  const seekTo = useCallback((seconds: number) => {
-    requestedTime.current = seconds;
-    setCurrentTime(seconds);
-    const audio = ensureAudio();
-    try {
-      audio.currentTime = seconds;
-    } catch {}
-  }, [ensureAudio]);
-
-  return {
-    visibleChapters,
-    maxDuration,
-    activeChapter,
-    playing,
-    loading,
-    currentTime,
-    playbackRate,
-    audioError,
-    stopNarration,
-    togglePlay,
-    playFrom,
-    playRuleCard,
-    changePlaybackRate,
-    seekTo,
-  };
 }
 
 function narrationButtonLabel(loading: boolean, playing: boolean, currentTime: number): string {
@@ -488,10 +150,11 @@ function RulesAudioBar({ lang, narration }: { lang: Lang; narration: NarrationSt
         step={0.25}
         value={Math.min(maxDuration, currentTime)}
         aria-label={m["rules.narration_timeline"]()}
+        aria-valuetext={m["rules.time_of"]({ current: formatClock(Math.min(maxDuration, currentTime)), total: formatClock(maxDuration) })}
         onChange={(event) => seekTo(Number(event.target.value))}
       />
       <NarrationChapters lang={lang} narration={narration} />
-      {audioError && <p className="rules-audio-error">{m["rules.audio_error"]()}</p>}
+      {audioError && <p className="rules-audio-error" role="alert">{m["rules.audio_error"]()}</p>}
     </section>
   );
 }
@@ -512,24 +175,13 @@ export function GalleryGuide({ lang, expanded }: { lang: Lang; expanded: boolean
 }
 
 export function RulesModal({ lang, showReformationRules: initialExpansion, closeLabel, onClose }: RulesModalProps) {
-  const [showReformationRules, setGuideMode] = useState(initialExpansion);
-  const narration = useRulesNarration(lang, showReformationRules);
+  const { narration, showReformationRules, selectGuide, playReformationOnly, close } = useRulesGuide(lang, initialExpansion, onClose);
   const ruleItems = getRuleItems(showReformationRules);
   const activeRule = narration.activeChapter?.ruleNumbers[0];
-  const selectGuide = (expanded: boolean) => {
-    if (expanded === showReformationRules) return;
-    narration.stopNarration();
-    narration.seekTo(0);
-    setGuideMode(expanded);
-  };
-  const handleClose = useCallback(() => {
-    narration.stopNarration();
-    onClose();
-  }, [narration.stopNarration, onClose]);
 
   return (
-    <ModalDialog className="card-dialog-modal rules-modal is-entering" labelledBy="rules-modal-title" onDismiss={handleClose}>
-      <button type="button" className="card-viewer__close" onClick={handleClose} aria-label={closeLabel}><X size={20} /></button>
+    <ModalDialog className="card-dialog-modal rules-modal is-entering" labelledBy="rules-modal-title" onDismiss={close}>
+      <button type="button" className="card-viewer__close" onClick={close} aria-label={closeLabel}><X size={20} /></button>
       {(narration.playing || narration.currentTime > 0) && <NarratedRoles lang={lang} seconds={narration.playing ? narration.currentTime : -1} />}
       <section className="rule-sheet">
         <p className="eyebrow">{m["rules.eyebrow"]()}</p>
@@ -539,7 +191,7 @@ export function RulesModal({ lang, showReformationRules: initialExpansion, close
           <button type="button" className={`choice-pill${showReformationRules ? "" : " is-selected"}`} aria-pressed={!showReformationRules} onClick={() => selectGuide(false)}>Classic</button>
           <button type="button" className={`choice-pill${showReformationRules ? " is-selected" : ""}`} aria-pressed={showReformationRules} onClick={() => selectGuide(true)}>Reformation</button>
           {showReformationRules && (
-            <button type="button" className="choice-pill" onClick={() => narration.playFrom(RULES_TRACKS[lang].classicEndSec)}>
+            <button type="button" className="choice-pill" onClick={playReformationOnly}>
               <Play size={14} /> {m["rules.reformation_only"]()}
             </button>
           )}

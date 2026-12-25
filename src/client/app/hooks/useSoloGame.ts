@@ -147,7 +147,7 @@ export function useSoloGame({
     const starter = defs[starterIdx] ?? defs[0];
     const shuffleStyle = drawStoredShuffle(shuffleSetting);
     const seated = seatOrder
-      ? [...defs].sort((a, b) => seatOrder.indexOf(a.id) - seatOrder.indexOf(b.id))
+      ? defs.toSorted((a, b) => seatOrder.indexOf(a.id) - seatOrder.indexOf(b.id))
       : shuffleSeats(defs);
     const eng = createGame(seated, starter.id, undefined, { reformation: soloReformation, botDifficulty: soloBotDifficulty, shuffleStyle });
     engineRef.current = eng;

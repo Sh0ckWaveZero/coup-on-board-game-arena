@@ -1,8 +1,8 @@
-import { useEffect, useRef } from "react";
 import { Mic, MicOff, Video, VideoOff } from "lucide-react";
 import { TEXT, type Lang } from "../../../shared/engine";
 import type { MediaSnapshot } from "./live-media";
 import { m } from "../../../paraglide/messages";
+import { hasLiveTrack, useStreamPlayback } from "./useStreamPlayback";
 
 export interface MediaPlayerInfo {
   id: string;
@@ -10,60 +10,8 @@ export interface MediaPlayerInfo {
   connected?: boolean;
 }
 
-function hasLiveTrack(stream: MediaStream | undefined, kind: "audio" | "video") {
-  return Boolean(stream?.getTracks().some((track) => track.kind === kind && track.readyState === "live" && track.enabled));
-}
-
-let sharedAudioContext: AudioContext | undefined;
-
-function getSharedAudioContext() {
-  sharedAudioContext ??= new AudioContext();
-  return sharedAudioContext;
-}
-
-function useRemoteAudio(stream: MediaStream, self: boolean) {
-  const trackIds = stream.getAudioTracks()
-    .filter((track) => track.readyState === "live" && track.enabled)
-    .map((track) => track.id)
-    .join(":");
-
-  useEffect(() => {
-    if (self || !trackIds) return;
-    const audioTracks = stream.getAudioTracks().filter((track) => track.readyState === "live" && track.enabled);
-    if (!audioTracks.length) return;
-    const context = getSharedAudioContext();
-    const audioStream = new MediaStream(audioTracks);
-    const source = context.createMediaStreamSource(audioStream);
-    source.connect(context.destination);
-    const resumeAfterInteraction = () => {
-      void context.resume().catch(() => {});
-    };
-    document.addEventListener("pointerdown", resumeAfterInteraction);
-    document.addEventListener("keydown", resumeAfterInteraction);
-    void context.resume().catch(() => {});
-    return () => {
-      source.disconnect();
-      document.removeEventListener("pointerdown", resumeAfterInteraction);
-      document.removeEventListener("keydown", resumeAfterInteraction);
-    };
-  }, [stream, self, trackIds]);
-}
-
-function StreamElement({ stream, self }: { stream: MediaStream; self: boolean }) {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const hasVideo = hasLiveTrack(stream, "video");
-  useRemoteAudio(stream, self);
-
-  useEffect(() => {
-    const element = videoRef.current;
-    if (!element) return;
-    element.srcObject = stream;
-    void element.play().catch(() => {});
-    return () => {
-      if (element.srcObject === stream) element.srcObject = null;
-    };
-  }, [stream, hasVideo]);
-
+function StreamElement({ stream, self, name = "" }: { stream: MediaStream; self: boolean; name?: string }) {
+  const { videoRef, hasVideo } = useStreamPlayback(stream, self);
   return (
     <video
       ref={videoRef}
@@ -72,7 +20,7 @@ function StreamElement({ stream, self }: { stream: MediaStream; self: boolean })
       playsInline
       muted
       disablePictureInPicture
-      aria-label={hasVideo ? "Participant video" : undefined}
+      aria-label={hasVideo ? m["app.participant_video"]({ name }) : undefined}
     />
   );
 }
@@ -148,7 +96,7 @@ function MediaTile({
   return (
     <article className={`media-tile${self ? " is-self" : ""}${hasVideo ? " has-video" : ""}${isSpeaking ? " is-speaking" : ""}`}>
       <div className="media-tile__screen">
-        {stream && <StreamElement stream={stream} self={self} />}
+        {stream && <StreamElement stream={stream} self={self} name={player.name} />}
         {!hasVideo && (
           <div className="media-avatar">
             <span>{initials(player.name)}</span>
@@ -200,7 +148,7 @@ function VoiceStrip({ players, myId, media, lang }: {
   const t = (key: string) => TEXT[lang][key] ?? TEXT.en[key] ?? key;
 
   return (
-    <div className="media-voice-strip" aria-label={t("mediaTitle")}>
+    <div className="media-voice-strip" role="group" aria-label={t("mediaTitle")}>
       {voicePlayers.map((player) => {
         const self = player.id === myId;
         const isSpeaking = media.speaking.has(player.id);

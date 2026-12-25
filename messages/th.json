@@ -6,6 +6,13 @@
     "reload_page": "โหลดหน้าเว็บใหม่"
   },
   "app": {
+    "animations": "ภาพเคลื่อนไหว",
+    "make_host_named": "ให้ {name} เป็นโฮสต์",
+    "remove_player_named": "นำ {name} ออกจากห้อง",
+    "participant_video": "วิดีโอของ {name}",
+    "document_title": "COUP — ราชสำนักแห่งเถ้าถ่าน (Court of Ashes)",
+    "title_lobby": "ห้องรอ",
+    "title_game": "กำลังเล่น",
     "add_bot": "เพิ่มบอทเข้าห้อง",
     "afk_eyebrow": "โหมด AFK อัตโนมัติ",
     "afk_notice": "บอทกำลังควบคุมแทนคุณชั่วคราว กดปุ่มเพื่อกลับมาเล่นด้วยตนเองได้ทันที",
@@ -34,6 +41,8 @@
     "chat_message": "ข้อความแชต",
     "chat_placeholder": "พิมพ์ข้อความไม่เกิน 140 ตัวอักษร",
     "chat_spectator_tag": "ผู้ชม",
+    "dismiss_message": "ปิดข้อความ",
+    "player_reacted": "{name} ส่งอีโมจิ {emoji}",
     "choose_game_mode": "เลือกโหมดเกม",
     "chronicle": "บันทึก",
     "chronicle_eyebrow": "บันทึก",
@@ -45,6 +54,7 @@
     "collection_title": "ไพ่แห่งราชสำนัก",
     "confirm_leave_match": "จบเกมปัจจุบันและกลับหน้าหลักหรือไม่",
     "confirm_leave_room": "ออกจากห้องและกลับหน้าหลักหรือไม่",
+    "copy_failed": "คัดลอกลิงก์ไม่สำเร็จ คัดลอกจากตรงนี้แทน: {link}",
     "court_victor": "ผู้ชนะแห่งราชสำนัก",
     "cover_title": "ราชสำนักแห่งเถ้าถ่าน",
     "create_public_room": "สร้างห้องสาธารณะ",
@@ -303,6 +313,7 @@
     "challenge_pass_result": "ผ่าน: คำกล่าวอ้างจะมีผล หากไม่มีผู้เล่นอื่นท้าทาย"
   },
   "rules": {
+    "time_of": "{current} จาก {total}",
     "chapter_overview": "ภาพรวม & เป้าหมาย",
     "chapter_actions": "01 · การกระทำ & บทบาท",
     "chapter_bluff": "02 · บลัฟและท้าทาย",

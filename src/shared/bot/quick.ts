@@ -122,7 +122,7 @@ export function quickAction(game: GameState, actorId: string, belief: Belief, rn
     // The table is the same for every rival, so the unseen copies are counted once for the whole comparison.
     const unseen = unseenCounts(game, actor);
     const guarded = (rival: PlayerState) => hasRoleProb(game, actor, rival, ROLE_ID.contessa, belief, unseen);
-    const leastGuarded = [...influence].sort((a, b) => guarded(a) - guarded(b));
+    const leastGuarded = influence.toSorted((a, b) => guarded(a) - guarded(b));
     return { id: "assassinate", targetId: leastGuarded[0].id };
   }
   if (has(ROLE_ID.duke) && chance(rng, HABIT.taxHolding)) return { id: "taxes" };
@@ -187,7 +187,7 @@ export function quickExchange(game: GameState, actorId: string): ExchangeSelecti
   const kept = hidden(me).map((card) => card.role);
   const pool = [...kept, ...(game.pending?.draw ?? [])];
   if (!kept.length || pool.length < kept.length) return null;
-  const sorted = [...pool].sort((a, b) => roleValue(b, game, me) - roleValue(a, game, me));
+  const sorted = pool.toSorted((a, b) => roleValue(b, game, me) - roleValue(a, game, me));
   const copies = new Map<RoleId, number>();
   for (const role of sorted) copies.set(role, (copies.get(role) ?? 0) + 1);
   const used = new Map<RoleId, number>();

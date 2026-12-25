@@ -19,8 +19,8 @@ function SoloPlayerSettings() {
   return (
     <div className="solo-pickers">
       <div className="field-group">
-        <span className="field-label">{t("players")}</span>
-        <div className="choice-pills" role="group">
+        <span id="solo-players-label" className="field-label">{t("players")}</span>
+        <div className="choice-pills" role="group" aria-labelledby="solo-players-label">
           {Array.from({ length: 9 }, (_, i) => i + 2).map((n) => (
             <ChoicePill
               key={n}
@@ -33,8 +33,8 @@ function SoloPlayerSettings() {
         </div>
       </div>
       <div className="field-group">
-        <span className="field-label">{t("firstTurn")}</span>
-        <div className="choice-pills" role="group">
+        <span id="solo-first-turn-label" className="field-label">{t("firstTurn")}</span>
+        <div className="choice-pills" role="group" aria-labelledby="solo-first-turn-label">
           <ChoicePill selected={firstSeat === -1} onClick={() => { setFirstSeat(-1); }}>
             {m["app.random"]()}
           </ChoicePill>
@@ -59,7 +59,6 @@ function SoloExpansionSettings() {
           <ChoicePill
             key={String(enabled)}
             selected={soloReformation === enabled}
-            aria-pressed={soloReformation === enabled}
             onClick={() => setSoloReformation(enabled)}
           >
             {enabled ? "Reformation" : "Classic"}
@@ -87,8 +86,8 @@ function SoloBotSettings() {
   return (
     <div className="form-row solo-ai-row">
       <div className="field-group">
-        <span className="field-label">{m["app.bot_ai"]()}</span>
-        <div className="choice-pills" role="group">
+        <span id="solo-bot-ai-label" className="field-label">{m["app.bot_ai"]()}</span>
+        <div className="choice-pills" role="group" aria-labelledby="solo-bot-ai-label">
           <ChoicePill selected={soloBotDifficulty === "normal"} onClick={() => setSoloBotDifficulty("normal")}>
             {m["app.bot_standard"]()}
           </ChoicePill>
@@ -98,8 +97,8 @@ function SoloBotSettings() {
         </div>
       </div>
       <div className="field-group">
-        <span className="field-label">{m["app.bot_speed"]()}</span>
-        <div className="choice-pills" role="group">
+        <span id="solo-bot-speed-label" className="field-label">{m["app.bot_speed"]()}</span>
+        <div className="choice-pills" role="group" aria-labelledby="solo-bot-speed-label">
           <ChoicePill selected={!soloFastBots} onClick={() => setSoloFastBots(false)}>
             {m["app.bot_speed_normal"]()}
           </ChoicePill>

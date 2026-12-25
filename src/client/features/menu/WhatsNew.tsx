@@ -1,7 +1,7 @@
 import { version } from "../../../../package.json";
-import { useState } from "react";
 import { m } from "../../../paraglide/messages";
 import { ModalDialog } from "../../components/ModalDialog";
+import { useReleaseDialog } from "./useReleaseDialog";
 
 type Copy = () => string;
 type Release = { version: string; items: Copy[]; note: Copy };
@@ -31,15 +31,9 @@ export const RELEASES: Release[] = [
 ];
 
 export function WhatsNew() {
-  const [open, setOpen] = useState(false);
-  const [shown, setShown] = useState(version);
+  const { open, shown, setShown, openDialog, close } = useReleaseDialog(version);
   const title = m["whats_new.title"]();
   const release = RELEASES.find((entry) => entry.version === shown) ?? RELEASES[0];
-  const openDialog = () => {
-    setShown(version);
-    setOpen(true);
-  };
-  const close = () => setOpen(false);
 
   return (
     <>

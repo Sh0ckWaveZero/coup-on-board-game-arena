@@ -4,7 +4,7 @@ import type { FactionId, Lang } from "../../../shared/engine";
 import { holoPointerLeave, holoPointerMove } from "../../components/RoleCard";
 import { factionColor } from "../../lib/theme";
 import { m } from "../../../paraglide/messages";
-import { useQuestionFocus } from "./verdict";
+import { useQuestionFocus } from "./useQuestionFocus";
 
 export function FactionChoice({ lang, reduceMotion, onChooseFaction }: { lang: Lang; reduceMotion: boolean; onChooseFaction: (faction: FactionId) => void }) {
   const heading = useQuestionFocus("faction");

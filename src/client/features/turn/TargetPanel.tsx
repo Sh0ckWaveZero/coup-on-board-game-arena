@@ -41,6 +41,7 @@ export function TargetPanel({ game, lang, effectiveAction: action, rivals, valid
       <h3 className="target-picker__label">{t("target")}</h3>
       <div className="target-pills" role="group" aria-label={t("target")}>
         {rivals.map((rival) => {
+          const faction = rival.faction === "loyalist" ? m["app.faction_loyalist"]() : m["app.faction_reformist"]();
           const left = rival.influence.filter((card) => !card.faceUp).length;
           const picked = rival.id === validTarget;
           return (
@@ -49,7 +50,10 @@ export function TargetPanel({ game, lang, effectiveAction: action, rivals, valid
               aria-pressed={picked} onClick={() => onSelectTarget(rival.id)}>
               {picked && <Check className="target-check" size={18} aria-hidden="true" />}
               <HouseCrest crest={rival.crest} damaged={left < rival.influence.length} winner={false} />
-              <strong>{rival.name} {rival.faction && <span className={`faction-dot faction-dot--${rival.faction}`} title={rival.faction} />}</strong>
+              <strong>
+                {rival.name} {rival.faction && <span className={`faction-dot faction-dot--${rival.faction}`} title={faction} />}
+                {rival.faction && <span className="visually-hidden">{faction}</span>}
+              </strong>
               <small><SunCoin size={17} />{rival.coins} · {left} {t("cardsLeft")}</small>
               {action.id === "steal" && (
                 <small className="target-pill__gain">

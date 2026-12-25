@@ -1,4 +1,4 @@
-import { cardArt } from "../../lib/cardArt";
+import { cardArtSmall } from "../../lib/cardArt";
 import { SunCoin } from "../../components/SunCoin";
 import type { CSSProperties } from "react";
 import { ArrowRight, Eye } from "lucide-react";
@@ -56,7 +56,7 @@ export function TurnHeader({ game, hand, handCoins, isMyAction, effectiveAction,
                   onClick={() => onInspectRole(card.role)}
                   title={`${t("inspectCard")}: ${ROLES[card.role].name}`}
                 >
-                  <img className="turn-modal__thumb" src={cardArt(card.role)} alt="" aria-hidden="true" />
+                  <img className="turn-modal__thumb" src={cardArtSmall(card.role)} alt="" aria-hidden="true" />
                   <span>{ROLES[card.role].name}</span>
                 </button>
               );

@@ -1,9 +1,10 @@
 import { Music2, Play, Shuffle, Volume2, VolumeX } from "lucide-react";
 import { m } from "../../paraglide/messages";
-import { parseShuffleChoice, SHUFFLE_STYLES } from "../../shared/shuffle";
-import { playCue, setBgmEnabled, setSfxVolume } from "../audio/audio";
+import { SHUFFLE_STYLES } from "../../shared/shuffle";
 import { shuffleStyleName } from "../features/deal/ShufflePreview";
 import { useAppView } from "./appView";
+import { useAudioToggles } from "./hooks/useAudioToggles";
+import { closeMenu } from "./hooks/useHeaderMenus";
 
 export function AudioMenu() {
   const { audioMenuRef, muted, bgmEnabled } = useAppView();
@@ -22,26 +23,20 @@ export function AudioMenu() {
 }
 
 function SoundEffectsSetting() {
-  const { muted, setMuted, sfxVolume, setSfxVolumeState } = useAppView();
+  const { muted, sfxVolume, setSfxVolumeState } = useAppView();
+  const { toggleSfx } = useAudioToggles();
   return (
     <>
       <div className="audio-settings__row">
-        <div className="audio-settings__label"><Volume2 size={15} /><span>{m["app.sound_effects"]()}</span></div>
+        <div className="audio-settings__label"><Volume2 size={15} /><span id="sfx-label">{m["app.sound_effects"]()}</span></div>
         <button
           type="button"
           className="audio-settings__toggle"
           data-no-tap
           aria-pressed={!muted}
-          onClick={() => {
-            setMuted((value) => {
-              const next = !value;
-              if (!next) {
-                setSfxVolume(sfxVolume / 100);
-                playCue("tap", false);
-              }
-              return next;
-            });
-          }}
+          id="sfx-toggle"
+          aria-labelledby="sfx-label sfx-toggle"
+          onClick={toggleSfx}
         >
           {muted ? m["app.off"]() : m["app.on"]()}
         </button>
@@ -59,20 +54,19 @@ function SoundEffectsSetting() {
 }
 
 function MusicSetting() {
-  const { bgmEnabled, setBgmOn, bgmVolume, setBgmVolumeState, bgmTheme, setBgmThemeState } = useAppView();
+  const { bgmEnabled, bgmVolume, setBgmVolumeState, bgmTheme, setBgmThemeState } = useAppView();
+  const { toggleBgm } = useAudioToggles();
   return (
     <>
       <div className="audio-settings__row">
-        <div className="audio-settings__label"><Music2 size={15} /><span>{m["app.ambient_music"]()}</span></div>
+        <div className="audio-settings__label"><Music2 size={15} /><span id="bgm-label">{m["app.ambient_music"]()}</span></div>
         <button
           type="button"
           className="audio-settings__toggle"
           aria-pressed={bgmEnabled}
-          onClick={() => {
-            const enabled = !bgmEnabled;
-            setBgmOn(enabled);
-            setBgmEnabled(enabled);
-          }}
+          id="bgm-toggle"
+          aria-labelledby="bgm-label bgm-toggle"
+          onClick={toggleBgm}
         >
           {bgmEnabled ? m["app.on"]() : m["app.off"]()}
         </button>
@@ -118,11 +112,7 @@ function ShuffleSetting() {
         id="shuffle-setting"
         value={!choosesStyle && shuffleSetting !== "off" ? "random" : shuffleSetting}
         aria-describedby={roomId ? "shuffle-setting-note" : undefined}
-        onChange={(event) => {
-          const next = event.target.value === "off" ? "off" : parseShuffleChoice(event.target.value);
-          localStorage.setItem("court-shuffle", next);
-          setShuffleSetting(next);
-        }}
+        onChange={(event) => setShuffleSetting(event.target.value)}
       >
         <option value="random">{!choosesStyle ? m["shuffle.host_choice"]() : m["app.random"]()}</option>
         {choosesStyle && SHUFFLE_STYLES.map((style) => <option key={style} value={style}>{shuffleStyleName(style)}</option>)}
@@ -134,7 +124,7 @@ function ShuffleSetting() {
           className="audio-settings__toggle"
           disabled={reduceMotion || shuffleSetting === "off"}
           onClick={() => {
-            if (audioMenuRef.current) audioMenuRef.current.open = false;
+            closeMenu(audioMenuRef.current);
             setShowShufflePreview(true);
           }}
         >

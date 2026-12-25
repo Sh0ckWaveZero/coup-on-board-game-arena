@@ -1,10 +1,11 @@
-import { useState, type CSSProperties } from "react";
+import type { CSSProperties } from "react";
 import { Shield, Sparkles, Swords, Trash2, Trophy, X } from "lucide-react";
-import { ALL_ROLE_IDS, ROLES, type Lang, type RoleId } from "../../../shared/engine";
+import { ROLES, type Lang, type RoleId } from "../../../shared/engine";
 import type { PlayerStats } from "../../lib/stats";
 import { ModalDialog } from "../../components/ModalDialog";
 import { roleColor } from "../../lib/theme";
 import { m } from "../../../paraglide/messages";
+import { useProfile } from "./useProfile";
 
 function ProfileKpis({ stats, winRate, challengeAcc, bluffRate }: {
   stats: PlayerStats;
@@ -107,15 +108,7 @@ export function ProfileModal({
   onReset: () => void;
   onClose: () => void;
 }) {
-  const [confirmReset, setConfirmReset] = useState(false);
-  const winRate = stats.gamesPlayed > 0 ? Math.round((stats.wins / stats.gamesPlayed) * 100) : 0;
-  const challengeAcc = stats.challengesMade > 0 ? Math.round((stats.challengesWon / stats.challengesMade) * 100) : 0;
-  const bluffRate = stats.bluffsAttempted > 0 ? Math.round((stats.bluffsSurvived / stats.bluffsAttempted) * 100) : 0;
-  const rankedRoles = [...ALL_ROLE_IDS]
-    .map((role) => ({ role, count: stats.roleClaims[role] ?? 0 }))
-    .filter((entry) => entry.count > 0)
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 5);
+  const { winRate, challengeAcc, bluffRate, rankedRoles, confirmReset, setConfirmReset } = useProfile(stats);
 
   return (
     <ModalDialog className="card-dialog-modal profile-modal is-entering" labelledBy="profile-modal-title" layer="top" onDismiss={onClose}>

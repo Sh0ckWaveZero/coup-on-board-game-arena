@@ -3,7 +3,8 @@ import { ArrowRight } from "lucide-react";
 import { ROLES, type ActionId, type GameView, type Lang } from "../../../shared/engine";
 import { roleColor } from "../../lib/theme";
 import { m } from "../../../paraglide/messages";
-import { ClaimTag, DetailsContext, DetailsToggle, useQuestionFocus } from "./verdict";
+import { ClaimTag, DetailsContext, DetailsToggle } from "./verdict";
+import { useQuestionFocus } from "./useQuestionFocus";
 import { type HiddenCard, type TurnAvailableAction } from "./turnModel";
 import { actionTile, actionTiles, courtArtwork } from "./actionArt";
 

@@ -14,13 +14,11 @@ import {
   setStoredGyroEnabled,
   subscribeGyroTilt,
 } from "../../lib/gyro";
-import type { LiveValues } from "./useLiveValues";
 import type { TableState } from "./useTableState";
 import type { ShowToast } from "./useToast";
 
-/** Tilting the phone moves the light on holographic cards. Also owns the inspected card, because opening one asks for permission. */
-export function useGyro({ live, table, reduceMotion, soloReformation, showToast }: {
-  live: LiveValues;
+/** Tilting the phone moves the light on holographic cards. Also owns the inspected card. */
+export function useGyro({ table, reduceMotion, soloReformation, showToast }: {
   table: TableState;
   reduceMotion: boolean;
   /** Changes which cards the setup gallery shows, so the tilt has to pick them up again. */
@@ -32,17 +30,8 @@ export function useGyro({ live, table, reduceMotion, soloReformation, showToast 
   const [gyroGranted, setGyroGranted] = useState<boolean>(() => isGyroGranted());
   const [inspectRole, setInspectRole] = useState<RoleId | null>(null);
 
-  const handleInspectRole = useCallback((role: RoleId) => {
-    if (!live.current.reduceMotion && gyroEnabled && !isGyroGranted() && needsGyroPermission() && isGyroSecure()) {
-      void requestGyroPermission().then((ok) => {
-        if (ok) {
-          setGyroGranted(true);
-          setGyroEnabled(true);
-        }
-      });
-    }
-    setInspectRole(role);
-  }, [gyroEnabled, live]);
+  // Inspecting a card never prompts for motion access; the tilt toggle and the inspect view's unlock button do.
+  const handleInspectRole = useCallback((role: RoleId) => setInspectRole(role), []);
 
   const handleGyroToggle = useCallback(async () => {
     if (!isGyroSecure()) {

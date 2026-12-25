@@ -1,23 +1,27 @@
-import type { CSSProperties } from "react";
+import { Suspense, type CSSProperties } from "react";
+import "./styles/fonts.css";
 import { X } from "lucide-react";
 import { REFORMATION_ROLE_IDS, ROLE_IDS, ROLES } from "../shared/engine";
 import { CardInspectModal } from "./components/CardInspectModal";
 import { ShufflePreview } from "./features/deal/ShufflePreview";
 import { ModalDialog } from "./components/ModalDialog";
-import { ProfileModal } from "./features/profile/ProfileModal";
+import { GameScreen, ProfileModal } from "./app/lazyScreens";
+import { useIdlePrefetch } from "./app/hooks/useIdlePrefetch";
 import { RoleInsignia } from "./components/RoleCard";
 import { RulesModal } from "./features/rules/RulesModal";
 import { resetPlayerStats } from "./lib/stats";
 import { roleColor } from "./lib/theme";
 import { useAppView, AppViewContext, useAppViewModel } from "./app/appView";
+import { Announcements } from "./app/Announcements";
+import { AboveModals } from "./components/AboveModals";
 import { Topbar } from "./app/Topbar";
 import { SetupScreen } from "./features/setup/SetupScreen";
 import { LobbyScreen } from "./features/lobby/LobbyScreen";
-import { GameScreen } from "./features/game/GameScreen";
 import { ChatDrawer } from "./features/chat/ChatDrawer";
 
 export function App() {
   const appView = useAppViewModel();
+  useIdlePrefetch();
   return (
     <AppViewContext.Provider value={appView}>
       <AppContent />
@@ -41,9 +45,10 @@ function AppContent() {
 
       <SetupScreen />
       <LobbyScreen />
-      <GameScreen />
+      <GameRoute />
       <AppDialogs />
       <JoinApprovals />
+      <Announcements />
       <ChatDrawer />
     </>
   );
@@ -64,7 +69,7 @@ function JoinApprovals() {
       )}
 
       {joinRequests.length > 0 && (
-        <div className="join-requests" aria-live="assertive">
+        <AboveModals className="join-requests">
           {joinRequests.map((request) => (
             <section key={request.requestId} className="join-request-card">
               <p><strong>{request.name}</strong> {t("joinAsks")}</p>
@@ -78,10 +83,16 @@ function JoinApprovals() {
               </div>
             </section>
           ))}
-        </div>
+        </AboveModals>
       )}
     </>
   );
+}
+
+/** Asks for the table's code only once there is a table to draw. */
+function GameRoute() {
+  const { screen, game } = useAppView();
+  return screen === "game" && game ? <Suspense fallback={null}><GameScreen /></Suspense> : null;
 }
 
 function AppDialogs() {
@@ -119,13 +130,15 @@ function AppDialogs() {
       )}
 
       {showProfile && (
-        <ProfileModal
-          stats={playerStats}
-          playerName={name.trim()}
-          lang={lang}
-          onReset={() => setPlayerStats(resetPlayerStats())}
-          onClose={() => setShowProfile(false)}
-        />
+        <Suspense fallback={null}>
+          <ProfileModal
+            stats={playerStats}
+            playerName={name.trim()}
+            lang={lang}
+            onReset={() => setPlayerStats(resetPlayerStats())}
+            onClose={() => setShowProfile(false)}
+          />
+        </Suspense>
       )}
 
       {showReference && (
@@ -134,7 +147,7 @@ function AppDialogs() {
               <X size={20} />
             </button>
             <div className="panel-card__heading">
-              <span id="reference-modal-title" className="eyebrow">{t("reference")}</span>
+              <h2 id="reference-modal-title" className="eyebrow">{t("reference")}</h2>
               <span className="reference-count">05</span>
             </div>
             <p className="reference-subtitle">{t("referenceSubtitle")}</p>

@@ -1,83 +1,19 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { m } from "../../../paraglide/messages";
 import { ArrowRight, Eye, Zap } from "lucide-react";
-import { playCue } from "../../audio/audio";
+import { ToastMessage } from "../../components/ToastMessage";
 import { useAppView } from "../../app/appView";
+import { useTabKeys } from "../../app/hooks/useTabKeys";
 import type { SetupTab } from "../../app/model";
 import { CreateModeFields } from "./CreateModeFields";
 import { JoinModeFields } from "./JoinModeFields";
 import { MainMenu } from "../menu/MainMenu";
 import { SoloModeFields } from "./SoloModeFields";
+import { useSetupPages } from "./useSetupPages";
 
 export function SetupScreen() {
   const { screen, reduceMotion, muted } = useAppView();
-  const [page, setPage] = useState<"menu" | "leaving" | "leaving-3d" | "setup">(() =>
-    new URL(location.href).searchParams.has("room") ? "setup" : "menu",
-  );
-  const focusNext = useRef(false);
-  const fireFnRef = useRef<typeof import("../../three/fireTransition3d").runFireTransition | null>(null);
-  const cancelFireRef = useRef<(() => void) | null>(null);
-
-  useEffect(() => {
-    if (screen !== "setup" || page !== "menu" || reduceMotion) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    let cancelled = false;
-    let idleTimer: number | null = null;
-    void import("../../three/fireTransition3d")
-      .then((mod) => {
-        if (cancelled) return;
-        fireFnRef.current = mod.runFireTransition;
-        // Pre-bake seamless FBM noise texture & compile shaders during idle so click has ZERO hitch.
-        idleTimer = window.setTimeout(() => {
-          if (!cancelled) mod.warmFireTransition();
-        }, 120);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-      if (idleTimer !== null) window.clearTimeout(idleTimer);
-    };
-  }, [screen, page, reduceMotion]);
-
-  useEffect(() => () => {
-    cancelFireRef.current?.();
-    cancelFireRef.current = null;
-  }, []);
-
-  useEffect(() => {
-    if (page !== "leaving") return;
-    const timer = window.setTimeout(() => setPage("setup"), 680);
-    return () => window.clearTimeout(timer);
-  }, [page]);
-  useLayoutEffect(() => {
-    if (!focusNext.current || page === "leaving" || page === "leaving-3d") return;
-    focusNext.current = false;
-    document.getElementById("main-content")?.focus({ preventScroll: true });
-    window.scrollTo(0, 0);
-  }, [page]);
+  const { page, start, backToMenu } = useSetupPages(screen === "setup", reduceMotion, muted);
   if (screen !== "setup") return null;
-  const start = (origin?: { x: number; y: number }) => {
-    focusNext.current = true;
-    if (reduceMotion || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      setPage("setup");
-      return;
-    }
-    playCue("fireTransition", muted);
-    const runFire = fireFnRef.current;
-    if (runFire) {
-      setPage("leaving-3d");
-      cancelFireRef.current = runFire({
-        originX: origin?.x,
-        originY: origin?.y,
-        onMidpoint: () => setPage("setup"),
-        onDone: () => {
-          cancelFireRef.current = null;
-        },
-      });
-      return;
-    }
-    setPage("leaving");
-  };
   if (page !== "setup") {
     return (
       <MainMenu
@@ -87,11 +23,12 @@ export function SetupScreen() {
       />
     );
   }
-  return <GameSetup onBack={() => { focusNext.current = true; setPage("menu"); }} />;
+  return <GameSetup onBack={backToMenu} />;
 }
 
 function GameSetup({ onBack }: { onBack: () => void }) {
-  const { setupTab, setSetupTab, playerCount, toast, setToast, setShowRules, t } = useAppView();
+  const { setupTab, setSetupTab, playerCount, setToast, setShowRules, t } = useAppView();
+  const onTabKeyDown = useTabKeys();
   return (
     <main id="main-content" className="page-shell setup-form-shell" tabIndex={-1}>
       <div className="setup-navigation">
@@ -104,12 +41,14 @@ function GameSetup({ onBack }: { onBack: () => void }) {
           <span className="panel-line" />
           <span className="panel-index">{playerCount <= 6 ? 15 : playerCount <= 8 ? 20 : 25} · 05</span>
         </div>
-        <div className="mode-switch" role="tablist" aria-label={t("gameMode")}>
+        <div className="mode-switch" role="tablist" aria-label={t("gameMode")} onKeyDown={onTabKeyDown}>
           {(["solo", "create", "join"] as SetupTab[]).map((tab) => (
             <button
               key={tab}
               type="button"
               role="tab"
+              id={`setup-tab-${tab}`}
+              tabIndex={setupTab === tab ? 0 : -1}
               aria-selected={setupTab === tab}
               onClick={() => { setSetupTab(tab); setToast(null); }}
             >
@@ -118,9 +57,9 @@ function GameSetup({ onBack }: { onBack: () => void }) {
           ))}
         </div>
 
-        <section className="setup-tabpanel" role="tabpanel">
+        <section className="setup-tabpanel" role="tabpanel" aria-labelledby={`setup-tab-${setupTab}`}>
           <SetupForm />
-          {toast && <p role={toast.isError ? "alert" : "status"} className={toast.isError ? "inline-error" : "inline-notice"}>{toast.text}</p>}
+          <ToastMessage />
         </section>
       </section>
     </main>
@@ -136,6 +75,8 @@ function SetupForm() {
         id="playerName"
         maxLength={22}
         autoComplete="nickname"
+        autoCorrect="off"
+        spellCheck={false}
         placeholder={t("namePlaceholder")}
         value={name}
         onChange={(e) => setName(e.target.value)}

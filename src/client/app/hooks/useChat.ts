@@ -64,19 +64,25 @@ export function useChat({ live, room, roomActions, sendRoom }: {
       if (chatLogRef.current) chatLogRef.current.scrollTop = chatLogRef.current.scrollHeight;
     };
     syncViewport();
+    // The keyboard sliding in fires these many times a frame.
+    let frame = 0;
+    const scheduleSync = () => {
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; syncViewport(); });
+    };
     const vv = window.visualViewport;
     if (chatOpen && vv) {
-      vv.addEventListener("resize", syncViewport);
-      vv.addEventListener("scroll", syncViewport);
-      window.addEventListener("resize", syncViewport);
+      vv.addEventListener("resize", scheduleSync);
+      vv.addEventListener("scroll", scheduleSync);
+      window.addEventListener("resize", scheduleSync);
     }
     return () => {
+      cancelAnimationFrame(frame);
       document.documentElement.classList.remove("chat-lock");
       if (vv) {
-        vv.removeEventListener("resize", syncViewport);
-        vv.removeEventListener("scroll", syncViewport);
+        vv.removeEventListener("resize", scheduleSync);
+        vv.removeEventListener("scroll", scheduleSync);
       }
-      window.removeEventListener("resize", syncViewport);
+      window.removeEventListener("resize", scheduleSync);
       if (drawer) {
         drawer.style.bottom = "";
         drawer.style.maxHeight = "";

@@ -1,5 +1,4 @@
 import { coverArt } from "../../lib/cardArt";
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { m } from "../../../paraglide/messages";
 import { ArrowRight, Crown, Smartphone } from "lucide-react";
 import { REFORMATION_ROLE_IDS, ROLE_IDS } from "../../../shared/engine";
@@ -10,6 +9,8 @@ import { RoleCarousel } from "./RoleCarousel";
 import { GalleryGuide } from "../rules/RulesModal";
 import { isGyroSupported, needsGyroPermission } from "../../lib/gyro";
 import { useAppView } from "../../app/appView";
+import { useCoverParallax } from "./useCoverParallax";
+import { useSlidingThumb } from "./useSlidingThumb";
 
 function gyroToggleLabel(gyroGranted: boolean, gyroEnabled: boolean): string {
   if (!gyroGranted && needsGyroPermission()) {
@@ -39,43 +40,10 @@ function SetupGallery() {
   );
 }
 
-/** Classic / Reformation pill on the menu. The selected look is the `.menu-modes::before` thumb; this keeps it pinned
- *  to the pressed button and lets it glide between the two instead of blinking from one to the other. */
+/** Classic / Reformation pill on the menu. The selected look is the `.menu-modes::before` thumb. */
 function CardSetSwitch() {
   const { soloReformation, setSoloReformation } = useAppView();
-  const barRef = useRef<HTMLDivElement>(null);
-  const placedRef = useRef(false);
-
-  // `snap` writes the position with the thumb's transition off, so first paint and resizes never glide in from x = 0.
-  const place = useCallback((snap: boolean) => {
-    const bar = barRef.current;
-    const active = bar?.querySelector<HTMLElement>('[aria-pressed="true"]');
-    if (!bar || !active) return;
-    if (snap) bar.setAttribute("data-snap", "");
-    bar.style.setProperty("--thumb-x", `${active.offsetLeft}px`);
-    bar.style.setProperty("--thumb-w", `${active.offsetWidth}px`);
-    if (snap) {
-      void bar.offsetWidth;
-      bar.removeAttribute("data-snap");
-    }
-  }, []);
-
-  // Window resizes and web-font swaps change the labels' widths, so re-pin without animating.
-  useLayoutEffect(() => {
-    const bar = barRef.current;
-    if (!bar) return;
-    const observer = new ResizeObserver(() => place(true));
-    observer.observe(bar);
-    return () => observer.disconnect();
-  }, [place]);
-
-  // First layout snaps into place (there is nothing to glide from); every later press glides.
-  useLayoutEffect(() => {
-    const snap = !placedRef.current;
-    placedRef.current = true;
-    place(snap);
-  }, [place, soloReformation]);
-
+  const barRef = useSlidingThumb(soloReformation);
   return (
     <div ref={barRef} className="menu-modes" role="group" aria-label={m["app.card_set"]()}>
       <button type="button" aria-pressed={!soloReformation} onClick={() => setSoloReformation(false)}>Classic</button>
@@ -126,65 +94,7 @@ export function MainMenu({
   onStart: (origin?: { x: number; y: number }) => void;
 }) {
   const { lang, t, soloReformation, showRules, setShowRules, reduceMotion } = useAppView();
-  const coverRef = useRef<HTMLElement>(null);
-  const coverArtRef = useRef<HTMLImageElement>(null);
-  const embersRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const el = coverRef.current;
-    const art = coverArtRef.current;
-    const embers = embersRef.current;
-    if (!el || reduceMotion) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce), (hover: none)").matches) return;
-    let raf = 0;
-    let targetX = 0;
-    let targetY = 0;
-    let currentX = 0;
-    let currentY = 0;
-    const portraitQuery = window.matchMedia("(max-aspect-ratio: 6/5)");
-
-    const tick = () => {
-      currentX += (targetX - currentX) * 0.08;
-      currentY += (targetY - currentY) * 0.08;
-      if (portraitQuery.matches) {
-        if (art) art.style.translate = "";
-        if (embers) embers.style.translate = "";
-      } else {
-        if (art) art.style.translate = `${(-currentX * 9).toFixed(2)}px ${(-currentY * 7).toFixed(2)}px`;
-        if (embers) embers.style.translate = `${(-currentX * 16).toFixed(2)}px ${(-currentY * 10).toFixed(2)}px`;
-      }
-      if (Math.abs(targetX - currentX) > 0.001 || Math.abs(targetY - currentY) > 0.001) {
-        raf = requestAnimationFrame(tick);
-      } else {
-        raf = 0;
-      }
-    };
-
-    const onMove = (e: PointerEvent) => {
-      if (e.pointerType === "touch") return;
-      const rect = el.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      targetX = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / rect.width - 0.5) * 2));
-      targetY = Math.max(-1, Math.min(1, ((e.clientY - rect.top) / rect.height - 0.5) * 2));
-      if (!raf) raf = requestAnimationFrame(tick);
-    };
-
-    const onLeave = () => {
-      targetX = 0;
-      targetY = 0;
-      if (!raf) raf = requestAnimationFrame(tick);
-    };
-
-    el.addEventListener("pointermove", onMove, { passive: true });
-    el.addEventListener("pointerleave", onLeave);
-    return () => {
-      el.removeEventListener("pointermove", onMove);
-      el.removeEventListener("pointerleave", onLeave);
-      if (raf) cancelAnimationFrame(raf);
-      if (art) art.style.translate = "";
-      if (embers) embers.style.translate = "";
-    };
-  }, [reduceMotion]);
+  const { coverRef, coverArtRef, embersRef } = useCoverParallax(reduceMotion);
 
   const startFromButton = (e: React.MouseEvent<HTMLButtonElement>) => {
     const r = e.currentTarget.getBoundingClientRect();

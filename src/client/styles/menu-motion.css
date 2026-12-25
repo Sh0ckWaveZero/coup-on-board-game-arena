@@ -40,7 +40,14 @@
     translate: calc(var(--fan-gap) * 0.35) 0;
   }
 
-  .menu-shell .role-carousel__slide:hover,
+  @media (hover: hover) {
+    .menu-shell .role-carousel__slide:hover {
+      translate: 0 -0.75rem;
+      scale: 1.04;
+      z-index: 1;
+    }
+  }
+
   .menu-shell .role-carousel__slide:focus-within,
   .menu-shell .role-carousel__slide:focus-visible {
     translate: 0 -0.75rem;

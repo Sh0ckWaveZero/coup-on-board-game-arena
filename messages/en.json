@@ -6,6 +6,13 @@
     "reload_page": "Reload page"
   },
   "app": {
+    "animations": "Animations",
+    "make_host_named": "Make {name} the host",
+    "remove_player_named": "Remove {name}",
+    "participant_video": "{name}'s video",
+    "document_title": "COUP — Court of Ashes",
+    "title_lobby": "Waiting room",
+    "title_game": "In game",
     "add_bot": "Add bot",
     "afk_eyebrow": "AFK AUTO-BOT ACTIVE",
     "afk_notice": "Auto-Bot is playing for you while AFK. Resume manual control anytime.",
@@ -34,6 +41,8 @@
     "chat_message": "Chat message",
     "chat_placeholder": "Message (up to 140 characters)",
     "chat_spectator_tag": "SPEC",
+    "dismiss_message": "Dismiss message",
+    "player_reacted": "{name} reacted {emoji}",
     "choose_game_mode": "Choose game mode",
     "chronicle": "Chronicle",
     "chronicle_eyebrow": "CHRONICLE",
@@ -45,6 +54,7 @@
     "collection_title": "Cards of the court",
     "confirm_leave_match": "Leave the current match and return to setup?",
     "confirm_leave_room": "Leave this room and return to the setup screen?",
+    "copy_failed": "The link could not be copied. Copy it here: {link}",
     "court_victor": "Court Victor",
     "cover_title": "Court of Ashes",
     "create_public_room": "Create public room",
@@ -303,6 +313,7 @@
     "challenge_pass_result": "Pass: the claim stands if nobody else challenges."
   },
   "rules": {
+    "time_of": "{current} of {total}",
     "chapter_overview": "Overview & Goal",
     "chapter_actions": "01 · Take a turn",
     "chapter_bluff": "02 · Bluff and challenge",

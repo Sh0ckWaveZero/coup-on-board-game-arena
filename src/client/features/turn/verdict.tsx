@@ -1,13 +1,11 @@
-import { cardArt } from "../../lib/cardArt";
+import { useDisclosure } from "../../components/useDisclosure";
+import { portraitImage } from "../../lib/cardArt";
 import { ChronicleBadge } from "../game/ChronicleBadge";
 import { HouseCrest } from "../../components/HouseCrest";
 import {
   createContext,
   useContext,
-  useEffect,
   useId,
-  useRef,
-  useState,
   type CSSProperties,
   type ReactNode,
 } from "react";
@@ -17,6 +15,7 @@ import { RoleCard } from "../../components/RoleCard";
 import { playerColor, roleColor } from "../../lib/theme";
 import { m } from "../../../paraglide/messages";
 import type { HiddenCard } from "./turnModel";
+import { useQuestionFocus } from "./useQuestionFocus";
 import { actionTile, courtArtwork } from "./actionArt";
 
 export function PlayerName({ game, id }: { game: GameView; id: string }) {
@@ -35,13 +34,6 @@ export function DetailsToggle() {
       <AlignLeft size={16} aria-hidden="true" /> {m["turn.details"]()}
     </button>
   );
-}
-
-/** Starts each new question on its heading, so it is read out and Tab goes on to the answers. */
-export function useQuestionFocus(question: string) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus({ preventScroll: true }), [question]);
-  return heading;
 }
 
 /** The frame every answer shares: who is involved, what happened, then the choices. */
@@ -90,7 +82,7 @@ export function RolePortrait({ role, caption = ROLES[role].name, absent = false,
   return (
     <figure className={`verdict-portrait${absent ? " is-absent" : ""}`} style={{ "--role-color": roleColor(role) } as CSSProperties}>
       <div className="verdict-portrait__frame">
-        <img src={cardArt(role)} alt="" />
+        <img {...portraitImage(role)} alt="" />
         <figcaption>{caption}</figcaption>
       </div>
       {held !== undefined && <ClaimTag held={held} roleName={caption} />}
@@ -104,7 +96,7 @@ export function ClaimTag({ held, roleName }: { held: boolean; roleName: string }
 }
 
 export function ClaimStatusLockup({ held, roleName, result = false, labelOverride }: { held: boolean; roleName: string; result?: boolean; labelOverride?: string }) {
-  const [open, setOpen] = useState(false);
+  const { open, toggle, close } = useDisclosure();
   const label = labelOverride ?? (held ? m["turn.claim_held"]() : m["turn.claim_bluff"]());
   const Icon = held ? BadgeCheck : Drama;
   return (
@@ -114,10 +106,10 @@ export function ClaimStatusLockup({ held, roleName, result = false, labelOverrid
         className={`claim-status-mark${held ? " is-held" : " is-bluff"}${result ? " is-result" : ""}`}
         aria-label={`${roleName}: ${label}`}
         aria-expanded={open}
-        onClick={(event) => { event.stopPropagation(); setOpen((current) => !current); }}
+        onClick={(event) => { event.stopPropagation(); toggle(); }}
         // On an action card a double-click declares the action, so the badge must keep it from reaching the card.
         onDoubleClick={(event) => event.stopPropagation()}
-        onBlur={() => setOpen(false)}
+        onBlur={close}
       >
         <Icon size={result ? 26 : 20} strokeWidth={2} aria-hidden="true" />
       </button>
