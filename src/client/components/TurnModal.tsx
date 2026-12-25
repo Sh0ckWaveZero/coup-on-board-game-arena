@@ -999,7 +999,6 @@ function ExchangeResponsePanel({ game, onInspectRole, lang, reduceMotion, muted,
                                         <span className="holo-sheen" aria-hidden="true" />
                                         <span className="holo-glare" aria-hidden="true" />
                                         <span className="deck-back-card__crest"><Crown size={20} /></span>
-                                        <span className="deck-back-card__label">{m["turn.exchange_tap_to_flip"]()}</span>
                                       </span>
                                       <span className="exchange-flip__foot" aria-hidden="true" />
                                     </span>

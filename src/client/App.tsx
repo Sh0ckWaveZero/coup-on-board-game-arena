@@ -4294,23 +4294,25 @@ function PlayerHandPanel({ hand, handCoins, unopenedSlotSet }: PlayerHandPanelPr
                       <div className="hand-cards">
                         {(hand?.influence ?? []).map((card) =>
                           card.role && !card.faceUp && !isWinner && unopenedSlotSet.has(card.index) ? (
-                            <button
-                              key={card.index}
-                              type="button"
-                              className="deck-back-card deck-back-card--hand holo-card"
-                              data-no-tap
-                              onPointerMove={(e) => holoPointerMove(e, reduceMotion)}
-                              onPointerLeave={holoPointerLeave}
-                              onClick={() => {
-                                playCue("reveal", muted);
-                                setUnopenedSlots((cur) => cur.filter((i) => i !== card.index));
-                              }}
-                            >
-                              <span className="holo-sheen" aria-hidden="true" />
-                              <span className="holo-glare" aria-hidden="true" />
-                              <span className="deck-back-card__crest"><Crown size={22} /></span>
-                              <span className="deck-back-card__label">{m["app.new_card_tap_to_flip"]()}</span>
-                            </button>
+                            <div className="hand-flip" key={card.index}>
+                              <button
+                                type="button"
+                                id={`hand-flip-${card.index}`}
+                                className="deck-back-card deck-back-card--hand holo-card"
+                                data-no-tap
+                                onPointerMove={(e) => holoPointerMove(e, reduceMotion)}
+                                onPointerLeave={holoPointerLeave}
+                                onClick={() => {
+                                  playCue("reveal", muted);
+                                  setUnopenedSlots((cur) => cur.filter((i) => i !== card.index));
+                                }}
+                              >
+                                <span className="holo-sheen" aria-hidden="true" />
+                                <span className="holo-glare" aria-hidden="true" />
+                                <span className="deck-back-card__crest"><Crown size={22} /></span>
+                              </button>
+                              <label className="hand-flip__hint" htmlFor={`hand-flip-${card.index}`}>{m["app.new_card_tap_to_flip"]()}</label>
+                            </div>
                           ) : card.role ? (
                             <RoleCard
                               key={card.index}

@@ -243,7 +243,6 @@
     "exchange_keep": "เก็บไว้ ✓ · {role}",
     "exchange_new": "จั่วใหม่ · {role}",
     "exchange_in_hand": "ในมือ · {role}",
-    "exchange_tap_to_flip": "แตะเพื่อพลิกไพ่",
     "exchange_drawn_tag": "ไพ่ที่จั่ว · แตะเปิด",
     "faction_loyalist_sub": "ฝ่ายผู้ภักดี",
     "faction_reformist_sub": "ฝ่ายปฏิรูป",
