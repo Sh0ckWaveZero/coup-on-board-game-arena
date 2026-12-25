@@ -1,6 +1,7 @@
 import { useDisclosure } from "../../components/useDisclosure";
 import { portraitImage } from "../../lib/cardArt";
 import { ChronicleBadge } from "../game/ChronicleBadge";
+import { FactionThumb } from "../../components/FactionBadge";
 import { HouseCrest } from "../../components/HouseCrest";
 import {
   createContext,
@@ -65,6 +66,7 @@ export function VerdictPanel({ game, playerId, tile, title, threat, line, detail
           : tile !== undefined
           ? <span className="verdict-heading__art" aria-hidden="true" style={courtArtwork(tile)} />
           : player && <HouseCrest crest={player.crest} damaged={player.influence.some((card) => card.faceUp)} winner={false} />}
+        <FactionThumb faction={player?.faction} />
         <div>
           <h2 ref={heading} tabIndex={-1} aria-describedby={lineId}>{threat ?? title}</h2>
           {threat && <span className="verdict-target" aria-hidden="true">{m["turn.threat_target_you"]()}</span>}
