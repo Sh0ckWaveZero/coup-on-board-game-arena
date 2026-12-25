@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname, extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ServerWebSocket } from "bun";
+import type { Server, ServerWebSocket } from "bun";
 import {
   answerChallenge,
   canTargetPlayer,
@@ -166,6 +166,7 @@ const contentTypes: Record<string, string> = {
   ".mp3": "audio/mpeg",
   ".ico": "image/x-icon",
   ".webmanifest": "application/manifest+json; charset=utf-8",
+  ".woff2": "font/woff2",
 };
 
 function generateRoomCode(): string {
@@ -1221,10 +1222,57 @@ function publicOrigin(request: Request, url: URL): string {
   return `${proto}://${host}`;
 }
 
+/** Extra sites that may frame the game. `;` and `,` are stripped so the value cannot add directives. */
+const frameAncestors = ["'self'", ...(process.env.FRAME_ANCESTORS ?? "").replace(/[;,]/g, " ").split(/\s+/).filter(Boolean)].join(" ");
+const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? "").split(",").map((entry) => entry.trim()).filter(Boolean);
+/** scripts/build.ts puts this on the built script tags; it is swapped for a fresh nonce on every page. */
+const NONCE_PLACEHOLDER = "__CSP_NONCE__";
+
+/** A browser always sends Origin on a WebSocket handshake, so a missing one is a script or a test, not another site. */
+function isAllowedOrigin(request: Request, url: URL): boolean {
+  const origin = request.headers.get("origin");
+  if (origin === null) return true;
+  let from: URL;
+  try { from = new URL(origin); } catch { return false; }
+  const own = [
+    request.headers.get("host"),
+    request.headers.get("x-forwarded-host")?.split(",")[0],
+    publicOrigin(request, url),
+    ...allowedOrigins,
+  ];
+  return own.some((entry) => {
+    const value = entry?.trim();
+    if (!value) return false;
+    // Parsed the same way as the Origin, so letter case and a default port do not matter.
+    try { return new URL(value.includes("://") ? value : `${from.protocol}//${value}`).host === from.host; } catch { return false; }
+  });
+}
+
+function htmlHeaders(nonce: string | null): Record<string, string> {
+  const policy = [`frame-ancestors ${frameAncestors}`, "object-src 'none'", "base-uri 'none'"];
+  // Without the placeholder (a dist/ from an older build) a nonce policy would block the app itself.
+  if (nonce) policy.push(`script-src 'nonce-${nonce}' 'strict-dynamic' 'unsafe-inline' 'self' https: 'report-sample'`);
+  return {
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "no-cache",
+    "content-security-policy": policy.join("; "),
+    "content-security-policy-report-only": "require-trusted-types-for 'script'",
+    "referrer-policy": "strict-origin-when-cross-origin",
+    "cross-origin-opener-policy": "same-origin-allow-popups",
+    "cross-origin-resource-policy": "same-origin",
+    "permissions-policy": "camera=(self), microphone=(self), accelerometer=(self), gyroscope=(self), geolocation=()",
+  };
+}
+
 async function renderIndexHtml(request: Request, url: URL, filePath: string): Promise<Response> {
   const file = Bun.file(filePath);
   if (!(await file.exists())) return new Response("Not found", { status: 404 });
   let html = await file.text();
+  // Filled in before any request value goes into the page.
+  const nonce = html.includes(NONCE_PLACEHOLDER) ? Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64") : null;
+  if (nonce) html = html.replaceAll(NONCE_PLACEHOLDER, () => nonce);
+  // An invite link opens the join form, not the menu, so the menu's cover art is not needed.
+  if (url.searchParams.has("room")) html = html.replace(/<link[^>]*\sdata-cover-preload[^>]*>/, "");
 
   const origin = publicOrigin(request, url);
   const prefix = basePath && url.pathname.startsWith(`${basePath}/`) ? basePath : "";
@@ -1247,84 +1295,93 @@ async function renderIndexHtml(request: Request, url: URL, filePath: string): Pr
   const eUrl = escapeHtmlAttr(canonicalUrl);
   const eImg = escapeHtmlAttr(imageUrl);
 
-  html = html
-    .replace(/<title>[^<]*<\/title>/, `<title>${eTitle}</title>`)
-    .replace(/(<meta\s+name="description"\s+content=")[^"]*(")/, `$1${eDesc}$2`)
-    .replace(/(<meta\s+property="og:title"\s+content=")[^"]*(")/, `$1${eTitle}$2`)
-    .replace(/(<meta\s+property="og:description"\s+content=")[^"]*(")/, `$1${eDesc}$2`)
-    .replace(/(<meta\s+property="og:url"\s+content=")[^"]*(")/, `$1${eUrl}$2`)
-    .replace(/(<meta\s+property="og:image"\s+content=")[^"]*(")/, `$1${eImg}$2`)
-    .replace(/(<meta\s+name="twitter:title"\s+content=")[^"]*(")/, `$1${eTitle}$2`)
-    .replace(/(<meta\s+name="twitter:description"\s+content=")[^"]*(")/, `$1${eDesc}$2`)
-    .replace(/(<meta\s+name="twitter:image"\s+content=")[^"]*(")/, `$1${eImg}$2`);
+  // Replacer functions: a `$&` in the URL must stay text instead of expanding to the matched markup.
+  const fill = (pattern: RegExp, value: string) => {
+    html = html.replace(pattern, (_match, before: string, after: string) => `${before}${value}${after}`);
+  };
+  fill(/(<title>)[^<]*(<\/title>)/, eTitle);
+  fill(/(<meta\s+name="description"\s+content=")[^"]*(")/, eDesc);
+  fill(/(<meta\s+property="og:title"\s+content=")[^"]*(")/, eTitle);
+  fill(/(<meta\s+property="og:description"\s+content=")[^"]*(")/, eDesc);
+  fill(/(<meta\s+property="og:url"\s+content=")[^"]*(")/, eUrl);
+  fill(/(<meta\s+property="og:image"\s+content=")[^"]*(")/, eImg);
+  fill(/(<meta\s+name="twitter:title"\s+content=")[^"]*(")/, eTitle);
+  fill(/(<meta\s+name="twitter:description"\s+content=")[^"]*(")/, eDesc);
+  fill(/(<meta\s+name="twitter:image"\s+content=")[^"]*(")/, eImg);
 
-  return new Response(html, {
-    headers: {
-      "content-type": "text/html; charset=utf-8",
-      "cache-control": "no-store",
-    },
-  });
+  return new Response(html, { headers: htmlHeaders(nonce) });
 }
 
 restorePersistedRooms();
+
+async function route(request: Request, serverInstance: Server<SocketData>): Promise<Response | undefined> {
+  const url = new URL(request.url);
+  if (basePath && url.pathname === basePath) {
+    return new Response(null, {
+      status: 302,
+      headers: { location: `${basePath}/${url.search}` },
+    });
+  }
+  const routePath = basePath && url.pathname.startsWith(`${basePath}/`)
+    ? url.pathname.slice(basePath.length)
+    : url.pathname;
+  const sameOriginOnly = { "cross-origin-resource-policy": "same-origin" };
+  if (routePath === "/health") return Response.json({ ok: true, rooms: rooms.size, livekit: isLiveKitEnabled(), basePath: basePath || "/" }, { headers: sameOriginOnly });
+  if (routePath === "/api/rooms") {
+    // The lobby list is for this site's own page. A client that sends no Sec-Fetch-Site is let through.
+    const headers = { ...sameOriginOnly, "cache-control": "no-store", vary: "Sec-Fetch-Site" };
+    if (request.headers.get("sec-fetch-site") === "cross-site") return new Response("Forbidden", { status: 403, headers });
+    const list = [...rooms.values()]
+      .filter((room) => room.isPublic && room.players.some((p) => !p.isBot && (Boolean(p.socket) || Boolean(p.disconnectTimer))))
+      .map((room) => ({
+        roomId: room.id,
+        hostName: room.players.find((p) => p.id === room.hostId)?.name ?? "Host",
+        playerCount: room.players.length,
+        maxPlayers: 10,
+        spectatorCount: room.spectators.length,
+        reformation: room.reformation,
+        botDifficulty: room.botDifficulty,
+        status: room.game ? (room.game.phase === "finished" ? "finished" : "playing") : "lobby",
+        turnNumber: room.game?.turnNumber ?? 0,
+      }))
+      .sort((a, b) => (a.status === "lobby" ? 0 : 1) - (b.status === "lobby" ? 0 : 1));
+    return Response.json({ rooms: list }, { headers });
+  }
+  if (routePath === "/ws") {
+    if (!isAllowedOrigin(request, url)) return new Response("Forbidden", { status: 403 });
+    const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0].trim().slice(0, 64);
+    const address = forwarded || serverInstance.requestIP(request)?.address;
+    if (serverInstance.upgrade(request, { data: { roomId: null, playerId: null, address } })) return undefined;
+    return new Response("WebSocket upgrade required", { status: 426 });
+  }
+  let pathname: string;
+  try { pathname = decodeURIComponent(routePath); } catch { return new Response("Bad request", { status: 400 }); }
+  const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
+  const filePath = resolve(root, relative);
+  if (filePath !== root && !filePath.startsWith(`${root}${sep}`)) return new Response("Forbidden", { status: 403 });
+  if (relative === "index.html") return renderIndexHtml(request, url, filePath);
+  const file = Bun.file(filePath);
+  if (!(await file.exists())) return new Response("Not found", { status: 404 });
+  const cacheControl = /^assets\/.*-[A-Za-z0-9_-]{6,}\.[a-z0-9]+$/i.test(relative)
+    ? "public, max-age=31536000, immutable"
+    : relative.startsWith("assets/") || /\.(?:ico|png|svg|webp|webmanifest)$/i.test(relative)
+      ? "public, max-age=86400"
+      : "no-cache";
+  return new Response(file, {
+    headers: {
+      "content-type": contentTypes[extname(filePath)] || "application/octet-stream",
+      "cache-control": cacheControl,
+    },
+  });
+}
 
 const server = Bun.serve<SocketData>({
   port: Number(process.env.PORT || 3211),
   hostname: process.env.HOST || "::",
   async fetch(request, serverInstance) {
-    const url = new URL(request.url);
-    if (basePath && url.pathname === basePath) {
-      return new Response(null, {
-        status: 302,
-        headers: { location: `${basePath}/${url.search}` },
-      });
-    }
-    const routePath = basePath && url.pathname.startsWith(`${basePath}/`)
-      ? url.pathname.slice(basePath.length)
-      : url.pathname;
-    if (routePath === "/health") return Response.json({ ok: true, rooms: rooms.size, livekit: isLiveKitEnabled(), basePath: basePath || "/" });
-    if (routePath === "/api/rooms") {
-      const list = [...rooms.values()]
-        .filter((room) => room.isPublic && room.players.some((p) => !p.isBot && (Boolean(p.socket) || Boolean(p.disconnectTimer))))
-        .map((room) => ({
-          roomId: room.id,
-          hostName: room.players.find((p) => p.id === room.hostId)?.name ?? "Host",
-          playerCount: room.players.length,
-          maxPlayers: 10,
-          spectatorCount: room.spectators.length,
-          reformation: room.reformation,
-          botDifficulty: room.botDifficulty,
-          status: room.game ? (room.game.phase === "finished" ? "finished" : "playing") : "lobby",
-          turnNumber: room.game?.turnNumber ?? 0,
-        }))
-        .sort((a, b) => (a.status === "lobby" ? 0 : 1) - (b.status === "lobby" ? 0 : 1));
-      return Response.json({ rooms: list }, { headers: { "cache-control": "no-store" } });
-    }
-    if (routePath === "/ws") {
-      const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0].trim().slice(0, 64);
-      const address = forwarded || serverInstance.requestIP(request)?.address;
-      if (serverInstance.upgrade(request, { data: { roomId: null, playerId: null, address } })) return undefined;
-      return new Response("WebSocket upgrade required", { status: 426 });
-    }
-    let pathname: string;
-    try { pathname = decodeURIComponent(routePath); } catch { return new Response("Bad request", { status: 400 }); }
-    const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-    const filePath = resolve(root, relative);
-    if (filePath !== root && !filePath.startsWith(`${root}${sep}`)) return new Response("Forbidden", { status: 403 });
-    if (relative === "index.html") return renderIndexHtml(request, url, filePath);
-    const file = Bun.file(filePath);
-    if (!(await file.exists())) return new Response("Not found", { status: 404 });
-    const cacheControl = /^assets\/.*-[A-Za-z0-9_-]{6,}\.[a-z0-9]+$/i.test(relative)
-      ? "public, max-age=31536000, immutable"
-      : relative.startsWith("assets/") || /\.(?:ico|png|svg|webp|webmanifest)$/i.test(relative)
-        ? "public, max-age=86400"
-        : "no-store";
-    return new Response(file, {
-      headers: {
-        "content-type": contentTypes[extname(filePath)] || "application/octet-stream",
-        "cache-control": cacheControl,
-      },
-    });
+    const response = await route(request, serverInstance);
+    response?.headers.set("x-content-type-options", "nosniff");
+    return response;
   },
   websocket: {
     idleTimeout: 120,

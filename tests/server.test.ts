@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { GameView } from "../src/shared/engine";
 import { SHUFFLE_STYLES } from "../src/shared/shuffle";
@@ -861,3 +862,67 @@ test("the first game draws the seats, a rematch keeps them, and every game draws
     expect(ids(first)).not.toEqual(lobbyIds);
   }, 0, 9);
 }, 60_000);
+
+test("WebSocket origin check, security headers, nonce and invite meta escaping", async () => {
+  // A fixture build, so the assertions do not depend on a fresh dist/.
+  const dist = mkdtempSync(join(tmpdir(), "coup-dist-"));
+  writeFileSync(join(dist, "index.html"), [
+    '<title>t</title><meta property="og:url" content="x">',
+    '<link rel="preload" as="image" href="./cover.webp" data-cover-preload>',
+    '<script type="module" nonce="__CSP_NONCE__" src="./app.js"></script>',
+  ].join("\n"));
+  writeFileSync(join(dist, "app.js"), "");
+  const port = 45000 + Math.floor(Math.random() * 12000);
+  const base = `http://127.0.0.1:${port}`;
+  const child = Bun.spawn(["bun", "src/server/server.ts"], {
+    cwd: process.cwd(),
+    env: { ...process.env, PORT: String(port), DIST_DIR: dist, ROOMS_DB_PATH: ":memory:", LIVEKIT_URL: "", LIVEKIT_API_KEY: "", LIVEKIT_API_SECRET: "", ALLOWED_ORIGINS: "https://friend.example, other.example", FRAME_ANCESTORS: "https://portal.example; script-src *" },
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  try {
+    await waitForServer(base, child);
+
+    // 426 means the handshake got past the origin check and only lacked the upgrade headers.
+    const ws = async (headers: Record<string, string>) => (await fetch(`${base}/coup/ws`, { headers })).status;
+    expect(await ws({})).toBe(426);
+    expect(await ws({ origin: base })).toBe(426);
+    expect(await ws({ origin: "https://game.example", "x-forwarded-host": "game.example" })).toBe(426);
+    expect(await ws({ origin: "https://friend.example" })).toBe(426);
+    expect(await ws({ origin: "https://other.example" })).toBe(426);
+    expect(await ws({ origin: "https://evil.example" })).toBe(403);
+    expect(await ws({ origin: "null" })).toBe(403);
+
+    const page = await fetch(`${base}/coup/?room=AB&x=$&`);
+    const html = await page.text();
+    const csp = page.headers.get("content-security-policy") ?? "";
+    const nonce = /'nonce-([^']+)'/.exec(csp)?.[1] ?? "";
+    expect(nonce.length).toBeGreaterThan(20);
+    expect(html).toContain(`nonce="${nonce}"`);
+    expect(html).not.toContain("data-cover-preload");
+    expect(html).toContain(`<meta property="og:url" content="${base}/coup/?room=AB&amp;x=$&amp;">`);
+    expect(csp).toContain("frame-ancestors 'self' https://portal.example script-src *;");
+    expect(csp).toContain("object-src 'none'; base-uri 'none'");
+    expect(page.headers.get("content-security-policy-report-only")).toBe("require-trusted-types-for 'script'");
+    expect(page.headers.get("cache-control")).toBe("no-cache");
+    expect(page.headers.get("cross-origin-opener-policy")).toBe("same-origin-allow-popups");
+    expect(page.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
+    expect(page.headers.get("permissions-policy")).toContain("camera=(self)");
+    expect(page.headers.get("x-frame-options")).toBeNull();
+    expect(page.headers.get("strict-transport-security")).toBeNull();
+    expect(await (await fetch(`${base}/coup/`)).text()).toContain("data-cover-preload");
+
+    const asset = await fetch(`${base}/coup/app.js`);
+    expect(asset.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(asset.headers.get("cache-control")).toBe("no-cache");
+
+    expect((await fetch(`${base}/coup/api/rooms`, { headers: { "sec-fetch-site": "cross-site" } })).status).toBe(403);
+    const rooms = await fetch(`${base}/coup/api/rooms`, { headers: { "sec-fetch-site": "same-origin" } });
+    expect(rooms.status).toBe(200);
+    expect(rooms.headers.get("vary")).toBe("Sec-Fetch-Site");
+  } finally {
+    child.kill();
+    await child.exited;
+    rmSync(dist, { recursive: true, force: true });
+  }
+});
