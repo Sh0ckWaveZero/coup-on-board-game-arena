@@ -268,6 +268,13 @@
     "threat_steal": "{name} is stealing your coins!",
     "threat_examine": "{name} wants to see your card!",
     "threat_assassinate": "{name} is assassinating you!",
+    "ally_steal": "{actor} is stealing from {ally}, your ally!",
+    "ally_examine": "{actor} wants to see a card of {ally}, your ally!",
+    "ally_assassinate": "{actor} is assassinating {ally}, your ally!",
+    "ally_coup": "{actor} launched a Coup on {ally}, your ally!",
+    "ally_title": "Help {ally}?",
+    "duel_target": "Target",
+    "duel_ally": "Your ally",
     "threat_target_you": "Target: you",
     "threat_coins": "{from} coins, {to} left if the steal goes through",
     "challenge_title": "Challenge?",
@@ -422,8 +429,7 @@
     "recap_label": "Match recap",
     "eyebrow": "COURT RECAP",
     "title": "Match summary & final standings",
-    "mode_meta": "{mode} · {players} players · {turns} turns",
-    "winner_meta": "Winner: {name}"
+    "mode_meta": "{mode} · {players} players · {turns} turns"
   },
   "profile": {
     "kpi_wins": "Wins ({rate}%)",

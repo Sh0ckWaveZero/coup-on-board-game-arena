@@ -1,3 +1,4 @@
+import { FactionBadge } from "../../components/FactionBadge";
 import type { CSSProperties } from "react";
 import { m } from "../../../paraglide/messages";
 import { Crown } from "lucide-react";
@@ -94,11 +95,7 @@ export function SeatGrid(props: GameTableProps) {
                       )}
                       {afkIdSet.has(player.id) && <span className="seat-afk">AFK · BOT</span>}
                     </span>
-                    {player.faction && (
-                      <span className={`faction-badge faction-badge--${player.faction}`}>
-                        {player.faction === "loyalist" ? m["app.faction_loyalist"]() : m["app.faction_reformist"]()}
-                      </span>
-                    )}
+                    <FactionBadge faction={player.faction} />
                   </strong>
                   {seatIsWinner ? (
                     <span className="seat-winner-pill">

@@ -268,6 +268,13 @@
     "threat_steal": "{name} กำลังขโมยเหรียญคุณ!",
     "threat_examine": "{name} กำลังขอตรวจไพ่คุณ!",
     "threat_assassinate": "{name} กำลังลอบสังหารคุณ!",
+    "ally_steal": "{ally} ฝ่ายเดียวกับคุณกำลังโดน {actor} ขโมยเหรียญ!",
+    "ally_examine": "{ally} ฝ่ายเดียวกับคุณกำลังโดน {actor} ขอตรวจไพ่!",
+    "ally_assassinate": "{ally} ฝ่ายเดียวกับคุณกำลังโดน {actor} ลอบสังหาร!",
+    "ally_coup": "{ally} ฝ่ายเดียวกับคุณโดน {actor} ทำรัฐประหาร!",
+    "ally_title": "ช่วย {ally} ไหม?",
+    "duel_target": "เป้าหมาย",
+    "duel_ally": "ฝ่ายเดียวกับคุณ",
     "threat_target_you": "เป้าหมาย: คุณ",
     "threat_coins": "มี {from} เหรียญ จะเหลือ {to} หากขโมยสำเร็จ",
     "challenge_title": "ท้าทายหรือไม่",
@@ -422,8 +429,7 @@
     "recap_label": "บทสรุปเกมที่ผ่านมา",
     "eyebrow": "บทสรุปแห่งราชสำนัก",
     "title": "สรุปเหตุการณ์และอันดับผู้เล่น",
-    "mode_meta": "{mode} · {players} ผู้เล่น · {turns} ตา",
-    "winner_meta": "ผู้ชนะ: {name}"
+    "mode_meta": "{mode} · {players} ผู้เล่น · {turns} ตา"
   },
   "profile": {
     "kpi_wins": "ชนะ ({rate}%)",

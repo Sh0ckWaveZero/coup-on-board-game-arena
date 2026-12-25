@@ -193,13 +193,15 @@ export function MediaStrip({
     return (self ? media.audioOn : hasLiveTrack(stream, "audio")) || media.speaking.has(player.id);
   });
 
+  const hasActivity = anyVideo || activeVoicePlayers.length > 0;
+
   return (
-    <section className={`media-panel${anyVideo ? " has-video-grid" : " is-compact-voice"}`}>
+    <section className={`media-panel${anyVideo ? " has-video-grid" : " is-compact-voice"}${hasActivity ? "" : " is-idle"}`}>
       <MediaHeading
         lang={lang}
         livekitEnabled={livekitEnabled}
         media={media}
-        hasActivity={anyVideo || activeVoicePlayers.length > 0}
+        hasActivity={hasActivity}
         onToggleCamera={onToggleCamera}
         onToggleMic={onToggleMic}
       />

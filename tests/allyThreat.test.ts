@@ -1,0 +1,52 @@
+import { describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { chooseStartingFaction, createGame, respondChallenge, submitAction, viewGameForPlayer, type ActionInput } from "../src/shared/engine";
+import { allyThreat } from "../src/client/features/turn/allyThreat";
+import { ChallengeResponsePanel } from "../src/client/features/turn/ChallengePanel";
+
+/** p0 and p2 are Loyalists, p1 and p3 are Reformists. p0 acts first. */
+function table(action: ActionInput, reformation = true) {
+  const game = createGame(Array.from({ length: 4 }, (_, i) => ({ id: `p${i}`, name: `Player ${i}`, isBot: false })), "p0", null, { reformation });
+  if (reformation) chooseStartingFaction(game, "p0", "loyalist");
+  game.players[0].coins = 8;
+  submitAction(game, "p0", action);
+  return game;
+}
+const threatFor = (game: ReturnType<typeof table>, id: string) => allyThreat(viewGameForPlayer(game, id), id);
+
+describe("attacks on the viewer's faction", () => {
+  for (const id of ["steal", "examine", "assassinate", "coup"] as const) {
+    test(`${id} warns only the target's own faction`, () => {
+      const game = table({ id, targetId: "p1" });
+      expect(threatFor(game, "p3")).toEqual({ actionId: id, actorId: "p0", targetId: "p1" });
+      expect(threatFor(game, "p1")).toBeNull();
+      expect(threatFor(game, "p0")).toBeNull();
+      expect(threatFor(game, "p2")).toBeNull();
+    });
+  }
+
+  test("actions without a target and Classic games warn nobody", () => {
+    expect(threatFor(table({ id: "taxes" }), "p3")).toBeNull();
+    expect(threatFor(table({ id: "steal", targetId: "p1" }, false), "p3")).toBeNull();
+  });
+
+  test("an eliminated ally is not warned", () => {
+    const game = table({ id: "steal", targetId: "p1" });
+    const view = viewGameForPlayer(game, "p3");
+    view.players.find((player) => player.id === "p3")!.alive = false;
+    expect(allyThreat(view, "p3")).toBeNull();
+  });
+
+  test("the challenge dialog tells an ally, and not the attacker's side", () => {
+    const game = table({ id: "steal", targetId: "p1" });
+    const panel = (viewerId: string) => renderToStaticMarkup(createElement(ChallengeResponsePanel, {
+      game: viewGameForPlayer(game, viewerId), viewerId, lang: "en", hiddenCards: [], t: (key: string) => key, onChallenge: () => {},
+    } as unknown as Parameters<typeof ChallengeResponsePanel>[0]));
+    while (game.currentResponderId !== "p2") respondChallenge(game, game.currentResponderId!, "pass");
+    expect(panel("p2")).not.toContain("is-ally");
+    respondChallenge(game, "p2", "pass");
+    expect(game.currentResponderId).toBe("p3");
+    expect(panel("p3")).toContain("is-ally");
+  });
+});

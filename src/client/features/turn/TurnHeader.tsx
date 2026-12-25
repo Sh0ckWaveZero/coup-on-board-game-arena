@@ -1,4 +1,5 @@
 import { cardArtSmall } from "../../lib/cardArt";
+import { FactionPill } from "../../components/FactionBadge";
 import { SunCoin } from "../../components/SunCoin";
 import type { CSSProperties } from "react";
 import { ArrowRight, Eye } from "lucide-react";
@@ -62,6 +63,7 @@ export function TurnHeader({ game, hand, handCoins, isMyAction, effectiveAction,
               );
             })}
           </div>
+          <FactionPill faction={hand?.faction} />
         </div>
         <div className="turn-modal__bar-right">
           <TurnTimerBadge deadline={turnDeadline} />

@@ -1,9 +1,10 @@
 import { Suspense, lazy } from "react";
 import { m } from "../../../paraglide/messages";
-import { ArrowRight, Crown, Eye } from "lucide-react";
+import { ArrowRight, ChevronDown, Crown, Eye, Sparkles } from "lucide-react";
 import type { GameView } from "../../../shared/engine";
 import { useAppView } from "../../app/appView";
 import type { Player } from "./SeatGrid";
+import { useRecapOpen } from "./useRecapOpen";
 
 const LazyMatchSummary = lazy(() => import("./MatchSummary").then((m) => ({ default: m.MatchSummary })));
 
@@ -45,6 +46,7 @@ export function GameWinnerBanner({ game, winnerPlayer, iWon, endHeading }: GameW
     lang, roomId, myId, isHost, lobby, lobbyFirstId, t, sendRoom, restartGame, playAgainSolo, isWinner,
     shuffleChoice,
   } = useAppView();
+  const { recapOpen, toggleRecap } = useRecapOpen();
   if (!isWinner) return null;
   return (
     <>
@@ -58,9 +60,15 @@ export function GameWinnerBanner({ game, winnerPlayer, iWon, endHeading }: GameW
         <div className="winner-banner__copy">
           <p className="eyebrow">{endHeading}</p>
           <h2>{winnerPlayer?.name ?? ""}</h2>
-          <p>{t("winner")}</p>
+          <p>
+            {t("winner")}
+            <span className="winner-banner__meta"> · {m["summary.mode_meta"]({ mode: game.reformation ? "Reformation" : "Classic", players: game.players.length, turns: game.turnNumber })}</span>
+          </p>
         </div>
         <div className="winner-banner__actions">
+          <button type="button" className="button button--quiet recap-toggle" aria-expanded={recapOpen} aria-controls="match-recap" onClick={toggleRecap}>
+            <Sparkles size={14} aria-hidden="true" /> {m["summary.eyebrow"]()} <ChevronDown size={16} className="recap-toggle__chevron" aria-hidden="true" />
+          </button>
           {roomId ? (
             isHost ? (
               <button
@@ -85,9 +93,13 @@ export function GameWinnerBanner({ game, winnerPlayer, iWon, endHeading }: GameW
           )}
         </div>
       </section>
-      <Suspense fallback={null}>
-        <LazyMatchSummary game={game} viewerId={myId} lang={lang} />
-      </Suspense>
+      <div id="match-recap" hidden={!recapOpen}>
+        {recapOpen && (
+          <Suspense fallback={null}>
+            <LazyMatchSummary game={game} viewerId={myId} lang={lang} />
+          </Suspense>
+        )}
+      </div>
     </>
   );
 }

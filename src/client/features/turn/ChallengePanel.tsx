@@ -2,6 +2,8 @@ import { cardArtSmall, cardBackArtSmall } from "../../lib/cardArt";
 import { ROLES, type GameView, roleCopiesCount, type RoleId } from "../../../shared/engine";
 import { m } from "../../../paraglide/messages";
 import { LossCrest, PlayerName, RolePortrait, VerdictActions, VerdictOutcomes, VerdictPanel, youLose } from "./verdict";
+import { Duel, duelPlayers } from "./Duel";
+import { allyThreat, allyThreatText } from "./allyThreat";
 import { type TurnResponsePanelProps, threatTitle } from "./turnModel";
 
 /** How many copies of the claimed role the viewer can already account for. */
@@ -106,13 +108,16 @@ export function ChallengeResponsePanel({ game, viewerId, hiddenCards, t, onChall
   const name = game.players.find((player) => player.id === claimantId)?.name ?? m["turn.they"]();
   const threat = threatTitle(game, viewerId);
   const evidence = isEmbezzle ? null : claimEvidence(game, hiddenCards, role);
+  const ally = allyThreat(game, viewerId);
+  const duel = duelPlayers(game, viewerId);
   const passDetail = m["turn.challenge_pass_result"]();
 
   return (
     <VerdictPanel game={game} playerId={claimantId} role={role} detail={evidence ? `${evidence.detail} ${passDetail}` : passDetail}
-      title={copy.title()}
+      title={ally && duel ? m["turn.ally_title"]({ ally: duel.target.name }) : copy.title()}
+      duel={duel && <Duel game={game} players={duel} role={role} isAlly={Boolean(ally)} />}
       threat={threat}
-      line={<><PlayerName game={game} id={claimantId} /> <ClaimText game={game} viewerId={viewerId} role={role} withAction={!threat} /></>}>
+      line={<><PlayerName game={game} id={claimantId} /> <ClaimText game={game} viewerId={viewerId} role={role} withAction={!threat} />{ally && <> · {allyThreatText(game, ally)}</>}</>}>
       <div className="verdict-layout">
         <RolePortrait role={role} caption={isEmbezzle ? m["turn.challenge_no_duke"]() : ROLES[role].name} absent={isEmbezzle}
           held={evidence?.certain ? false : undefined} />
