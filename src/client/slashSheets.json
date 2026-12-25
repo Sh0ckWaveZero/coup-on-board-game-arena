@@ -1,0 +1,24 @@
+{
+  "assassinate": {
+    "columns": 8,
+    "rows": 4,
+    "frames": 32,
+    "fps": 30,
+    "hit": [
+      0.5262,
+      0.5608
+    ],
+    "hitSeconds": 0.177
+  },
+  "coup": {
+    "columns": 8,
+    "rows": 4,
+    "frames": 32,
+    "fps": 28.636,
+    "hit": [
+      0.3242,
+      0.6371
+    ],
+    "hitSeconds": 0.215
+  }
+}

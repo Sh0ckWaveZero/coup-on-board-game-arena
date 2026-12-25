@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ArrowRight, ChevronsRight, Crown } from "lucide-react";
 import { ROLES, TEXT, type GameView, type Lang } from "../../shared/engine";
 import type { ShuffleStyle } from "../../shared/shuffle";
@@ -271,11 +271,13 @@ function FlipCard({ card, index, flipped, lang, muted, reduceMotion, onFlip }: {
   onFlip: (index: number) => void;
 }) {
   const role = ROLES[card.role];
+  const buttonId = useId();
   return (
     <div className="deal-flip-slot" key={card.index}>
-      {!flipped ? (
+      {!flipped ? (<>
         <button
           type="button"
+          id={buttonId}
           className="deck-back-card holo-card"
           data-no-tap
           onPointerDown={(event) => holoPointerMove(event, reduceMotion)}
@@ -291,9 +293,9 @@ function FlipCard({ card, index, flipped, lang, muted, reduceMotion, onFlip }: {
           <span className="holo-sheen" aria-hidden="true" />
           <span className="holo-glare" aria-hidden="true" />
           <span className="deck-back-card__crest"><Crown size={24} /></span>
-          <span className="deck-back-card__label">{m["deal.tap_to_flip"]()}</span>
         </button>
-      ) : (
+        <label className="deal-flip-caption deal-flip-caption--hint" htmlFor={buttonId}>{m["deal.tap_to_flip"]()}</label>
+      </>) : (
         <div className="deal-flip-face">
           <RoleCard role={card.role} lang={lang} artworkOnly reduceMotion={reduceMotion} />
           <div className="deal-flip-caption">

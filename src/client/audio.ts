@@ -39,6 +39,7 @@ interface Cue {
   weight: CueWeight;
   /** Loudness trim so cues sit in a consistent hierarchy: hero > major > minor. */
   trim?: number;
+  sigil?: Sigil;
   render: (v: Voice) => void;
 }
 
@@ -331,6 +332,8 @@ function noise(v: Voice, o: NoiseOpts): void {
   const { ctx } = v;
   const src = ctx.createBufferSource();
   src.buffer = getMixer(ctx).noise;
+  // The buffer is short and starts at a random offset, so a long sound would run off its end.
+  src.loop = true;
   const f = ctx.createBiquadFilter();
   f.type = o.filter;
   f.Q.value = o.q ?? 1;
@@ -446,6 +449,31 @@ function swish(v: Voice, at: number, f0: number, f1: number, dur: number, peak: 
   noise(v, { at, dur, peak, filter: "bandpass", freq: f0, freqEnd: f1, q: 1.6, attack: dur * 0.35, wet });
 }
 
+/** Sparse crackle of cooling embers. */
+function embers(v: Voice, at: number, span: number, count: number, peak: number): void {
+  for (let i = 0; i < count; i += 1) {
+    const when = at + (span * (i + rand(0.1, 0.9))) / count;
+    noise(v, { at: when, dur: rand(0.012, 0.03), peak: peak * rand(0.6, 1), filter: "bandpass", freq: rand(1800, 4600), q: rand(2, 4), wet: 0.2 });
+  }
+}
+
+/** The magic circle under an action: `after` and `duration` are the ones its visual uses in fx3d.ts. */
+interface Sigil {
+  after: number;
+  duration: number;
+  /** Bronze note struck when the circle flares; tells the actions apart. */
+  root: number;
+}
+
+/** Flame under a magic circle. The shares of the duration follow `spawnSigil`: draw, flare, let go. */
+function sigilFire(v: Voice, { after, duration, root }: Sigil, level: number): void {
+  const at = v.t + after;
+  noise(v, { at, dur: duration * 0.75, peak: 0.05 * level, filter: "lowpass", freq: 160, freqEnd: 480, attack: duration * 0.45, wet: 0.2 });
+  noise(v, { at: at + duration * 0.4, dur: duration * 0.5, peak: 0.075 * level, filter: "bandpass", freq: 700, freqEnd: 260, q: 0.8, attack: duration * 0.14, wet: 0.35 });
+  bell(v, root, at + duration * 0.52, 0.016 * level, 0.9, 0.6);
+  embers(v, at + duration * 0.62, duration * 0.38, 4, 0.04 * level);
+}
+
 // ---------------------------------------------------------------------------
 // Coin sample
 
@@ -518,6 +546,7 @@ export type CueKind =
   | "steal"
   | "taxClaim"
   | "exchangeClaim"
+  | "embezzleClaim"
   | "stealCast"
   | "coup"
   | "assassinate"
@@ -578,6 +607,7 @@ const CUES: Record<CueKind, Cue> = {
 
   taxClaim: {
     weight: "major",
+    sigil: { after: 0, duration: 1.21, root: N.D4 },
     render: (v) => {
       wood(v, v.t, 0.1, 0.85, 0.2);
       bell(v, N.D4, v.t + 0.03, 0.044, 0.8, 0.35);
@@ -586,15 +616,29 @@ const CUES: Record<CueKind, Cue> = {
   },
   exchangeClaim: {
     weight: "major",
+    sigil: { after: 0, duration: 1.21, root: N.A3 },
     render: (v) => {
       swish(v, v.t, 1250, 4200, 0.13, 0.065);
       swish(v, v.t + 0.11, 3800, 950, 0.15, 0.055);
       pizz(v, N.A3, v.t + 0.21, 0.06);
     },
   },
+  embezzleClaim: {
+    weight: "major",
+    sigil: { after: 0.64, duration: 1.14, root: N.C4 },
+    render: (v) => {
+      // A hand in the court's purse: a muffled scoop, coins slipping away, two low notes that should not be heard.
+      noise(v, { at: v.t, dur: 0.16, peak: 0.08, filter: "lowpass", freq: 700, freqEnd: 180, wet: 0.2 });
+      coins(v, v.t + 0.05, 3, 0.09, 0.13);
+      swish(v, v.t + 0.12, 700, 2000, 0.42, 0.05);
+      pizz(v, N.Eb3, v.t + 0.3, 0.07);
+      pizz(v, N.D3, v.t + 0.46, 0.08);
+    },
+  },
 
   stealCast: {
     weight: "major",
+    sigil: { after: 0.16, duration: 1.21, root: N.F3 },
     render: (v) => {
       // Sly descending pizzicato with a cloak swish.
       swish(v, v.t, 600, 2600, 0.22, 0.09);
@@ -617,10 +661,10 @@ const CUES: Record<CueKind, Cue> = {
     weight: "hero",
     render: (v) => {
       const hit = v.t + 0.32;
-      // Snare-like roll into a timpani + low brass stab.
-      for (let i = 0; i < 6; i += 1) {
-        noise(v, { at: v.t + i * 0.05, dur: 0.04, peak: 0.03 + i * 0.012, filter: "bandpass", freq: 1800, q: 1.2, wet: 0.2 });
-      }
+      // A burning blade swings in and lands on timpani and a low brass stab.
+      noise(v, { at: v.t, dur: 0.52, peak: 0.2, filter: "bandpass", freq: 240, freqEnd: 2400, q: 1.1, attack: 0.3, wet: 0.25 });
+      noise(v, { at: hit, dur: 0.8, peak: 0.14, filter: "lowpass", freq: 1500, freqEnd: 180, attack: 0.03, wet: 0.35 });
+      embers(v, hit + 0.18, 0.7, 6, 0.06);
       tone(v, { freq: 145, freqEnd: 48, at: hit, decay: 0.27, peak: 0.12, wet: 0.08 });
       timpani(v, N.D2, hit, 0.32, 0.7);
       timpani(v, N.A2, hit + 0.004, 0.12, 0.5);
@@ -644,7 +688,11 @@ const CUES: Record<CueKind, Cue> = {
   assassinateHit: {
     weight: "hero",
     render: (v) => {
-      const hit = v.t + 0.02;
+      const hit = v.t + 0.1;
+      // Steel through the air, then the cut and its burst of embers.
+      noise(v, { at: v.t, dur: 0.17, peak: 0.12, filter: "bandpass", freq: 2200, freqEnd: 6400, q: 2.5, attack: 0.09, wet: 0.3 });
+      tone(v, { freq: 3150, at: hit, attack: 0.002, decay: 0.4, peak: 0.016, wet: 0.5 });
+      embers(v, hit + 0.12, 0.6, 5, 0.05);
       noise(v, { at: hit, dur: 0.16, peak: 0.2, filter: "bandpass", freq: 3200, freqEnd: 500, q: 1.4, wet: 0.3 });
       tone(v, { freq: 110, freqEnd: 32, at: hit, decay: 0.48, peak: 0.32, wet: 0.3 });
       bell(v, N.D3, hit + 0.06, 0.05, 2.6, 0.8);
@@ -655,6 +703,7 @@ const CUES: Record<CueKind, Cue> = {
   examine: {
     trim: 1.5,
     weight: "major",
+    sigil: { after: 0.36, duration: 1.21, root: N.Bb3 },
     render: (v) => {
       // Quiet inquisitorial glance: glass chime over a hushed minor second.
       swish(v, v.t, 1200, 3400, 0.16, 0.06);
@@ -667,6 +716,7 @@ const CUES: Record<CueKind, Cue> = {
   convert: {
     trim: 1.6,
     weight: "minor",
+    sigil: { after: 0, duration: 1.3, root: N.G3 },
     render: (v) => {
       // Banner turned: cloth sweep and a resonant fifth.
       swish(v, v.t, 900, 2200, 0.18, 0.06);
@@ -677,6 +727,7 @@ const CUES: Record<CueKind, Cue> = {
 
   challenge: {
     weight: "hero",
+    sigil: { after: 0.04, duration: 1.26, root: N.Eb3 },
     render: (v) => {
       timpani(v, N.D2, v.t, 0.16, 0.32);
       wood(v, v.t, 0.22, 0.75, 0.45);
@@ -687,6 +738,7 @@ const CUES: Record<CueKind, Cue> = {
 
   proven: {
     weight: "hero",
+    sigil: { after: 0, duration: 1.39, root: N.Fs4 },
     render: (v) => {
       bell(v, N.D4, v.t + 0.22, 0.035, 1.1, 0.35);
       harpsichord(v, N.A3, v.t, 0.06, 0.6);
@@ -714,6 +766,7 @@ const CUES: Record<CueKind, Cue> = {
   block: {
     trim: 1.8,
     weight: "major",
+    sigil: { after: 0, duration: 1.3, root: N.D3 },
     render: (v) => {
       // Royal seal stamped down: heavy thud and a bronze ring.
       noise(v, { at: v.t, dur: 0.07, peak: 0.16, filter: "lowpass", freq: 1200, freqEnd: 200, wet: 0.3 });
@@ -754,6 +807,7 @@ const CUES: Record<CueKind, Cue> = {
   win: {
     trim: 0.8,
     weight: "hero",
+    sigil: { after: 0, duration: 1.6, root: N.D4 },
     render: (v) => {
       timpani(v, N.D2, v.t, 0.25, 0.6);
       timpani(v, N.A2, v.t + 0.18, 0.2, 0.6);
@@ -1096,7 +1150,10 @@ function renderCue(ctx: AudioContext, kind: CueKind, count: number): void {
       duckBgmFor(m, now, kind === "win" || kind === "defeat" ? 3.6 : 1.4);
     }
 
-    cue.render({ ctx, t: now + 0.005, dry: voiceGain, wet: wetGain, count });
+    const voice: Voice = { ctx, t: now + 0.005, dry: voiceGain, wet: wetGain, count };
+    cue.render(voice);
+    // The flame is equally loud under every cue, so it undoes the cue's own trim.
+    if (cue.sigil) sigilFire(voice, cue.sigil, 1 / (cue.trim ?? 1));
     window.setTimeout(() => {
       try { voiceGain.disconnect(); wetGain.disconnect(); } catch {}
       shuffleVoices.delete(voiceGain);

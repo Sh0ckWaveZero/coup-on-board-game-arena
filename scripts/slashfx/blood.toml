@@ -1,0 +1,16 @@
+# slashfx element for a confirmed assassination: a hot crimson cut that bursts and leaves smoke.
+name = "blood"
+[traits]
+solidity = 0.0
+fluidity = 0.7
+energy = 0.35
+weight = -0.5
+sharpness = 0.9
+glow = 0.7
+turbulence = 0.85
+[colours]
+body = ["#7a0f1a", "#c81e2a", "#e3484d"]
+dark = "#0e0204"
+edge = "#ff2e3a"
+core = "#ff9a88"
+floor = "#681018"

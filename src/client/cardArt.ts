@@ -18,3 +18,4 @@ export const cardBackArt = artwork("cards/card-back-coup-reformation-v2");
 export const roleEmblems = artwork("role-emblems");
 export const cardArt = (role: RoleId) => artwork(`cards/${role === "inquisitor" ? "inquisitor-reformation" : role}`);
 export const factionArt = (side: FactionId) => artwork(`cards/${side}-faction`);
+export const slashArt = (name: "assassinate" | "coup", small: boolean) => artwork(`slash-${name}${small ? "-small" : ""}`);

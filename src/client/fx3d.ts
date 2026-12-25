@@ -1,3 +1,5 @@
+import { slashArt } from "./cardArt";
+import slashSheets from "./slashSheets.json";
 import { loadSunCoinTexture } from "./sunCoinTexture";
 import {
   AmbientLight,
@@ -8,9 +10,11 @@ import {
   Color,
   CylinderGeometry,
   DirectionalLight,
+  DoubleSide,
   DynamicDrawUsage,
   Group,
   InstancedMesh,
+  LinearFilter,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -22,11 +26,16 @@ import {
   Points,
   PointsMaterial,
   Scene,
+  ShaderMaterial,
   Sphere,
-  TorusGeometry,
+  SRGBColorSpace,
+  Texture,
+  TextureLoader,
   Vector3,
   WebGLRenderer,
 } from "three";
+
+type SlashName = keyof typeof slashSheets;
 
 export interface ScreenPoint {
   x: number;
@@ -188,49 +197,150 @@ function makeCrescentTexture(): CanvasTexture {
   return tex;
 }
 
-function makeSigilTexture(): CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext("2d")!;
-  ctx.clearRect(0, 0, 256, 256);
-  ctx.translate(128, 128);
+const FLAME_VERTEX = `
+varying vec2 vPos;
+void main() {
+  vPos = (uv - 0.5) * 2.0;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
 
-  // Outer glowing ring
-  ctx.save();
-  ctx.strokeStyle = "rgba(255,255,255,0.85)";
-  ctx.lineWidth = 4;
-  ctx.shadowColor = "rgba(255,255,255,0.9)";
-  ctx.shadowBlur = 12;
-  ctx.beginPath();
-  ctx.arc(0, 0, 96, 0, Math.PI * 2);
-  ctx.stroke();
+const FLAME_NOISE = `
+float hash(vec3 p) {
+  p = fract(p * 0.3183099 + 0.1);
+  p *= 17.0;
+  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+float noise(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
+    mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y),
+    f.z);
+}`;
 
-  // Inner geometric diamond / octagram
-  ctx.lineWidth = 2.5;
-  for (let r = 0; r < 2; r += 1) {
-    ctx.save();
-    ctx.rotate((r * Math.PI) / 4);
-    ctx.beginPath();
-    ctx.rect(-58, -58, 116, 116);
-    ctx.stroke();
-    ctx.restore();
-  }
+/** A thin bright front with a soft wake behind it, broken up so it reads as heat rather than a drawn ring. */
+const RIPPLE_FRAGMENT = `
+uniform vec3 color;
+uniform float time;
+uniform float opacity;
+varying vec2 vPos;
+${FLAME_NOISE}
+void main() {
+  float radius = length(vPos);
+  if (radius > 1.0) discard;
+  float behind = 0.9 - radius;
+  float front = exp(-behind * behind * 1800.0);
+  float wake = behind > 0.0 ? exp(-behind * 9.0) * 0.3 : 0.0;
+  float n = noise(vec3(vPos / max(radius, 0.001) * 4.0, radius * 6.0 - time * 2.0));
+  gl_FragColor = vec4(color, (front * (0.35 + 0.65 * n) + wake * n) * opacity);
+  #include <colorspace_fragment>
+}`;
 
-  // 8-point starburst rays
-  for (let i = 0; i < 8; i += 1) {
-    const a = (i * Math.PI) / 4;
-    const len = i % 2 === 0 ? 116 : 82;
-    ctx.beginPath();
-    ctx.moveTo(Math.cos(a) * 24, Math.sin(a) * 24);
-    ctx.lineTo(Math.cos(a) * len, Math.sin(a) * len);
-    ctx.stroke();
-  }
-  ctx.restore();
+/** How far circles and ripples lean back, as if they lay on the table: their height over their width. */
+const SIGIL_TILT = 0.62;
 
-  const tex = new CanvasTexture(canvas);
-  tex.needsUpdate = true;
-  return tex;
+/** Radius of a magic circle's main ring, as a share of the circle's size. */
+const SIGIL_RADIUS = 0.4;
+
+/**
+ * Rings of restless energy on the table. The thin inner ring keeps the gilt of the table frame for every action.
+ * `progress` draws the rings from 0 to 1 as if with a pen, `charge` makes them flare.
+ */
+const CIRCLE_FRAGMENT = `
+uniform vec3 color;
+uniform float time;
+uniform float opacity;
+uniform float progress;
+uniform float charge;
+varying vec2 vPos;
+${FLAME_NOISE}
+float ring(float radius, float at, float width) {
+  float d = (radius - at) / width;
+  return exp(-d * d);
+}
+/** How much of a stroke is drawn at this point of the turn, brightest where the pen is. */
+float pen(float turn, float start, float span) {
+  float head = clamp((progress - start) / span, 0.0, 1.0);
+  if (head >= 1.0) return 1.0;
+  float drawn = smoothstep(0.0, 0.02, head - turn) * step(0.0001, head);
+  return drawn * (1.0 + 1.6 * exp(-(head - turn) * 22.0));
+}
+void main() {
+  float level = length(vPos) * ${(0.5 / SIGIL_RADIUS).toFixed(4)};
+  vec2 dir = vPos / max(length(vPos), 0.001);
+  float turn = fract(atan(vPos.x, vPos.y) / 6.2831853 + 1.0);
+  float outer = pen(turn, 0.0, 0.7);
+  float inner = pen(1.0 - turn, 0.35, 0.65);
+  float slow = noise(vec3(dir * 2.2, time * 1.3));
+  float fast = noise(vec3(dir * 6.5, level * 5.0 - time * 2.4));
+  float radius = level + (slow - 0.5) * 0.09 + (fast - 0.5) * 0.05;
+  // Bright threads where the noise crosses its middle value, like light through water.
+  float threads = pow(1.0 - abs(noise(vec3(dir * 9.0, level * 9.0 + time * 1.8)) * 2.0 - 1.0), 4.0);
+
+  float rim = ring(radius, 1.0, 0.045) * (0.45 + 0.75 * fast);
+  float plasma = ring(radius, 0.96, 0.13) * (threads * 0.75 + 0.12);
+  float arcs = ring(level, 1.17, 0.012) * smoothstep(0.45, 0.75, noise(vec3(dir * 2.6, time * 0.8 + 9.0)));
+  float halo = exp(-abs(level - 1.0) * 7.0) * 0.28 * (1.0 - smoothstep(1.05, 1.24, level));
+  float pool = (1.0 - smoothstep(0.0, 1.0, level)) * (0.03 + 0.2 * charge);
+  float gilt = ring(level, 0.68, 0.014) * (0.45 + 0.6 * slow) + ring(level, 0.62, 0.007) * 0.4;
+
+  float hot = clamp(rim * rim * 0.8 + plasma * threads * 0.5, 0.0, 0.75);
+  vec3 light = mix(color, vec3(1.0, 0.95, 0.82), hot) * ((rim + plasma + arcs * 0.7 + halo) * outer * (0.8 + 0.5 * charge) + pool);
+  light += vec3(0.77, 0.45, 0.10) * gilt * inner * (1.0 + 0.6 * charge);
+  // The canvas lies over the page, so alpha has to follow the brightness or dark areas would hide the seat.
+  float alpha = pow(clamp(max(light.r, max(light.g, light.b)), 0.0, 1.0), 0.75);
+  gl_FragColor = vec4(light / max(alpha, 0.001), alpha * opacity);
+  #include <colorspace_fragment>
+}`;
+
+/** Upright quad that holds the wall of light, in shares of the circle's size: half width, half height, centre height. */
+const WALL_HALF_WIDTH = 0.42;
+const WALL_HALF_HEIGHT = 0.5;
+const WALL_CENTRE = 0.22;
+
+/**
+ * A round curtain of flame standing on the main ring. Each pixel looks through the far side and the near side
+ * of the cylinder, so the curtain wraps around the seat instead of hanging in front of it.
+ */
+const WALL_FRAGMENT = `
+uniform vec3 color;
+uniform float time;
+uniform float opacity;
+uniform float progress;
+varying vec2 vPos;
+${FLAME_NOISE}
+float curtain(vec3 around, float height) {
+  if (height < 0.0 || height > 1.0) return 0.0;
+  float n = noise(vec3(around.x * 5.0, around.z * 5.0 + 20.0, height * 1.8 - time * 2.2)) * 0.6
+          + noise(vec3(around.x * 13.0, around.z * 13.0 + 20.0, height * 3.4 - time * 3.8)) * 0.4;
+  float tongues = smoothstep(0.0, 0.35, n * 1.35 - height * 0.95 - 0.12);
+  float veil = (1.0 - height) * (1.0 - height) * 0.35;
+  return tongues * (1.0 - height) * 0.75 + veil;
+}
+void main() {
+  vec2 p = vec2(vPos.x * ${WALL_HALF_WIDTH.toFixed(3)}, vPos.y * ${WALL_HALF_HEIGHT.toFixed(3)} + ${WALL_CENTRE.toFixed(3)}) / ${SIGIL_RADIUS.toFixed(3)};
+  if (abs(p.x) > 1.0 || progress <= 0.0) discard;
+  float depth = sqrt(1.0 - p.x * p.x);
+  float tall = 1.05 * progress;
+  float far = curtain(vec3(p.x, 0.0, depth), (p.y - depth * ${SIGIL_TILT.toFixed(3)}) / tall);
+  float near = curtain(vec3(p.x, 0.0, -depth), (p.y + depth * ${SIGIL_TILT.toFixed(3)}) / tall);
+  // The curtain is seen edge-on at the sides, where it looks denser.
+  float light = (far * 0.75 + near * 0.5) * (0.65 + 0.5 * (1.0 - depth)) * smoothstep(1.0, 0.97, abs(p.x));
+  gl_FragColor = vec4(mix(color * color * 0.9, color, clamp(light * 1.4, 0.0, 1.0)), light * opacity);
+  #include <colorspace_fragment>
+}`;
+
+function makeFireMaterial(fragmentShader: string, color: number): ShaderMaterial {
+  return new ShaderMaterial({
+    uniforms: { color: { value: new Color(color) }, time: { value: 0 }, opacity: { value: 0 }, progress: { value: 0 }, charge: { value: 0 } },
+    vertexShader: FLAME_VERTEX,
+    fragmentShader,
+    transparent: true,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
 }
 
 function makeBeamTexture(): CanvasTexture {
@@ -281,16 +391,16 @@ export class ThreeFxEngine {
   private coinFace = loadSunCoinTexture();
   private coinGeo = new CylinderGeometry(13, 13, 3.8, 32);
   private coinInnerGeo = new CylinderGeometry(12.6, 12.6, 4.15, 32);
-  private ringGeo = new TorusGeometry(36, 2.2, 12, 40);
-  private hexRingGeo = new TorusGeometry(42, 2.5, 8, 6);
   private planeGeo = new PlaneGeometry(1, 1);
   private shardGeo = new OctahedronGeometry(6.5, 0);
 
   private glowTex: CanvasTexture;
   private streakTex: CanvasTexture;
   private crescentTex: CanvasTexture;
-  private sigilTex: CanvasTexture;
   private beamTex: CanvasTexture;
+  /** Filled as each sheet arrives. An effect whose sheet is missing plays without it. */
+  private slashTex = new Map<SlashName, Texture>();
+  private slashesRequested = false;
 
   constructor(private container: HTMLElement, reducedMotion = false, paused = false) {
     this.reducedMotion = reducedMotion;
@@ -301,7 +411,6 @@ export class ThreeFxEngine {
     this.glowTex = makeGlowTexture();
     this.streakTex = makeStreakTexture();
     this.crescentTex = makeCrescentTexture();
-    this.sigilTex = makeSigilTexture();
     this.beamTex = makeBeamTexture();
 
     try {
@@ -330,6 +439,7 @@ export class ThreeFxEngine {
       this.resize();
       if (!this.coarsePointer) this.initAmbientEmbers();
       this.warmUpEffects();
+      this.loadSlashSheets();
       window.addEventListener("resize", this.onResizeBound);
       document.addEventListener("visibilitychange", this.onVisibilityBound);
       this.syncLoopState();
@@ -391,6 +501,7 @@ export class ThreeFxEngine {
 
   setReducedMotion(value: boolean): void {
     this.reducedMotion = value;
+    this.loadSlashSheets();
     if (this.ambientEmbers) this.ambientEmbers.visible = this.shouldRunEmbers();
     this.syncLoopState();
   }
@@ -431,8 +542,7 @@ export class ThreeFxEngine {
       this.spawnCoup(far, far);
       this.spawnAssassinate(far, far);
       this.spawnAssassinateSlash(far);
-      this.spawnShockwave(far, 0xffffff, 2.2, false);
-      this.spawnShockwave(far, 0xffffff, 2.2, true);
+      this.spawnShockwave(far, 0xffffff, 2.2);
       this.spawnFlash(far, 0xffffff);
       this.spawnSigil(far, 0xffffff);
       this.spawnShards(far, 0xffffff, 1);
@@ -468,6 +578,85 @@ export class ThreeFxEngine {
     };
     compiling.then(ready, ready);
     window.setTimeout(ready, COMPILE_WAIT_MS);
+  }
+
+  private loadSlashSheets(): void {
+    if (!this.renderer || this.reducedMotion || this.slashesRequested) return;
+    this.slashesRequested = true;
+    for (const name of Object.keys(slashSheets) as SlashName[]) {
+      new TextureLoader().load(slashArt(name, this.coarsePointer), (texture) => {
+        if (!this.renderer) {
+          texture.dispose();
+          return;
+        }
+        texture.colorSpace = SRGBColorSpace;
+        texture.generateMipmaps = false;
+        texture.minFilter = LinearFilter;
+        // Upload now, so the first strike does not wait for it.
+        this.renderer.initTexture(texture);
+        this.slashTex.set(name, texture);
+      });
+    }
+  }
+
+  /**
+   * Plays a pre-rendered slash whose blade lands on `point` after `hitAt` seconds. A `hitAt` shorter than
+   * the sheet's own wind-up skips the opening frames. `mirror` swings it from the left instead of the right.
+   */
+  private spawnSlashSheet(name: SlashName, point: ScreenPoint, maxSize: number, hitAt: number, mirror = false): void {
+    const map = this.slashTex.get(name);
+    if (!this.renderer || this.reducedMotion || !map) return;
+    const sheet = slashSheets[name];
+    const [hitX, hitY] = sheet.hit;
+    const pos = this.toWorld(point);
+    const direction = mirror ? -1 : 1;
+    const size = Math.min(maxSize, this.w * 0.62);
+
+    // Smoke has to darken the table, so this blends normally instead of adding light like the other effects.
+    const mat = new MeshBasicMaterial({ map, transparent: true, depthWrite: false, side: DoubleSide });
+    const geo = new PlaneGeometry(1, 1);
+    const uv = geo.getAttribute("uv") as BufferAttribute;
+    const mesh = new Mesh(geo, mat);
+    mesh.scale.set(size * direction, size, 1);
+    mesh.position.set(pos.x + (0.5 - hitX) * size * direction, pos.y + (hitY - 0.5) * size, 110);
+    mesh.visible = false;
+    this.scene.add(mesh);
+
+    // Half a texel in from the cell edge, so filtering never picks up the neighbouring frame.
+    const image = map.image as { width: number; height: number };
+    const insetX = 0.5 / image.width;
+    const insetY = 0.5 / image.height;
+    let shown = -1;
+    let time = sheet.hitSeconds - hitAt;
+    this.enqueueAnimation({
+      update: (dt) => {
+        time += dt;
+        if (time < 0) return true;
+        const frame = Math.floor(time * sheet.fps);
+        if (frame >= sheet.frames) return false;
+        if (frame !== shown) {
+          shown = frame;
+          const column = frame % sheet.columns;
+          const row = Math.floor(frame / sheet.columns);
+          const left = column / sheet.columns + insetX;
+          const right = (column + 1) / sheet.columns - insetX;
+          const top = 1 - row / sheet.rows - insetY;
+          const bottom = 1 - (row + 1) / sheet.rows + insetY;
+          uv.setXY(0, left, top);
+          uv.setXY(1, right, top);
+          uv.setXY(2, left, bottom);
+          uv.setXY(3, right, bottom);
+          uv.needsUpdate = true;
+          mesh.visible = true;
+        }
+        return true;
+      },
+      dispose: () => {
+        this.scene.remove(mesh);
+        geo.dispose();
+        mat.dispose();
+      },
+    });
   }
 
   private resize(): void {
@@ -551,43 +740,55 @@ export class ThreeFxEngine {
     });
   }
 
-  /** Spinning ornate geometric sigil expanding at impact */
-  private spawnSigil(point: ScreenPoint, color: number, maxSize = 165, duration = 0.58, spin = 2.4, delay = 0): void {
+  /** Magic circle: the rings draw themselves, flare inside a curtain of flame, then let go. `color` tells the actions apart. */
+  private spawnSigil(point: ScreenPoint, color: number, maxSize = 165, duration = 1.25, spin = 2.4, delay = 0): void {
     if (!this.renderer || this.reducedMotion) return;
     const pos = this.toWorld(point);
-    const mat = new MeshBasicMaterial({
-      color,
-      map: this.sigilTex,
-      transparent: true,
-      opacity: 0,
-      blending: AdditiveBlending,
-      depthWrite: false,
-    });
-    const mesh = new Mesh(this.planeGeo, mat);
-    mesh.position.set(pos.x, pos.y, 82);
-    mesh.rotation.z = Math.random() * Math.PI;
-    this.scene.add(mesh);
+    const ringMat = makeFireMaterial(CIRCLE_FRAGMENT, color);
+    const wallMat = makeFireMaterial(WALL_FRAGMENT, color);
+    const rings = new Mesh(this.planeGeo, ringMat);
+    const wall = new Mesh(this.planeGeo, wallMat);
+    wall.scale.set(WALL_HALF_WIDTH * 2, WALL_HALF_HEIGHT * 2, 1);
+    wall.position.y = WALL_CENTRE;
+    const disc = new Group();
+    disc.add(rings);
+    disc.scale.y = SIGIL_TILT;
+    const circle = new Group();
+    circle.add(disc, wall);
+    circle.position.set(pos.x, pos.y, 82);
+    circle.visible = false;
+    this.scene.add(circle);
 
+    // On a phone the circle stays about as wide as one seat.
+    const size = Math.min(maxSize * 1.35, this.w * 0.5);
+    // Every circle burns differently, even when two light up together.
+    const seed = Math.random() * 50;
     let time = -delay;
     this.enqueueAnimation({
       update: (dt) => {
         time += dt;
-        if (time < 0) {
-          mesh.visible = false;
-          return true;
-        }
-        mesh.visible = true;
+        if (time < 0) return true;
+        circle.visible = true;
         const p = Math.min(1, time / duration);
-        const eased = 1 - (1 - p) ** 3;
-        const s = 26 + eased * maxSize;
-        mesh.scale.set(s, s, 1);
-        mesh.rotation.z += dt * spin;
-        mat.opacity = p < 0.15 ? (p / 0.15) * 0.92 : Math.max(0, (1 - (p - 0.15) / 0.85) * 0.92);
+        const charge = smoothStep((p - 0.4) / 0.14) * (1 - smoothStep((p - 0.56) / 0.3));
+        // Letting go, the circle spreads a little as it fades.
+        const released = smoothStep((p - 0.62) / 0.38);
+        circle.scale.setScalar(size * (0.94 + charge * 0.06 + released * 0.1));
+        rings.rotation.z = time * spin * 0.3;
+        ringMat.uniforms.time.value = seed + time;
+        ringMat.uniforms.progress.value = Math.min(1, p / 0.45);
+        ringMat.uniforms.charge.value = charge;
+        ringMat.uniforms.opacity.value = 1 - released;
+        wallMat.uniforms.time.value = seed + time;
+        // The curtain shoots up with the charge.
+        wallMat.uniforms.progress.value = smoothStep((p - 0.36) / 0.2);
+        wallMat.uniforms.opacity.value = 1 - smoothStep((p - 0.6) / 0.35);
         return p < 1;
       },
       dispose: () => {
-        this.scene.remove(mesh);
-        mat.dispose();
+        this.scene.remove(circle);
+        ringMat.dispose();
+        wallMat.dispose();
       },
     });
   }
@@ -803,6 +1004,7 @@ export class ThreeFxEngine {
     const chargeDuration = 0.092;
     const duration = 0.32;
     const flightDuration = duration - chargeDuration;
+    this.spawnSlashSheet("coup", to, 300, duration, from.x < to.x);
     let trailTimer = 0;
 
     this.enqueueAnimation({
@@ -839,7 +1041,7 @@ export class ThreeFxEngine {
 
         if (time >= duration) {
           this.spawnFlash(to, 0xffedc3, 126, 0.28, 108);
-          this.spawnShockwave(to, 0xffcb68, 2.8, false, 0.36);
+          this.spawnShockwave(to, 0xffcb68, 2.8, 0.36);
           this.spawnShards(to, 0xe8b853, 8, 168);
           this.spawnBurst(to, 0xffd77a, 18, 142, 8, 0.42);
           return false;
@@ -1017,6 +1219,7 @@ export class ThreeFxEngine {
     const pos = this.toWorld(centerPt);
     this.spawnFlash(centerPt, 0xe9edf2, 98, 0.24, 116);
     this.spawnBurst(centerPt, 0xe3484d, 14, 126, 7, 0.38);
+    this.spawnSlashSheet("assassinate", centerPt, 340, 0.1);
 
     const slashes = [
       { delay: 0, startRot: 0.45, sweep: -1.1, color: 0x83131e, coreColor: 0xd8e2ec, size: 220, flipX: 1 },
@@ -1106,7 +1309,7 @@ export class ThreeFxEngine {
   }
 
   /**
-   * STEAL (ขโมย / Captain) — Twin intertwined Azure Whip Ribbons -> Hex Siphon Lock -> Magnetic Spark Pullback
+   * STEAL (ขโมย / Captain) — Twin intertwined Azure Whip Ribbons -> Siphon Circle -> Magnetic Spark Pullback
    */
   spawnSteal(from: ScreenPoint, to: ScreenPoint): void {
     if (!this.renderer || this.reducedMotion) return;
@@ -1180,9 +1383,9 @@ export class ThreeFxEngine {
       });
     });
 
-    // Siphon hex lock at victim + magnetic pull sparks returning to thief
-    this.spawnShockwave(to, 0x4cc9ff, 2.0, true, 0.54, 0.16);
-    this.spawnSigil(to, 0x70dcff, 145, 0.58, -3.2, 0.16);
+    // Siphon circle at victim + magnetic pull sparks returning to thief
+    this.spawnShockwave(to, 0x4cc9ff, 2.0, 0.54, 0.16);
+    this.spawnSigil(to, 0x70dcff, 145, 1.21, -3.2, 0.16);
     this.spawnBurst(to, 0x4cc9ff, 20, 145, 10, 0.5);
 
     // 10 glowing siphon orbs streaming back from victim -> thief
@@ -1363,8 +1566,8 @@ export class ThreeFxEngine {
     });
 
     this.spawnFlash(to, 0xffd275, 195, 0.38, 102);
-    this.spawnSigil(to, 0xffb648, 185, 0.6, 2.8, 0.04);
-    this.spawnShockwave(to, 0xff9d3b, 2.5, true, 0.52, 0.04);
+    this.spawnSigil(to, 0xffb648, 185, 1.26, 2.8, 0.04);
+    this.spawnShockwave(to, 0xff9d3b, 2.5, 0.52, 0.04);
     this.spawnShards(to, 0xffb84d, 8, 200);
     this.spawnBurst(to, 0xffa83e, 34, 210, 11, 0.6);
     this.spawnBurst(to, 0xfff0b8, 18, 155, 8, 0.48);
@@ -1378,34 +1581,28 @@ export class ThreeFxEngine {
     return this.spawnChallenge(from, to);
   }
 
-  spawnShockwave(point: ScreenPoint, color: number, maxScale = 2.2, hex = false, duration = 0.54, delay = 0): void {
+  spawnShockwave(point: ScreenPoint, color: number, maxScale = 2.2, duration = 0.54, delay = 0): void {
     if (!this.renderer || this.reducedMotion) return;
     const pos = this.toWorld(point);
-    const mat = new MeshBasicMaterial({
-      color,
-      transparent: true,
-      opacity: 0,
-      blending: AdditiveBlending,
-      depthWrite: false,
-    });
-    const mesh = new Mesh(hex ? this.hexRingGeo : this.ringGeo, mat);
+    const mat = makeFireMaterial(RIPPLE_FRAGMENT, color);
+    const mesh = new Mesh(this.planeGeo, mat);
     mesh.position.set(pos.x, pos.y, 75);
+    mesh.visible = false;
     this.scene.add(mesh);
 
+    const seed = Math.random() * 50;
     let time = -delay;
     this.enqueueAnimation({
       update: (dt) => {
         time += dt;
-        if (time < 0) {
-          mesh.visible = false;
-          return true;
-        }
+        if (time < 0) return true;
         mesh.visible = true;
         const p = Math.min(1, time / duration);
         const eased = 1 - (1 - p) ** 3;
-        mesh.scale.setScalar(0.32 + eased * maxScale);
-        if (hex) mesh.rotation.z += dt * 2.6;
-        mat.opacity = (1 - p) ** 1.3 * 0.92;
+        const width = 80 * (0.32 + eased * maxScale);
+        mesh.scale.set(width, width * SIGIL_TILT, 1);
+        mat.uniforms.time.value = seed + time;
+        mat.uniforms.opacity.value = (1 - p) ** 1.3 * 0.85;
         return p < 1;
       },
       dispose: () => {
@@ -1417,8 +1614,8 @@ export class ThreeFxEngine {
 
   spawnBlockShield(point: ScreenPoint): void {
     this.spawnFlash(point, 0x8be89c, 150, 0.34, 88);
-    this.spawnSigil(point, 0x94e89f, 165, 0.62, -1.9);
-    this.spawnShockwave(point, 0x8ae095, 2.3, true, 0.56);
+    this.spawnSigil(point, 0x94e89f, 165, 1.3, -1.9);
+    this.spawnShockwave(point, 0x8ae095, 2.3, 0.56);
     this.spawnBurst(point, 0xa8f2b2, 26, 135, 10, 0.58);
   }
 
@@ -1426,8 +1623,8 @@ export class ThreeFxEngine {
   spawnBlockHeld(point: ScreenPoint): void {
     if (!this.renderer || this.reducedMotion) return;
     this.spawnFlash(point, 0xa8f5b8, 128, 0.3, 90);
-    this.spawnShockwave(point, 0x7be090, 2.6, true, 0.52);
-    this.spawnShockwave(point, 0xd4ffe0, 1.85, false, 0.42, 0.07);
+    this.spawnShockwave(point, 0x7be090, 2.6, 0.52);
+    this.spawnShockwave(point, 0xd4ffe0, 1.85, 0.42, 0.07);
     this.spawnBurst(point, 0x9cf0a8, 18, 118, 8, 0.46);
   }
 
@@ -1435,8 +1632,8 @@ export class ThreeFxEngine {
   spawnRoleAura(point: ScreenPoint, color: number): void {
     if (!this.renderer || this.reducedMotion) return;
     this.spawnFlash(point, color, 135, 0.32, 86);
-    this.spawnSigil(point, color, 150, 0.58, 2.1);
-    this.spawnShockwave(point, color, 2.0, false, 0.48);
+    this.spawnSigil(point, color, 150, 1.21, 2.1);
+    this.spawnShockwave(point, color, 2.0, 0.48);
     this.spawnBurst(point, color, 18, 125, 9, 0.48);
   }
 
@@ -1444,7 +1641,7 @@ export class ThreeFxEngine {
   spawnForeignAidPulse(point: ScreenPoint): void {
     if (!this.renderer || this.reducedMotion) return;
     this.spawnFlash(point, 0xf2d998, 92, 0.28, 84);
-    this.spawnShockwave(point, 0xe8c776, 1.85, false, 0.46);
+    this.spawnShockwave(point, 0xe8c776, 1.85, 0.46);
     this.spawnBurst(point, 0xffe4a3, 10, 95, 7, 0.4);
   }
 
@@ -1494,8 +1691,8 @@ export class ThreeFxEngine {
 
         if (p >= 1) {
           this.spawnFlash(to, 0xffd28a, 130, 0.3, 96);
-          this.spawnSigil(to, 0xe69c4c, 155, 0.58, 2.4);
-          this.spawnShockwave(to, 0xf0aa58, 2.1, true, 0.48);
+          this.spawnSigil(to, 0xe69c4c, 155, 1.21, 2.4);
+          this.spawnShockwave(to, 0xf0aa58, 2.1, 0.48);
           this.spawnBurst(to, 0xffcf82, 18, 128, 8, 0.46);
           this.spawnGazeScanline(to);
           return false;
@@ -1633,7 +1830,7 @@ export class ThreeFxEngine {
       });
     });
 
-    this.spawnShockwave(playerPoint, 0x76b874, 1.9, false, 0.46, 0.14);
+    this.spawnShockwave(playerPoint, 0x76b874, 1.9, 0.46, 0.14);
   }
 
   /** EMBEZZLE (Reformation) — Warm amber-gold siphon streaming from Treasury Reserve to claimant */
@@ -1647,7 +1844,7 @@ export class ThreeFxEngine {
     const nx = -dy / dist;
     const ny = dx / dist;
 
-    this.spawnShockwave(reservePoint, 0xe69c4c, 1.9, true, 0.46);
+    this.spawnShockwave(reservePoint, 0xe69c4c, 1.9, 0.46);
     this.spawnBurst(reservePoint, 0xffcb78, 16, 120, 8, 0.44);
 
     for (let i = 0; i < 7; i += 1) {
@@ -1683,7 +1880,7 @@ export class ThreeFxEngine {
           orbMat.opacity = Math.sin(p * Math.PI);
           if (p >= 1 && i === 6) {
             this.spawnFlash(actorPoint, 0xf2b55c, 125, 0.3, 94);
-            this.spawnSigil(actorPoint, 0xe69c4c, 145, 0.54, 2.2);
+            this.spawnSigil(actorPoint, 0xe69c4c, 145, 1.14, 2.2);
             this.spawnBurst(actorPoint, 0xffd27a, 18, 125, 8, 0.44);
             return false;
           }
@@ -1703,9 +1900,9 @@ export class ThreeFxEngine {
     const primary = faction === "loyalist" ? 0xd64a42 : 0x43bde3;
     const highlight = faction === "loyalist" ? 0xff9d94 : 0x9cecff;
     this.spawnFlash(point, highlight, 138, 0.34, 92);
-    this.spawnSigil(point, primary, 155, 0.62, faction === "loyalist" ? 2.4 : -2.4);
-    this.spawnShockwave(point, primary, 2.25, true, 0.54);
-    this.spawnShockwave(point, highlight, 1.65, false, 0.42, 0.08);
+    this.spawnSigil(point, primary, 155, 1.3, faction === "loyalist" ? 2.4 : -2.4);
+    this.spawnShockwave(point, primary, 2.25, 0.54);
+    this.spawnShockwave(point, highlight, 1.65, 0.42, 0.08);
     this.spawnBurst(point, highlight, 22, 138, 9, 0.52);
   }
 
@@ -1713,8 +1910,8 @@ export class ThreeFxEngine {
   spawnProofSeal(point: ScreenPoint): void {
     if (!this.renderer || this.reducedMotion) return;
     this.spawnFlash(point, 0xfff2cc, 150, 0.36, 98);
-    this.spawnSigil(point, 0xffd77a, 175, 0.66, 2.0);
-    this.spawnShockwave(point, 0xffe49e, 2.4, false, 0.52);
+    this.spawnSigil(point, 0xffd77a, 175, 1.39, 2.0);
+    this.spawnShockwave(point, 0xffe49e, 2.4, 0.52);
     this.spawnBurst(point, 0xffe08a, 24, 148, 9, 0.54);
   }
 
@@ -1722,7 +1919,7 @@ export class ThreeFxEngine {
   spawnBluffShatter(point: ScreenPoint): void {
     if (!this.renderer || this.reducedMotion) return;
     this.spawnFlash(point, 0xff6b5e, 140, 0.32, 98);
-    this.spawnShockwave(point, 0xd94842, 2.2, true, 0.48);
+    this.spawnShockwave(point, 0xd94842, 2.2, 0.48);
     this.spawnShards(point, 0xe8584f, 10, 195);
     this.spawnBurst(point, 0xff7b6b, 22, 160, 9, 0.5);
   }
@@ -1735,7 +1932,7 @@ export class ThreeFxEngine {
     const travel = intense ? 118 : 96;
     const duration = intense ? 0.95 : 0.78;
 
-    this.spawnShockwave(point, intense ? 0xd94238 : 0xe95f55, intense ? 2.8 : 2.2, false, intense ? 0.62 : 0.5);
+    this.spawnShockwave(point, intense ? 0xd94238 : 0xe95f55, intense ? 2.8 : 2.2, intense ? 0.62 : 0.5);
     this.spawnFlash(point, intense ? 0xff7c38 : 0xff9a4a, intense ? 148 : 112, 0.34, 92);
 
     const glowMat = new MeshBasicMaterial({
@@ -1803,15 +2000,14 @@ export class ThreeFxEngine {
 
     // 1. Large stage-wide flare, then a royal golden seal at the winner
     this.spawnFlash(stageCenter, 0xffe7ae, 310, 0.72, 110);
-    this.spawnShockwave(stageCenter, 0xffd678, 5.4, false, 1.02, 0.06);
+    this.spawnShockwave(stageCenter, 0xffd678, 5.4, 1.02, 0.06);
     this.spawnBurst(stageCenter, 0xffedbf, 48, 240, 13, 0.92);
     this.spawnFlash(focal, 0xfff5d4, 340, 0.62, 108);
     this.spawnFlash(focal, 0xffc857, 420, 0.84, 104);
-    this.spawnSigil(focal, 0xffe08a, 330, 1.2, 1.4, 0);
-    this.spawnSigil(focal, 0xffb84d, 260, 1.0, -1.8, 0.12);
-    this.spawnShockwave(focal, 0xffe08a, 5.0, false, 0.92, 0);
-    this.spawnShockwave(focal, 0xffb648, 3.9, true, 0.86, 0.1);
-    this.spawnShockwave(focal, 0xfff3c8, 3.1, false, 0.8, 0.2);
+    this.spawnSigil(focal, 0xffe08a, 330, 1.6, 1.4, 0);
+    this.spawnShockwave(focal, 0xffe08a, 5.0, 0.92, 0);
+    this.spawnShockwave(focal, 0xffb648, 3.9, 0.86, 0.1);
+    this.spawnShockwave(focal, 0xfff3c8, 3.1, 0.8, 0.2);
 
     // 2. Brighter 3D gold coin fountain erupting across the stage
     const coinCount = 22;
@@ -1943,7 +2139,7 @@ export class ThreeFxEngine {
           if (!fired && elapsed >= fw.delay) {
             fired = true;
             this.spawnFlash(fw.pt, fw.col, 190, 0.36, 102);
-            this.spawnShockwave(fw.pt, fw.col, 2.3, false, 0.56);
+            this.spawnShockwave(fw.pt, fw.col, 2.3, 0.56);
             this.spawnBurst(fw.pt, fw.col, 38, 230, 12, 0.82);
             this.spawnBurst(fw.pt, 0xffffff, 14, 150, 8, 0.62);
             return false;
@@ -2061,8 +2257,8 @@ export class ThreeFxEngine {
     document.removeEventListener("visibilitychange", this.onVisibilityBound);
     for (const anim of this.animations) anim.dispose();
     this.animations = [];
-    // The stand-ins share the six geometries disposed just below; everything else they hold was made for them.
-    const shared = new Set<BufferGeometry>([this.coinGeo, this.coinInnerGeo, this.ringGeo, this.hexRingGeo, this.planeGeo, this.shardGeo]);
+    // The stand-ins share the four geometries disposed just below; everything else they hold was made for them.
+    const shared = new Set<BufferGeometry>([this.coinGeo, this.coinInnerGeo, this.planeGeo, this.shardGeo]);
     for (const object of this.warmupObjects) {
       object.traverse((child) => {
         const drawable = child as Mesh;
@@ -2076,15 +2272,14 @@ export class ThreeFxEngine {
     this.coinFace.dispose();
     this.coinGeo.dispose();
     this.coinInnerGeo.dispose();
-    this.ringGeo.dispose();
-    this.hexRingGeo.dispose();
     this.planeGeo.dispose();
     this.shardGeo.dispose();
     this.glowTex.dispose();
     this.streakTex.dispose();
     this.crescentTex.dispose();
-    this.sigilTex.dispose();
     this.beamTex.dispose();
+    for (const texture of this.slashTex.values()) texture.dispose();
+    this.slashTex.clear();
     if (this.ambientEmbers) {
       this.ambientEmbers.geometry.dispose();
       (this.ambientEmbers.material as PointsMaterial).dispose();

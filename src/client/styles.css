@@ -145,7 +145,7 @@ svg { display: block; }
 .skip-link { position: fixed; z-index: 20; top: 8px; left: 8px; padding: 10px 14px; color: var(--ink-2); background: var(--gold-hi); transform: translateY(-160%); }
 .skip-link:focus { transform: translateY(0); }
 
-.topbar { width: min(1760px, calc(100% - clamp(28px, 4vw, 96px))); height: 76px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); }
+.topbar { width: calc(100% - clamp(28px, 4vw, 96px)); height: 76px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); }
 .brand { display: inline-flex; gap: 11px; align-items: center; text-decoration: none; background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: inherit; cursor: pointer; }
 .brand__sigil { width: 37px; height: 37px; padding: 7px; display: grid; place-items: center; color: var(--gold); border: 1px solid var(--line-bright); transform: rotate(45deg); }
 .brand__sigil svg { width: 21px; height: 21px; transform: rotate(-45deg); }
@@ -179,7 +179,7 @@ svg { display: block; }
   details[open] > .icon-button[data-tooltip]::after { display: none; }
 }
 
-.page-shell { width: min(1760px, calc(100% - clamp(28px, 4vw, 96px))); margin: 0 auto; padding: 0 0 24px; }
+.page-shell { width: calc(100% - clamp(28px, 4vw, 96px)); margin: 0 auto; padding: 0 0 24px; }
 .setup-shell { display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, .78fr); gap: 40px 8%; align-items: start; padding-top: clamp(62px, 8vw, 116px); }
 .setup-shell > * { min-width: 0; }
 .hero-copy { align-self: start; padding: 14px 0 18px 4.5%; }
@@ -481,6 +481,11 @@ svg { display: block; }
 .seat-card.is-active { border-color: rgba(228, 199, 128, .78); background: rgba(97, 79, 43, .26); box-shadow: 0 0 18px color-mix(in srgb, var(--gold) 16%, transparent); }
 .seat-card.is-active .seat-name small { display: inline-flex; align-items: center; gap: 5px; color: var(--gold-hi); font-weight: 600; }
 .seat-card.is-active .seat-name small::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--gold-hi); box-shadow: 0 0 8px color-mix(in srgb, var(--gold-hi) 75%, transparent); }
+/* On a narrow seat the dot and capitals would push the end of the status out of view. */
+@container (max-width: 250px) {
+  .seat-card.is-active .seat-name small { letter-spacing: 0; text-transform: none; }
+  .seat-card.is-active .seat-name small::before { display: none; }
+}
 .seat-card.is-next { border-color: color-mix(in srgb, var(--gold) 38%, transparent); border-style: dashed; }
 .seat-next-pill, .seat-waiting-pill, .seat-winner-pill {
   display: inline-flex; align-items: center; gap: 4px;
@@ -846,7 +851,8 @@ dialog.rules-modal[open] { display: flex; flex-direction: column; overflow: hidd
 .sound-muted .live-dot { animation: none; }
 
 @media (min-width: 1441px) {
-  .page-shell, .topbar { width: min(1760px, calc(100% - 96px)); }
+  .topbar { width: calc(100% - 96px); }
+  .page-shell { width: calc(100% - 96px * var(--ui-scale)); }
 }
 @media (min-width: 1800px) {
   :root { --text-meta: .8125rem; --text-secondary: .95rem; --text-body: 1.0625rem; }
@@ -1279,7 +1285,6 @@ button.role-card:focus-visible { outline: 3px solid var(--gold-hi); outline-offs
 .deal-flip-slot > .deck-back-card:hover:not(.is-tilting) { transform: none; }
 .deal-flip-slot > .deck-back-card.is-tilting { transform: none; }
 .deck-back-card__crest { display: none; }
-.deck-back-card__label { position: absolute; z-index: 4; right: 8%; bottom: 9%; left: 8%; padding: 6px 8px; border: 1px solid color-mix(in srgb, var(--gold-78) 48%, transparent); background: color-mix(in srgb, var(--neutral-13) 78%, transparent); color: var(--gold-89); font: var(--text-secondary)/1.3 var(--sans); letter-spacing: .03em; text-align: center; text-shadow: 0 1px 4px var(--black); }
 
 .deal-flip-face { position: absolute; inset: 0; display: flex; width: 100%; height: 100%; animation: deal-flip-in .58s cubic-bezier(.33,.08,.22,1) both; }
 .deal-flip-face[hidden] { display: none; }
@@ -1287,6 +1292,7 @@ button.role-card:focus-visible { outline: 3px solid var(--gold-hi); outline-offs
 .deal-flip-face .role-card__art { flex: 1 1 auto; min-height: 0; aspect-ratio: auto; }
 .deal-flip-caption { position: absolute; top: 100%; inset-inline: 0; display: grid; gap: 3px; padding-top: 8px; text-align: center; color: #fff4da; font-size: .875rem; line-height: 1.4; }
 .deal-flip-caption strong { color: var(--gold-hi); font-size: 1rem; }
+.deal-flip-caption--hint { color: var(--gold-hi); cursor: pointer; }
 .deal-aura { position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-radius: 7px; color: var(--role-color); }
 .deal-aura i { position: absolute; bottom: -10%; font-style: normal; font-size: 13px; text-shadow: 0 0 10px currentColor; animation: deal-sparks 3.2s linear infinite; }
 .deal-aura i:nth-child(1) { left: 14%; animation-delay: -0.3s; }
@@ -1339,6 +1345,8 @@ button.role-card:focus-visible { outline: 3px solid var(--gold-hi); outline-offs
 .turn-status-bar.is-ready .button--primary svg { animation: cta-arrow-nudge 1.5s ease-in-out 2; }
 .turn-reopen-fab { position: fixed; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 45; pointer-events: auto; }
 .turn-reopen-fab .button { display: inline-flex; align-items: center; gap: 10px; min-height: 46px; padding: 10px 20px; border-radius: 999px; box-shadow: 0 10px 28px color-mix(in srgb, var(--black) 72%, transparent), 0 0 20px color-mix(in srgb, var(--gold-hi) 38%, transparent); animation: cta-btn-pulse 1.9s ease-in-out 2; }
+/* On phones the docked bar always shows this button, and the floating copy would cover the hand. */
+@media (max-width: 680px) { .game-shell:has(.play-dock--mobile-hud .turn-status-bar.is-ready) > .turn-reopen-fab { display: none; } }
 .action-confirm .button--primary:not(:disabled) { position: relative; overflow: hidden; animation: cta-btn-pulse 2.2s ease-in-out 2; }
 .action-confirm .button--primary:not(:disabled)::after { content: ""; position: absolute; inset: 0; width: 42%; background: linear-gradient(105deg, transparent, color-mix(in srgb, var(--neutral-99) 50%, transparent), transparent); transform: translateX(-160%); pointer-events: none; animation: cta-btn-sheen 3.2s ease-in-out 1 forwards; }
 
@@ -1822,15 +1830,13 @@ body.reduce-motion .chat-topbar-btn.has-unread { animation: none; }
     font-size: 0.82rem; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .play-dock--mobile-hud .hand-cards .role-card--bare .role-card__title { justify-content: space-between; }
-  .play-dock--mobile-hud .hand-cards > .card-back,
-  .play-dock--mobile-hud .hand-cards > .deck-back-card--hand {
+  .play-dock--mobile-hud .hand-cards > .card-back {
     min-height: 48px; height: 48px; padding: 4px 8px;
     display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 6px;
   }
-  .play-dock--mobile-hud .deck-back-card--hand .deck-back-card__crest { display: none; }
-  .play-dock--mobile-hud .deck-back-card--hand .deck-back-card__label {
-    position: static; padding: 2px 6px; font-size: 0.68rem; line-height: 1.2;
-  }
+  .play-dock--mobile-hud .hand-flip { height: 48px; gap: 2px; }
+  .play-dock--mobile-hud .hand-flip > .deck-back-card--hand { min-height: 0; aspect-ratio: auto; padding: 0; }
+  .play-dock--mobile-hud .hand-flip__hint { min-height: 0; font-size: .68rem; }
 }
 @media (max-width: 480px) {
   .play-dock:not(.play-dock--mobile-hud) .turn-status-bar { flex-direction: column; align-items: stretch; gap: 8px; padding: 9px 11px; }
@@ -1936,6 +1942,9 @@ body.reduce-motion .chat-topbar-btn.has-unread { animation: none; }
 /* Self-flip newly drawn cards (Ambassador exchange & replacement draw) */
 .deck-back-card--inline { width: 100%; aspect-ratio: 2 / 3; min-height: 170px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--gold-hi) 58%, transparent); background: linear-gradient(180deg, color-mix(in srgb, var(--neutral-13) 2%, transparent) 42%, color-mix(in srgb, var(--neutral-13) 25%, transparent)), var(--bg-card-back) center / contain no-repeat; box-shadow: 0 0 22px color-mix(in srgb, var(--gold-hi) 20%, transparent); animation: cta-bar-glow 2s ease-in-out 2; }
 .deck-back-card--hand { width: 100%; min-height: 220px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--gold-hi) 68%, transparent); box-shadow: 0 0 26px color-mix(in srgb, var(--gold-hi) 28%, transparent); animation: cta-bar-glow 1.9s ease-in-out 2; }
+.hand-flip { display: flex; min-width: 0; flex-direction: column; }
+.hand-flip > .deck-back-card--hand { flex: 1 1 auto; }
+.hand-flip__hint { display: grid; min-height: 36px; place-items: center; color: var(--gold-hi); font-size: var(--text-secondary); line-height: 1.3; text-align: center; cursor: pointer; }
 /* Exchange pool: a drawn card is one card with two faces that share one box. Tapping turns it over
    in place, and only transform animates, so the card reads as one stiff piece. Both faces sit in the
    same grid cell: the box is as tall as the taller face, so nothing changes size when it turns. */
@@ -3145,9 +3154,10 @@ dialog.turn-modal:has(.verdict-panel) { width: min(980px, calc(100% - 32px)); ma
   /* The reserve shares the first row with the latest move. */
   .game-shell .table-board__header { grid-area: 1 / 2; padding: 0; border: 0; }
   .game-shell .table-board__header:has(.treasury-reserve-card) ~ .table-live-banner { grid-area: 1 / 1; }
-  .game-shell .table-board__header .treasury-reserve-card { flex-direction: column; justify-content: center; gap: 0; width: 68px; min-width: 0; height: 56px; margin: 2px 0 0 6px; padding: 3px; border-radius: 4px; }
-  .game-shell .table-board__header .treasury-reserve-card__copy { flex-direction: row; align-items: center; gap: 5px; }
-  .game-shell .table-board__header .treasury-reserve-card__copy small { font-size: .64rem; }
+  /* Coin and count on top, the label wrapped under them, so neither is cut off. */
+  .game-shell .table-board__header .treasury-reserve-card { display: grid; grid-template-columns: auto auto; place-content: center; place-items: center; gap: 1px 4px; width: 68px; min-width: 0; height: 56px; margin: 2px 0 0 6px; padding: 3px; border-radius: 4px; }
+  .game-shell .table-board__header .treasury-reserve-card__copy { display: contents; }
+  .game-shell .table-board__header .treasury-reserve-card__copy small { grid-area: 2 / 1 / 3 / 3; font-size: .6rem; line-height: 1.1; text-align: center; white-space: normal; }
   .game-shell .table-board__header .treasury-reserve-card__copy strong { font: 700 .86rem/1 var(--sans); }
 
   .game-shell .table-live-banner { order: -1; justify-content: flex-start; gap: 10px; min-height: 56px; margin: 2px 0 0; padding: 5px 8px; border: 1px solid color-mix(in srgb, var(--gold-89) 26%, transparent); border-radius: 4px; background: rgba(5, 14, 11, .55); font-size: .84rem; line-height: 1.55; text-align: left; }
@@ -3212,7 +3222,9 @@ dialog.turn-modal:has(.verdict-panel) { width: min(980px, calc(100% - 32px)); ma
   .play-dock--mobile-hud .turn-status-bar .button { min-height: 42px; }
   /* Your two cards show their artwork, cropped to the face, with the name on top of it. */
   .play-dock--mobile-hud .hand-cards { gap: 8px; }
-  .play-dock--mobile-hud .hand-cards > :is(.role-card, .card-back, .deck-back-card--hand) { position: relative; display: block; height: clamp(72px, 15dvh, 124px); min-height: 0; padding: 0; overflow: hidden; }
+  .play-dock--mobile-hud .hand-cards > :is(.role-card, .card-back) { position: relative; display: block; height: clamp(72px, 15dvh, 124px); min-height: 0; padding: 0; overflow: hidden; }
+  .play-dock--mobile-hud .hand-flip { height: clamp(72px, 15dvh, 124px); }
+  .play-dock--mobile-hud .hand-flip__hint { font-size: .8rem; }
   .play-dock--mobile-hud .hand-cards > .role-card { display: grid; grid-template-columns: 100%; grid-template-rows: minmax(0, 1fr) auto; }
   .play-dock--mobile-hud .hand-cards .role-card__art { width: 100%; height: auto; }
   .play-dock--mobile-hud .hand-cards .role-card .role-card__copy { min-height: 0; padding: 4px 6px; border: 0; }
@@ -3324,3 +3336,22 @@ body:has(.winner-banner) .court-fx-canvas { z-index: 0; }
   .turn-modal__summary { flex: 1 0 100%; }
   .turn-modal__bar-right { margin-left: auto; }
 }
+
+/* The table takes whatever height the hand and chronicle leave free. */
+@media (min-width: 1181px) {
+  .topbar--game + .game-shell { min-height: calc(100dvh - 44px * var(--ui-scale)); }
+  .game-layout--single { flex: 1; align-items: stretch; }
+  .game-layout--single > .main-column { display: flex; flex-direction: column; }
+  .game-layout--single .table-board { flex: 1 0 auto; display: flex; flex-direction: column; }
+  .game-layout--single .table-board__rim { flex: 1; }
+}
+
+/* Large monitors enlarge the interface instead of leaving it small. The tallest dialog is 1000px,
+   so each step needs at least 1000px of height per unit of scale to keep dialogs on screen. */
+:root { --ui-scale: 1; }
+@media (min-width: 2200px) and (min-height: 1200px) { :root { --ui-scale: 1.2; } }
+@media (min-width: 2800px) and (min-height: 1500px) { :root { --ui-scale: 1.5; } }
+@media (min-width: 3700px) and (min-height: 2000px) { :root { --ui-scale: 2; } }
+.topbar, .chat-drawer, .join-requests, .court-cover__copy, .crest-gallery, .setup-form-shell, .lobby-shell > *, .game-shell > *, dialog.modal-dialog { zoom: var(--ui-scale); }
+/* A dialog inside an enlarged block has already grown with it. The deal fills the viewport by itself. */
+:is(.topbar, .setup-form-shell, .lobby-shell > *, .game-shell > *) dialog.modal-dialog, .page-shell > dialog.deal-dialog { zoom: 1; }
