@@ -4,7 +4,7 @@ import type { TableState } from "./useTableState";
 import type { ShowToast } from "./useToast";
 
 /** Tells the viewer once per attack that a member of their faction is under attack. */
-export function useAllyAlert({ game, dealActive }: TableState, viewer: { myId: string; isSpectator: boolean }, autoPass: boolean, showToast: ShowToast) {
+export function useAllyAlert({ game, dealActive }: TableState, viewer: { myId: string; isSpectator: boolean }, showToast: ShowToast) {
   const { myId, isSpectator } = viewer;
   const announcedRef = useRef("");
   useEffect(() => {
@@ -14,8 +14,8 @@ export function useAllyAlert({ game, dealActive }: TableState, viewer: { myId: s
     const attack = [game.turnNumber, threat.actorId, threat.actionId, threat.targetId].join(":");
     if (announcedRef.current === attack) return;
     announcedRef.current = attack;
-    // The challenge dialog already says it, unless auto-pass answers before the dialog can be read.
-    const dialogSaysIt = game.phase === "challenge" && game.currentResponderId === myId && !autoPass;
+    // The challenge dialog already says it.
+    const dialogSaysIt = game.phase === "challenge" && game.currentResponderId === myId;
     if (!dialogSaysIt) showToast(allyThreatText(game, threat), false);
-  }, [game, dealActive, myId, isSpectator, autoPass, showToast]);
+  }, [game, dealActive, myId, isSpectator, showToast]);
 }

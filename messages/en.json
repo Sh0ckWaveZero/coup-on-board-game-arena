@@ -21,7 +21,7 @@
     "ambient_music_volume": "Ambient music volume",
     "ambient_theme": "Ambient theme",
     "audio_settings": "Sound and shuffle settings",
-    "auto_pass_title": "Auto-pass non-lethal challenge prompts",
+    "auto_pass_title": "Auto-pass challenge prompts (never blocks, card losses or attacks on your faction)",
     "bgm_theme_royal_court": "Royal Court",
     "bgm_theme_space": "Space",
     "bot_ai": "Bot AI",
