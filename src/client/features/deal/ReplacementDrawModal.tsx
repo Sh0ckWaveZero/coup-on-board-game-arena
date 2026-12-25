@@ -158,7 +158,10 @@ export function ReplacementDrawModal({
             <div className="ritual-card__face" aria-hidden="true"><img src={cardBackArt} alt="" draggable={false} /></div>
             {faceUp && <div className="ritual-card__face ritual-card__face--front"><RolePortrait role={draw.role} /></div>}
           </div>
-          <button type="button" className="ritual-card__tap" tabIndex={-1} aria-hidden="true" onClick={phase === "done" ? undefined : step.go} />
+          <button type="button" className="ritual-card__tap" tabIndex={-1} aria-hidden="true"
+            // A tap must not move focus onto a button that screen readers cannot see.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={phase === "done" ? undefined : step.go} />
         </div>
         {phase === "done" && (
           <div className="deal-aura replacement-draw-aura" aria-hidden="true">
