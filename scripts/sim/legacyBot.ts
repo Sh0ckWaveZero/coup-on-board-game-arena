@@ -159,10 +159,6 @@ export function botChooseExamine(game: GameState, _actorId: string): "forceSwap"
   return Math.random() < 0.45 ? "forceSwap" : "keep";
 }
 
-export function botChooseExamineCard(game: GameState, targetId: string): number {
-  return playerById(game, targetId)?.influence.findIndex((card) => !card.faceUp) ?? -1;
-}
-
 export function botChooseEmbezzleResponse(_game: GameState, _actorId: string): "concede" | "show" {
   return "show";
 }

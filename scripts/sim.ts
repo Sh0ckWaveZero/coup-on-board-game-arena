@@ -41,7 +41,6 @@ function step(game: Engine.GameState, bDifficulty: Difficulty, newVsLegacy: bool
       case "prove": { const decision = Next.botChooseProof(game, id); return Engine.answerChallenge(game, id, decision.decision, decision.slotIndex ?? null); }
       case "loseInfluence": return Engine.chooseInfluence(game, id, Next.botChooseLoss(game, id));
       case "exchange": return Engine.completeExchange(game, id, Next.botChooseExchange(game, id));
-      case "examineSelect": return Engine.chooseExamineCard(game, id, Next.botChooseExamineCard(game, id));
       case "examine": return Engine.completeExamine(game, id, Next.botChooseExamine(game, id));
       case "embezzleResponse": return Engine.respondEmbezzle(game, id, Next.botChooseEmbezzleResponse(game, id));
       default: return;
@@ -55,7 +54,6 @@ function step(game: Engine.GameState, bDifficulty: Difficulty, newVsLegacy: bool
     case "prove": { const decision = Legacy.botChooseProof(game, id); return Engine.answerChallenge(game, id, decision.decision, decision.slotIndex ?? null); }
     case "loseInfluence": return Engine.chooseInfluence(game, id, Legacy.botChooseLoss(game, id));
     case "exchange": return Engine.completeExchange(game, id, Legacy.botChooseExchange(game, id));
-    case "examineSelect": return Engine.chooseExamineCard(game, id, Legacy.botChooseExamineCard(game, id));
     case "examine": return Engine.completeExamine(game, id, Legacy.botChooseExamine(game, id));
     case "embezzleResponse": return Engine.respondEmbezzle(game, id, Legacy.botChooseEmbezzleResponse(game, id));
     default: return;

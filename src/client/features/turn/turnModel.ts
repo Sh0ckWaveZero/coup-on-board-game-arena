@@ -61,7 +61,7 @@ export type IncomingThreat = { actionId: "steal" | "examine" | "assassinate"; ac
 export function incomingThreat(game: GameView, viewerId: string): IncomingThreat | null {
   const pending = game.pending;
   if (!pending || pending.action.targetId !== viewerId) return null;
-  const answering = (game.phase === "challenge" && game.challengeContext === "action") || game.phase === "block" || game.phase === "examineSelect";
+  const answering = (game.phase === "challenge" && game.challengeContext === "action") || game.phase === "block";
   const actionId = pending.action.id;
   if (!answering || (actionId !== "steal" && actionId !== "examine" && actionId !== "assassinate")) return null;
   const coins = game.players.find((player) => player.id === viewerId)?.coins ?? 0;
@@ -133,7 +133,6 @@ export interface TurnResponsePanelProps {
   onProve: (decision: "prove" | "decline", slotIndex?: number) => void;
   onLoseInfluence: (slotIndex: number) => void;
   onExchange: (selection: ExchangeSelection | null) => void;
-  onExamineSelect: (slotIndex: number) => void;
   onExamine: (decision: "forceSwap" | "keep") => void;
   keptPoolIndices: number[];
   setKeptPoolIndices: Dispatch<SetStateAction<number[]>>;

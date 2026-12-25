@@ -12,7 +12,7 @@ export function classifyLog(rawLine: string): { kind: string } {
   if (/block/i.test(rawLine)) return { kind: "block" };
   if (/steals /i.test(rawLine)) return { kind: "steal" };
   if (/takes \d+ coin|receives \d+ coin/i.test(rawLine)) return { kind: "coin" };
-  if (/declares |proves the |draws (?:one|two) cards?|exchanges? |keeps their|converts |embezzles |shows one card|forces .*swap|asks .*show|concedes the Embezzle challenge|may concede the Embezzle challenge/i.test(rawLine)) return { kind: "claim" };
+  if (/declares |proves the |draws (?:one|two) cards?|exchanges? |keeps their|converts |embezzles |forces .*swap|examines a random|concedes the Embezzle challenge|may concede the Embezzle challenge/i.test(rawLine)) return { kind: "claim" };
   if (/passes\.|allows the action\./i.test(rawLine)) return { kind: "quiet" };
   return { kind: "info" };
 }

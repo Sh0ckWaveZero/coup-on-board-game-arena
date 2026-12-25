@@ -6,7 +6,6 @@ import {
   answerChallenge,
   canTargetPlayer,
   chooseInfluence,
-  chooseExamineCard,
   chooseStartingFaction,
   completeExamine,
   completeExchange,
@@ -25,7 +24,6 @@ import {
   botChooseBlock,
   botChooseEmbezzleResponse,
   botChooseExamine,
-  botChooseExamineCard,
   botChooseExchange,
   botChooseLoss,
   botChooseProof,
@@ -462,9 +460,6 @@ function runSafeTimeoutStep(game: GameState, playerId: string): void {
     chooseInfluence(game, playerId, slot >= 0 ? slot : 0);
   } else if (game.phase === "exchange") {
     completeExchange(game, playerId, null);
-  } else if (game.phase === "examineSelect") {
-    const slot = actor.influence.findIndex((card) => !card.faceUp);
-    if (slot >= 0) chooseExamineCard(game, playerId, slot);
   } else if (game.phase === "examine") {
     completeExamine(game, playerId, "keep");
   } else if (game.phase === "embezzleResponse") {
@@ -489,8 +484,6 @@ function runAutoBotStep(game: GameState, playerId: string): void {
     chooseInfluence(game, playerId, botChooseLoss(game, playerId));
   } else if (game.phase === "exchange") {
     completeExchange(game, playerId, botChooseExchange(game, playerId));
-  } else if (game.phase === "examineSelect") {
-    chooseExamineCard(game, playerId, botChooseExamineCard(game, playerId));
   } else if (game.phase === "examine") {
     completeExamine(game, playerId, botChooseExamine(game, playerId));
   } else if (game.phase === "embezzleResponse") {
@@ -1224,7 +1217,6 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
     else if (message.type === "prove") answerChallenge(game, player.id, message.decision as "prove" | "decline", typeof message.slotIndex === "number" ? message.slotIndex : null);
     else if (message.type === "lose") chooseInfluence(game, player.id, Number(message.slotIndex));
     else if (message.type === "exchange") completeExchange(game, player.id, (message.selection as Parameters<typeof completeExchange>[2]) ?? null);
-    else if (message.type === "examine-select") chooseExamineCard(game, player.id, Number(message.slotIndex));
     else if (message.type === "examine") completeExamine(game, player.id, message.decision === "forceSwap" ? "forceSwap" : "keep");
     else throw new Error("Unknown room action.");
     player.afkStrikes = 0;

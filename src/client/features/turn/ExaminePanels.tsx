@@ -1,19 +1,7 @@
 import { ROLES } from "../../../shared/engine";
 import { m } from "../../../paraglide/messages";
-import { CardChoices, PlayerName, RolePortrait, VerdictActions, VerdictPanel } from "./verdict";
-import { type TurnResponsePanelProps, threatTitle } from "./turnModel";
-
-export function ExamineSelectResponsePanel({ game, viewerId, lang, reduceMotion, hiddenCards, onExamineSelect, onInspectRole }: TurnResponsePanelProps) {
-  const pending = game.pending;
-  if (game.phase !== "examineSelect" || pending?.examine?.targetId !== viewerId) return null;
-  return (
-    <VerdictPanel game={game} playerId={pending.actorId} title={m["turn.examine_select_kicker"]()} threat={threatTitle(game, viewerId)} detail={m["turn.examine_select_hint"]()}
-      line={<><PlayerName game={game} id={pending.actorId} /> {m["turn.examine_select_title"]()}</>}>
-      <CardChoices cards={hiddenCards} lang={lang} reduceMotion={reduceMotion} tone="primary"
-        label={(role) => m["turn.examine_select_show"]({ role })} onChoose={onExamineSelect} onInspectRole={onInspectRole} />
-    </VerdictPanel>
-  );
-}
+import { PlayerName, RolePortrait, VerdictActions, VerdictPanel } from "./verdict";
+import type { TurnResponsePanelProps } from "./turnModel";
 
 export function ExamineResponsePanel({ game, onExamine }: TurnResponsePanelProps) {
   const examine = game.pending?.examine;

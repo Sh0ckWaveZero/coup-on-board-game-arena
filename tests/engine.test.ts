@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   answerChallenge,
-  chooseExamineCard,
   chooseInfluence,
   chooseStartingFaction,
   completeExamine,
@@ -21,7 +20,6 @@ import {
   botChooseBlock,
   botChooseEmbezzleResponse,
   botChooseExamine,
-  botChooseExamineCard,
   botChooseExchange,
   botChooseLoss,
   botChooseProof,
@@ -416,6 +414,20 @@ describe("Coup rules and state transitions (TS)", () => {
     expect(g2.phase).toBe("action");
   });
 
+  test("Reformation: chance picks the examined card, and never a revealed one", () => {
+    const examinedSlot = (revealed?: number) => {
+      const game = createGame(definitions(3), "p0", Math.random, { reformation: true });
+      chooseStartingFaction(game, "p0", "loyalist");
+      if (revealed !== undefined) player(game, "p1").influence[revealed].faceUp = true;
+      submitAction(game, "p0", { id: "examine", targetId: "p1" });
+      passCurrent(game);
+      passCurrent(game);
+      return game.pending!.examine!.slotIndex;
+    };
+    expect(new Set(Array.from({ length: 60 }, () => examinedSlot()))).toEqual(new Set([0, 1]));
+    for (let i = 0; i < 10; i += 1) expect(examinedSlot(0)).toBe(1);
+  });
+
   test("Reformation: Inquisitor examines 1 card, forces swap, and draws 1 card on Exchange", () => {
     const game = createGame(definitions(3), "p0", Math.random, { reformation: true });
     chooseStartingFaction(game, "p0", "loyalist");
@@ -425,12 +437,10 @@ describe("Coup rules and state transitions (TS)", () => {
     submitAction(game, "p0", { id: "examine", targetId: "p1" });
     passCurrent(game);
     passCurrent(game);
-    expect(game.phase).toBe("examineSelect");
-    expect(game.currentResponderId).toBe("p1");
-    chooseExamineCard(game, "p1", 0);
     expect(game.phase).toBe("examine");
     expect(game.currentResponderId).toBe("p0");
-    expect(viewGameForPlayer(game, "p0").pending?.examine?.role).toBe("assassin");
+    const { slotIndex } = game.pending!.examine!;
+    expect(viewGameForPlayer(game, "p0").pending?.examine?.role).toBe(player(game, "p1").influence[slotIndex].role);
     expect(viewGameForPlayer(game, "p2").pending?.examine?.role).toBeNull();
     completeExamine(game, "p0", "forceSwap");
     expect(game.phase).toBe("action");
@@ -481,8 +491,6 @@ describe("Coup rules and state transitions (TS)", () => {
             chooseInfluence(game, game.currentResponderId!, botChooseLoss(game, game.currentResponderId!));
           } else if (game.phase === "exchange") {
             completeExchange(game, game.currentResponderId!, botChooseExchange(game, game.currentResponderId!));
-          } else if (game.phase === "examineSelect") {
-            chooseExamineCard(game, game.currentResponderId!, botChooseExamineCard(game, game.currentResponderId!));
           } else if (game.phase === "examine") {
             completeExamine(game, game.currentResponderId!, botChooseExamine(game, game.currentResponderId!));
           } else if (game.phase === "embezzleResponse") {
@@ -558,8 +566,6 @@ describe("Coup rules and state transitions (TS)", () => {
             chooseInfluence(game, game.currentResponderId!, botChooseLoss(game, game.currentResponderId!));
           } else if (game.phase === "exchange") {
             completeExchange(game, game.currentResponderId!, botChooseExchange(game, game.currentResponderId!));
-          } else if (game.phase === "examineSelect") {
-            chooseExamineCard(game, game.currentResponderId!, botChooseExamineCard(game, game.currentResponderId!));
           } else if (game.phase === "examine") {
             completeExamine(game, game.currentResponderId!, botChooseExamine(game, game.currentResponderId!));
           } else if (game.phase === "embezzleResponse") {

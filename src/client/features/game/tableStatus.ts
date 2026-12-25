@@ -9,7 +9,6 @@ const PHASE_LABELS: Partial<Record<GameView["phase"], () => string>> = {
   block: m["app.phase_block"],
   prove: m["app.phase_prove"],
   loseInfluence: m["app.phase_lose_influence"],
-  examineSelect: m["app.phase_examine_select"],
   examine: m["app.phase_examine"],
   embezzleResponse: m["app.phase_embezzle_response"],
 };
