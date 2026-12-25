@@ -3409,9 +3409,9 @@ body:has(.winner-banner) .court-fx-canvas { z-index: 0; }
 /* Large monitors enlarge the interface instead of leaving it small. The tallest dialog is 1000px,
    so each step needs at least 1000px of height per unit of scale to keep dialogs on screen. */
 :root { --ui-scale: 1; }
-@media (min-width: 2200px) and (min-height: 1200px) { :root { --ui-scale: 1.2; } }
-@media (min-width: 2800px) and (min-height: 1500px) { :root { --ui-scale: 1.5; } }
-@media (min-width: 3700px) and (min-height: 2000px) { :root { --ui-scale: 2; } }
+@media (min-width: 2200px) and (min-height: 1200px) { :root { --ui-scale: 1.1; } }
+@media (min-width: 2800px) and (min-height: 1500px) { :root { --ui-scale: 1.2; } }
+@media (min-width: 3700px) and (min-height: 1800px) { :root { --ui-scale: 1.5; } }
 .topbar, .chat-drawer, .join-requests, .court-cover__copy, .crest-gallery, .setup-form-shell, .lobby-shell > *, .game-shell > *, dialog.modal-dialog { zoom: var(--ui-scale); }
 /* A dialog inside an enlarged block has already grown with it. The deal fills the viewport by itself. */
 :is(.topbar, .setup-form-shell, .lobby-shell > *, .game-shell > *) dialog.modal-dialog, dialog.deal-dialog { zoom: 1; }
