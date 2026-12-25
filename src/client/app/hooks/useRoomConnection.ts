@@ -219,6 +219,9 @@ export function useRoomConnection({
         if (Array.isArray(lobbyMsg.chat)) roomActions.setChatMessages(lobbyMsg.chat);
         if (Array.isArray(lobbyMsg.history)) roomActions.setMatchHistory(lobbyMsg.history);
         roomActions.setLobbyFirstId((prev) => (prev === "random" || (prev && lobbyMsg.players.some((p) => p.id === prev)) ? prev : "random"));
+        // The host can bring a finished game's room back here.
+        tableActions.setGame(null);
+        live.current.game = null;
         tableActions.setScreen("lobby");
       } else if (data.type === "roster") {
         if (typeof data.hostId === "string") {

@@ -7,6 +7,7 @@
   },
   "app": {
     "animations": "Animations",
+    "back_to_lobby": "Back to lobby",
     "make_host_named": "Make {name} the host",
     "remove_player_named": "Remove {name}",
     "participant_video": "{name}'s video",

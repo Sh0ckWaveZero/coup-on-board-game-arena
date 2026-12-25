@@ -372,6 +372,7 @@ const TH_ERROR_MAP: Record<string, string> = {
   "Room code not found or full.": "ไม่พบรหัสห้อง หรือห้องเต็มแล้ว",
   "This room session has expired. Create a new room.": "เซสชันห้องนี้หมดอายุแล้ว กรุณาสร้างห้องใหม่",
   "Only the host can start the game.": "หัวหน้าห้องเท่านั้นที่เริ่มเกมได้",
+  "Only the host can return the room to the lobby.": "หัวหน้าห้องเท่านั้นที่พาห้องกลับห้องรอได้",
   "Coup rooms need 2 to 10 players.": "ห้องเล่นต้องมีผู้เล่น 2–10 คน",
   "The host has not started the game.": "หัวหน้าห้องยังไม่เริ่มเกม",
   "Room session not found.": "ไม่พบเซสชันของห้องนี้",

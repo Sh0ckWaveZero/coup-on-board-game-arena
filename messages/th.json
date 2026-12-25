@@ -7,6 +7,7 @@
   },
   "app": {
     "animations": "ภาพเคลื่อนไหว",
+    "back_to_lobby": "กลับห้องรอ",
     "make_host_named": "ให้ {name} เป็นโฮสต์",
     "remove_player_named": "นำ {name} ออกจากห้อง",
     "participant_video": "วิดีโอของ {name}",

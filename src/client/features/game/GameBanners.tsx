@@ -1,6 +1,6 @@
 import { Suspense, lazy } from "react";
 import { m } from "../../../paraglide/messages";
-import { ArrowRight, ChevronDown, Crown, Eye, Sparkles } from "lucide-react";
+import { ArrowRight, ChevronDown, Crown, Eye, Sparkles, UserPlus } from "lucide-react";
 import type { GameView } from "../../../shared/engine";
 import { useAppView } from "../../app/appView";
 import type { Player } from "./SeatGrid";
@@ -84,6 +84,11 @@ export function GameWinnerBanner({ game, winnerPlayer, iWon, endHeading }: GameW
           ) : (
             <button type="button" className="button button--primary" onClick={playAgainSolo}>
               {t("anotherRound")} <ArrowRight size={16} />
+            </button>
+          )}
+          {roomId && isHost && (
+            <button type="button" className="button button--quiet" onClick={() => sendRoom("return-to-lobby")}>
+              <UserPlus size={14} aria-hidden="true" /> {m["app.back_to_lobby"]()}
             </button>
           )}
           {roomId && (

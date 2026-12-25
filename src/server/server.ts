@@ -365,6 +365,24 @@ function promoteNextHost(room: RoomRecord): void {
   if (nextHost) room.hostId = nextHost.id;
 }
 
+/** Bots and the humans who are still here or may reconnect. */
+function remainingPlayers(room: RoomRecord): RoomPlayer[] {
+  return room.players.filter((p) => p.isBot || (!p.left && (Boolean(p.socket) || Boolean(p.disconnectTimer))));
+}
+
+/** Clears a finished game, so the room takes joiners, bots and settings again before its next round. */
+function returnToLobby(room: RoomRecord): void {
+  room.players = remainingPlayers(room);
+  promoteNextHost(room);
+  // The lobby is open to anyone with the code, so nobody needs to keep waiting for approval.
+  for (const request of [...room.joinRequests.values()]) approveJoinRequest(room, request);
+  clearTurnTimer(room);
+  room.game = null;
+  room.roundNumber += 1;
+  room.lastActivity = Date.now();
+  emitLobby(room);
+}
+
 function departPlayer(room: RoomRecord, player: RoomPlayer, explicit: boolean): void {
   clearDisconnectTimer(player);
   room.conference.drop(player.id);
@@ -1106,6 +1124,13 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
       emitLobby(room);
       return;
     }
+    if (message.type === "return-to-lobby") {
+      if (player.id !== room.hostId) throw new Error("Only the host can return the room to the lobby.");
+      if (!room.game) return;
+      if (room.game.phase !== "finished") throw new Error("The current game is still in progress.");
+      returnToLobby(room);
+      return;
+    }
     if (message.type === "start" || message.type === "rematch") {
       if (player.id !== room.hostId) throw new Error("Only the host can start the game.");
       if (message.type === "start" && room.game) {
@@ -1116,15 +1141,15 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
       }
       const nextPlayers =
         message.type === "rematch"
-          ? room.players.filter((p) => p.isBot || (!p.left && (Boolean(p.socket) || Boolean(p.disconnectTimer))))
+          ? remainingPlayers(room)
           : room.players;
       if (nextPlayers.length < 2 || nextPlayers.length > 10) throw new Error("Coup rooms need 2 to 10 players.");
       if (message.type === "rematch") {
         room.players = nextPlayers;
         promoteNextHost(room);
       }
-      // Only the room's first game draws seats; rematches keep them.
-      if (!room.game) room.players = shuffleSeats(room.players);
+      // Only the room's first game draws seats; later rounds keep them.
+      if (!room.game && room.roundNumber === 1) room.players = shuffleSeats(room.players);
       if (typeof message.turnTimeoutSec === "number" && Number.isFinite(message.turnTimeoutSec) && message.turnTimeoutSec >= 0 && message.turnTimeoutSec <= 120) {
         room.turnTimeoutSec = Math.round(message.turnTimeoutSec);
       }

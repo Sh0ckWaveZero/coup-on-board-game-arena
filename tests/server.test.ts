@@ -640,6 +640,40 @@ test("joining by room code after the round ends lands on the match summary and i
   });
 }, 60_000);
 
+test("the host brings a finished room back to the lobby, where more players join before the next round", async () => {
+  await withFinishedRound(async ({ host, joined, lobbyIds, connect }) => {
+    const waiting = await connect();
+    waiting.send({ type: "join", roomId: joined.roomId, name: "Waiting" });
+    await host.wait("join-request");
+
+    host.send({ type: "return-to-lobby" });
+    const isReturned = (m: Msg) => m.roundNumber === 2;
+    const lobby = await host.wait("lobby", isReturned);
+    const names = (lobby.players as { name: string }[]).map((p) => p.name);
+    expect(names).toContain("Waiting");
+    expect(Object.values(lobby.scores as Record<string, number>).reduce((sum, wins) => sum + wins, 0)).toBe(1);
+    expect(lobby.history).toHaveLength(1);
+    await waiting.wait("lobby", isReturned);
+
+    const guest = await connect();
+    guest.send({ type: "join", roomId: joined.roomId, name: "Newcomer" });
+    const seated = await guest.wait("joined");
+    host.send({ type: "add-bot" });
+    await host.wait("lobby", (m) => (m.players as unknown[]).length === lobbyIds.length + 3);
+
+    guest.send({ type: "return-to-lobby" });
+    expect(String((await guest.wait("error")).message)).toContain("Only the host");
+
+    host.send({ type: "start", firstPlayerId: joined.playerId, turnTimeoutSec: 0 });
+    const next = await guest.wait("state");
+    expect(next.roundNumber).toBe(2);
+    expect((next.state as GameView).players.map((p) => p.id)).toContain(String(seated.playerId));
+  }, async ({ host }) => {
+    host.send({ type: "return-to-lobby" });
+    expect(String((await host.wait("error")).message)).toContain("still in progress");
+  });
+}, 60_000);
+
 test("a declined or abandoned join request after the round ends seats nobody", async () => {
   await withFinishedRound(async ({ host, joined, connect }) => {
     const guest = await connect();
