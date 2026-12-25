@@ -7,7 +7,7 @@ import { playCue } from "../../audio/audio";
 import { ModalDialog } from "../../components/ModalDialog";
 import { RolePortrait } from "../turn/verdict";
 import { roleColor } from "../../lib/theme";
-import { useSystemReduceMotion } from "../../app/appView";
+import { useSystemReduceMotion } from "../../app/hooks/useMotion";
 
 type ReplacementPhase = "draw" | "drawing" | "flip" | "revealing" | "done";
 

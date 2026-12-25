@@ -1,0 +1,83 @@
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import type { BotDifficulty } from "../../../shared/engine";
+import { appBasePath, type PublicRoomSummary, type ScreenMode, type SetupTab } from "../model";
+import type { ConnectRoom } from "./useRoomConnection";
+import type { ShowToast } from "./useToast";
+
+export type SetupForm = ReturnType<typeof useSetupForm>["form"];
+export type SetupFormActions = ReturnType<typeof useSetupForm>["formActions"];
+
+/** What the player has filled in on the setup screen. */
+export function useSetupForm() {
+  const [setupTab, setSetupTab] = useState<SetupTab>(() => (new URL(location.href).searchParams.has("room") ? "join" : "solo"));
+  const [playerCount, setPlayerCount] = useState(4);
+  const [soloReformation, setSoloReformation] = useState(false);
+  const [soloBotDifficulty, setSoloBotDifficulty] = useState<BotDifficulty>("normal");
+  const [createPublic, setCreatePublic] = useState(false);
+  const [createBotDifficulty, setCreateBotDifficulty] = useState<BotDifficulty>("normal");
+  const [firstSeat, setFirstSeat] = useState(-1);
+  const [name, setName] = useState("");
+  const [roomCodeInput, setRoomCodeInput] = useState(() => (new URL(location.href).searchParams.get("room") || "").toUpperCase());
+
+  const formActions = useMemo(() => ({
+    setSetupTab, setPlayerCount, setSoloReformation, setSoloBotDifficulty, setCreatePublic,
+    setCreateBotDifficulty, setFirstSeat, setName, setRoomCodeInput,
+  }), []);
+
+  return {
+    form: {
+      setupTab, playerCount, soloReformation, soloBotDifficulty, createPublic, createBotDifficulty, firstSeat, name, roomCodeInput,
+    },
+    formActions,
+  };
+}
+
+export function usePublicRooms(screen: ScreenMode, setupTab: SetupTab) {
+  const [publicRooms, setPublicRooms] = useState<PublicRoomSummary[]>([]);
+  const [loadingPublicRooms, setLoadingPublicRooms] = useState(false);
+
+  const fetchPublicRooms = useCallback(async () => {
+    setLoadingPublicRooms(true);
+    try {
+      const res = await fetch(`${appBasePath()}api/rooms`, { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as { rooms?: PublicRoomSummary[] };
+      if (Array.isArray(data.rooms)) setPublicRooms(data.rooms);
+    } catch {
+      /* Network error optional */
+    } finally {
+      setLoadingPublicRooms(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (screen === "setup" && setupTab === "join") {
+      void fetchPublicRooms();
+    }
+  }, [screen, setupTab, fetchPublicRooms]);
+
+  return { publicRooms, loadingPublicRooms, fetchPublicRooms };
+}
+
+export function useSetupSubmit(form: SetupForm, { showToast, t, startSoloGame, connectRoom }: {
+  showToast: ShowToast;
+  t: (key: string) => string;
+  startSoloGame: (cleanName: string) => void;
+  connectRoom: ConnectRoom;
+}) {
+  const { name, setupTab, createPublic, createBotDifficulty, roomCodeInput } = form;
+  return useCallback((event: FormEvent) => {
+    event.preventDefault();
+    const cleanName = name.trim().slice(0, 22);
+    if (!cleanName) return showToast(t("namePlaceholder"));
+    if (setupTab === "solo") {
+      startSoloGame(cleanName);
+    } else if (setupTab === "create") {
+      connectRoom("create", { name: cleanName, isPublic: createPublic, botDifficulty: createBotDifficulty });
+    } else {
+      const code = roomCodeInput.trim().toUpperCase();
+      if (!code) return showToast(t("joinError"));
+      connectRoom("join", { name: cleanName, roomCode: code });
+    }
+  }, [name, showToast, t, setupTab, startSoloGame, createPublic, createBotDifficulty, connectRoom, roomCodeInput]);
+}

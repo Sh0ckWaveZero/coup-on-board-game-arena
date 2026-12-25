@@ -1,7 +1,8 @@
 import { m } from "../../../paraglide/messages";
 import { ArrowRight, Copy, Crown, Eye, Globe, Lock, X } from "lucide-react";
 import { MediaStrip } from "../media/MediaStrip";
-import { useAppView, appBasePath } from "../../app/appView";
+import { useAppView } from "../../app/appView";
+import { appBasePath } from "../../app/model";
 import { RoomUtilities } from "./RoomUtilities";
 import { ChoicePill } from "../../components/ChoicePill";
 

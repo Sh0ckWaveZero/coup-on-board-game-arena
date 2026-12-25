@@ -16,7 +16,8 @@ import {
   type GameView,
   type RoleId,
 } from "../../../shared/engine";
-import { LOCAL_ID, useAppView } from "../../app/appView";
+import { useAppView } from "../../app/appView";
+import { LOCAL_ID } from "../../app/model";
 import type { CueKind } from "../../audio/audio";
 import { ModalDialog } from "../../components/ModalDialog";
 import { DealOverlay } from "../deal/DealOverlay";
