@@ -14,7 +14,7 @@ import {
   DEAL_PLAYER_INTERVAL_SECONDS,
   DEAL_START_SECONDS,
   getDealAnimationTiming,
-} from "../src/client/deck3d";
+} from "../src/client/three/deck3d";
 import { SHUFFLE_STYLES } from "../src/shared/shuffle";
 
 const viewports = [

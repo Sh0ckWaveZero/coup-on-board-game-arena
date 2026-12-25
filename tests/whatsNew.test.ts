@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { version } from "../package.json";
-import { RELEASES } from "../src/client/components/WhatsNew";
+import { RELEASES } from "../src/client/features/menu/WhatsNew";
 
 describe("What's New releases", () => {
   test("the newest release matches the package version", () => {

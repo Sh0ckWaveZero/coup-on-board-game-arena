@@ -1,5 +1,5 @@
 /**
- * Regenerates the slash sprite sheets in public/assets and their metadata in src/client/slashSheets.json.
+ * Regenerates the slash sprite sheets in public/assets and their metadata in src/client/three/slashSheets.json.
  * The output is committed, so this only runs when an effect changes. Needs `cwebp` and the slashfx binary
  * (https://github.com/KanghyuckMoon/slashfx, MIT), built at commit 9fc671fbd8fe0f811fb429141528b9ef64b86d11.
  *
@@ -43,7 +43,7 @@ try {
       };
     }
   }
-  await Bun.write(join(root, "src/client/slashSheets.json"), `${JSON.stringify(metadata, null, 2)}\n`);
+  await Bun.write(join(root, "src/client/three/slashSheets.json"), `${JSON.stringify(metadata, null, 2)}\n`);
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

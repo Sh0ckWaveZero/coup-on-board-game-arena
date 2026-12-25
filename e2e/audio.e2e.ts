@@ -2,7 +2,7 @@
  * End-to-end audio check against the real app in Chrome.
  *
  * Plays solo games with a scripted player, records every cue the audio engine
- * renders (via the `__COURT_AUDIO_LOG__` seam in src/client/audio.ts) and taps
+ * renders (via the `__COURT_AUDIO_LOG__` seam in src/client/audio/audio.ts) and taps
  * the AudioContext destination with an analyser to prove sound actually comes out.
  *
  *   bun run e2e
@@ -147,8 +147,8 @@ async function takeStep(page: Page, last: Step): Promise<Step> {
     const button = buttons.nth(index);
     if (!(await button.isVisible())) continue;
     const name = ((await button.getAttribute("aria-label")) ?? (await button.innerText())).trim().replace(/\s+/g, " ");
-    // "View table" hides the modal; bare role names and "What X does" / "Details" open info overlays.
-    if (!name || /hide|close|minimi|role reference|view table|×|^details$|^what .+ does$/i.test(name)) continue;
+    // "View table" hides the modal; bare role names, "Inspect card: X", "What X does" / "Details" open info overlays.
+    if (!name || /hide|close|minimi|role reference|view table|×|^details$|^what .+ does$|^inspect card:/i.test(name)) continue;
     if (/^(Duke|Assassin|Captain|Ambassador|Contessa|Inquisitor)$/.test(name)) continue;
     options.push({ index, name });
   }

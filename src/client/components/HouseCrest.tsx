@@ -1,4 +1,4 @@
-import { houseCrests } from "../cardArt";
+import { houseCrests } from "../lib/cardArt";
 
 import { Crown } from "lucide-react";
 import { m } from "../../paraglide/messages";

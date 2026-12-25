@@ -48,6 +48,8 @@ bun run start
 | `LIVEKIT_API_KEY` | — | LiveKit API Key |
 | `LIVEKIT_API_SECRET` | — | LiveKit API Secret |
 | `AFK_ACTION_MS` | `45000` | เวลาต่อตาเริ่มต้น (มิลลิวินาที) |
+| `ALLOWED_ORIGINS` | — | โฮสต์หรือ origin เพิ่มเติม (คั่นด้วยจุลภาค) ที่เปิด WebSocket ได้ นอกเหนือจากของเว็บเอง ถ้าใส่ `https://` ต้องตรงทั้ง scheme |
+| `FRAME_ANCESTORS` | — | origin เพิ่มเติมที่ฝังเกมใน iframe ได้ (ค่าเริ่มต้นอนุญาตเฉพาะเว็บตัวเอง) |
 
 ## รันด้วย Docker
 

@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import type { CSSProperties, RefObject } from "react";
 import { ChevronLeft, ChevronRight, Smartphone, X } from "lucide-react";
 import { ROLES, type Lang, type RoleId } from "../../shared/engine";
-import { applyHoloAtPoint, clearHoloTilt, isGyroGranted, isGyroSecure, isGyroSupported, needsGyroPermission, requestGyroPermission, subscribeGyroTilt } from "../gyro";
 import { ModalDialog } from "./ModalDialog";
+import { useCardInspect } from "./useCardInspect";
 import { RoleCard, RoleInsignia } from "./RoleCard";
-import { roleColor } from "../theme";
+import { roleColor } from "../lib/theme";
 import { m } from "../../paraglide/messages";
 
 interface RoleSpecText {
@@ -70,45 +70,6 @@ function getRoleSpecs(role: RoleId, lang: Lang, reformation: boolean): RoleSpecT
   }
 }
 
-function useRoleKeyboardNavigation(
-  roles: readonly RoleId[] | undefined,
-  roleIdx: number,
-  onSelectRole: ((role: RoleId) => void) | undefined,
-) {
-  useEffect(() => {
-    if (!roles || !onSelectRole || roleIdx < 0) return;
-    const onKey = (event: KeyboardEvent) => {
-      const direction = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
-      if (!direction) return;
-      event.preventDefault();
-      onSelectRole(roles[(roleIdx + direction + roles.length) % roles.length]);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [roles, roleIdx, onSelectRole]);
-}
-
-function useCardGyroTilt(
-  portraitRef: RefObject<HTMLDivElement | null>,
-  draggingRef: RefObject<boolean>,
-  role: RoleId,
-  reduceMotion: boolean,
-  gyroEnabled: boolean,
-  gyroGranted: boolean,
-) {
-  useEffect(() => {
-    if (reduceMotion || !gyroEnabled || !gyroGranted) return;
-    const card = portraitRef.current?.querySelector<HTMLElement>(".holo-card");
-    const stop = subscribeGyroTilt((x, y) => {
-      if (card && !draggingRef.current) applyHoloAtPoint(card, x, y, true);
-    });
-    return () => {
-      stop();
-      if (card) clearHoloTilt(card);
-    };
-  }, [portraitRef, draggingRef, role, reduceMotion, gyroEnabled, gyroGranted]);
-}
-
 function CardPortrait({
   role,
   lang,
@@ -171,7 +132,7 @@ function CardInspectDetails({
   roleIdx,
   onSelectRole,
   inspectLabel,
-  onGyroPermission,
+  onUnlockGyro,
 }: {
   role: RoleId;
   lang: Lang;
@@ -182,7 +143,7 @@ function CardInspectDetails({
   roleIdx: number;
   onSelectRole?: (role: RoleId) => void;
   inspectLabel: string;
-  onGyroPermission: (granted: boolean) => void;
+  onUnlockGyro: () => void;
 }) {
   const info = ROLES[role];
   const canSwitchRoles = Boolean(roles && roles.length > 1 && onSelectRole && roleIdx >= 0);
@@ -203,7 +164,7 @@ function CardInspectDetails({
       </dl>
       <p className="card-viewer__note">{specs.note}</p>
       {showGyroUnlock && (
-        <button type="button" className="gyro-pill" onClick={async () => onGyroPermission(await requestGyroPermission())}>
+        <button type="button" className="gyro-pill" onClick={onUnlockGyro}>
           <Smartphone size={14} />
           {m["inspect.enable_gyro"]()}
         </button>
@@ -248,19 +209,9 @@ export function CardInspectModal({
   onClose: () => void;
 }) {
   const specs = getRoleSpecs(role, lang, reformation);
-  const portraitRef = useRef<HTMLDivElement>(null);
-  const pointerDraggingRef = useRef(false);
-  const [localGyroGranted, setLocalGyroGranted] = useState(() => isGyroGranted());
-  const effectiveGyroGranted = Boolean(parentGyroGranted ?? localGyroGranted);
-  const roleIdx = roles ? roles.indexOf(role) : -1;
-
-  useEffect(() => {
-    setLocalGyroGranted(isGyroGranted());
-  }, [gyroEnabled, parentGyroGranted]);
-  useRoleKeyboardNavigation(roles, roleIdx, onSelectRole);
-  useCardGyroTilt(portraitRef, pointerDraggingRef, role, reduceMotion, gyroEnabled, effectiveGyroGranted);
-
-  const showGyroUnlock = !reduceMotion && isGyroSupported() && needsGyroPermission() && !effectiveGyroGranted && isGyroSecure();
+  const { roleIdx, portraitRef, pointerDraggingRef, showGyroUnlock, unlockGyro } = useCardInspect({
+    role, roles, reduceMotion, gyroEnabled, parentGyroGranted, onGyroReady, onSelectRole,
+  });
 
   return (
     <ModalDialog
@@ -285,10 +236,7 @@ export function CardInspectModal({
           roleIdx={roleIdx}
           onSelectRole={onSelectRole}
           inspectLabel={inspectLabel}
-          onGyroPermission={(granted) => {
-            setLocalGyroGranted(granted);
-            if (granted) onGyroReady?.();
-          }}
+          onUnlockGyro={unlockGyro}
         />
         </div>
     </ModalDialog>

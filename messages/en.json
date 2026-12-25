@@ -6,6 +6,13 @@
     "reload_page": "Reload page"
   },
   "app": {
+    "animations": "Animations",
+    "make_host_named": "Make {name} the host",
+    "remove_player_named": "Remove {name}",
+    "participant_video": "{name}'s video",
+    "document_title": "COUP — Court of Ashes",
+    "title_lobby": "Waiting room",
+    "title_game": "In game",
     "add_bot": "Add bot",
     "afk_eyebrow": "AFK AUTO-BOT ACTIVE",
     "afk_notice": "Auto-Bot is playing for you while AFK. Resume manual control anytime.",
@@ -13,8 +20,6 @@
     "ambient_music_volume": "Ambient music volume",
     "ambient_theme": "Ambient theme",
     "audio_settings": "Sound and shuffle settings",
-    "auto_pass_off": "Auto-Pass: OFF",
-    "auto_pass_on": "Auto-Pass: ON",
     "auto_pass_title": "Auto-pass non-lethal challenge prompts",
     "bgm_theme_royal_court": "Royal Court",
     "bgm_theme_space": "Space",
@@ -34,6 +39,8 @@
     "chat_message": "Chat message",
     "chat_placeholder": "Message (up to 140 characters)",
     "chat_spectator_tag": "SPEC",
+    "dismiss_message": "Dismiss message",
+    "player_reacted": "{name} reacted {emoji}",
     "choose_game_mode": "Choose game mode",
     "chronicle": "Chronicle",
     "chronicle_eyebrow": "CHRONICLE",
@@ -45,6 +52,7 @@
     "collection_title": "Cards of the court",
     "confirm_leave_match": "Leave the current match and return to setup?",
     "confirm_leave_room": "Leave this room and return to the setup screen?",
+    "copy_failed": "The link could not be copied. Copy it here: {link}",
     "court_victor": "Court Victor",
     "cover_title": "Court of Ashes",
     "create_public_room": "Create public room",
@@ -55,17 +63,11 @@
     "expansion_mode": "Expansion mode",
     "faction_loyalist": "Loyalist",
     "faction_reformist": "Reformist",
-    "fast_bots_off": "Fast AI: OFF",
-    "fast_bots_on": "Fast AI: ON",
     "fast_bots_title": "Speed up Solo bot turns",
-    "fx_title_off": "FX & intro: Off (click to enable)",
-    "fx_title_on": "FX & intro: On (click to reduce motion)",
     "fx_toast_off": "FX & intro off (reduced motion)",
     "fx_toast_on": "FX & intro enabled",
     "game_over": "Game over",
     "gyro_enable": "Enable Gyro",
-    "gyro_off": "Gyroscope: OFF",
-    "gyro_on": "Gyroscope: ON",
     "gyro_permission_denied": "Gyroscope permission denied",
     "gyro_requires_https": "Gyroscope requires HTTPS.",
     "join": "Join",
@@ -145,7 +147,6 @@
     "turn_timer": "Turn timer (AFK)",
     "turn_timer_off": "Off",
     "turn_timer_seconds": "{seconds}s",
-    "unread_chat": "Open chat · {count} unread",
     "view_cards": "View cards",
     "crest_stats": "{coins} coins · Influence {left}/{total}",
     "view_history": "View history",
@@ -157,7 +158,16 @@
     "watch": "Watch",
     "wins": "Wins",
     "court_victor_short": "Winner",
-    "game_menu": "Game menu"
+    "game_menu": "Game menu",
+    "name_required": "Enter your name",
+    "room_code_required": "Enter a room code",
+    "room_chat_unread": "Room chat · {count} unread",
+    "chat_new_messages": "New messages",
+    "auto_pass": "Auto-Pass",
+    "fast_bots": "Fast AI",
+    "gyro": "Gyroscope",
+    "message": "Message",
+    "invite_room": "Copy invite link · room {code}"
   },
   "turn": {
     "proof_challenge": "doubts your {role}",
@@ -303,6 +313,7 @@
     "challenge_pass_result": "Pass: the claim stands if nobody else challenges."
   },
   "rules": {
+    "time_of": "{current} of {total}",
     "chapter_overview": "Overview & Goal",
     "chapter_actions": "01 · Take a turn",
     "chapter_bluff": "02 · Bluff and challenge",
@@ -387,7 +398,10 @@
   "carousel": {
     "previous_card": "Previous card",
     "next_card": "Next card",
-    "slides": "Card slides"
+    "slides": "Card slides",
+    "carousel": "carousel",
+    "slide": "slide",
+    "position": "{name}, {index} of {total}"
   },
   "summary": {
     "kpi_challenges": "Challenges ({caught} caught)",
@@ -409,8 +423,7 @@
     "eyebrow": "COURT RECAP",
     "title": "Match summary & final standings",
     "mode_meta": "{mode} · {players} players · {turns} turns",
-    "winner_meta": "Winner: {name}",
-    "toggle_hint": "Show or hide the match recap"
+    "winner_meta": "Winner: {name}"
   },
   "profile": {
     "kpi_wins": "Wins ({rate}%)",
@@ -494,6 +507,13 @@
     "title": "What's new",
     "versions": "Versions",
     "latest": "Latest",
+    "v050_effects": "Actions burn: fire circles, slashes for Coup and Assassinate, and sounds to match. Effects follow your device's reduced motion setting.",
+    "v050_aimed": "When an action targets you, the turn dialog says so, shows the attacker and previews the coins you would lose.",
+    "v050_crests": "House crests are drawn at random every game, and seats are shuffled for a table's first game.",
+    "v050_screens": "The table fills large monitors. On phones, buttons are easier to tap and the cover image is lighter.",
+    "v050_forms": "Missing details are marked next to the field, and buttons are clearer for screen readers and keyboards.",
+    "v050_chat": "Chat no longer jumps while you read older messages. Tap New messages to catch up.",
+    "v050_note": "The rules are unchanged.",
     "v040_shuffle": "Each game opens with one of 8 card shuffles, each with its own sound. Random plays all 8 before any repeats.",
     "v040_choose": "Pick a shuffle, preview it or turn it off from the speaker button. In an online room the host picks for everyone, and you can still turn it off for yourself.",
     "v040_sound": "Claiming Tax or Exchange has its own sound, and the music changes when you are down to your last card or only two players are left.",
