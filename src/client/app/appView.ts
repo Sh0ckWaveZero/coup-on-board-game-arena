@@ -2,8 +2,7 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState } fro
 import { m } from "../../paraglide/messages";
 import type { GameView } from "../../shared/engine";
 import { classifyLog, renderLogTokens } from "../lib/logFormat";
-import { useAllyAlert } from "./hooks/useAllyAlert";
-import { useExaminedAlert } from "./hooks/useExaminedAlert";
+import { gameNotice } from "./gameNotice";
 import { useAudioSettings, useScoreMood, useTapSound } from "./hooks/useAudioSettings";
 import { useChat } from "./hooks/useChat";
 import { useGyro } from "./hooks/useGyro";
@@ -52,13 +51,13 @@ export function useAppViewModel() {
   const [showProfile, setShowProfile] = useState(false);
   const [showRules, setShowRules] = useState(false);
   const [showReference, setShowReference] = useState(false);
-  const { toast, setToast, showToast } = useToast();
 
   const { form, formActions } = useSetupForm();
   const { room, roomActions } = useRoomState();
   const { table, tableActions } = useTableState();
   const { roomId, myId, isSpectator } = room;
   const { game, dealActive } = table;
+  const { toast, setToast, showToast } = useToast(game && !dealActive && !isSpectator ? gameNotice(game, myId) : null);
   const prevGameRef = useRef<GameView | null>(null);
   const live = useLiveValues({ lang, muted: audio.muted, reduceMotion, dealActive, myId, isSpectator, game });
 
@@ -92,8 +91,6 @@ export function useAppViewModel() {
 
   const turn = turnFlags(game, myId, isSpectator);
   useAutoPass({ enabled: autoPassChallenge, table, room, sendRoom, runSoloStep });
-  useAllyAlert(table, room, showToast);
-  useExaminedAlert(table.game, room.myId, showToast);
   useTurnPrompt(table, turn.needsMyInput, tableActions, live);
   const menus = useHeaderMenus(room.chatOpen, roomActions.setChatOpen);
   useTooltipDismiss();

@@ -96,6 +96,45 @@ function EvidenceStrip({ evidence, role }: { evidence: Evidence; role: RoleId })
   );
 }
 
+/** What a challenge costs, and whom, if the claim is false or true. */
+function ChallengeOutcomes({ game, viewerId, claimantId, copy }: {
+  game: GameView;
+  viewerId: string;
+  claimantId: string;
+  copy: (typeof CONTEXT_COPY)[keyof typeof CONTEXT_COPY];
+}) {
+  const name = game.players.find((player) => player.id === claimantId)?.name ?? m["turn.they"]();
+  return (
+    <VerdictOutcomes rows={[
+      {
+        label: copy.ifBluff({ name }),
+        art: <LossCrest game={game} id={claimantId} />,
+        result: m["turn.they_lose_one"]({ name }),
+        detail: copy.bluffDetail({ name }),
+        tone: "win",
+      },
+      {
+        label: copy.ifReal({ name }),
+        art: <LossCrest game={game} id={viewerId} />,
+        result: youLose(1),
+        detail: copy.realDetail({ name }),
+        tone: "loss",
+      },
+    ]} />
+  );
+}
+
+/** Who claims what and, when the target is on the viewer's side, that an ally is under attack. */
+function ClaimLine({ game, viewerId, claimantId, role, withAction }: { game: GameView; viewerId: string; claimantId: string; role: RoleId; withAction: boolean }) {
+  const ally = allyThreat(game, viewerId);
+  return (
+    <>
+      <PlayerName game={game} id={claimantId} /> <ClaimText game={game} viewerId={viewerId} role={role} withAction={withAction} />
+      {ally && <> · {allyThreatText(game, ally)}</>}
+    </>
+  );
+}
+
 export function ChallengeResponsePanel({ game, viewerId, hiddenCards, t, onChallenge }: TurnResponsePanelProps) {
   const pending = game.pending;
   const role = game.challengeRole;
@@ -105,39 +144,23 @@ export function ChallengeResponsePanel({ game, viewerId, hiddenCards, t, onChall
   const copy = CONTEXT_COPY[context];
   const isEmbezzle = context === "embezzle";
   const claimantId = (context === "block" ? pending.blockerId : pending.actorId) ?? "";
-  const name = game.players.find((player) => player.id === claimantId)?.name ?? m["turn.they"]();
   const threat = threatTitle(game, viewerId);
   const evidence = isEmbezzle ? null : claimEvidence(game, hiddenCards, role);
-  const ally = allyThreat(game, viewerId);
+  const isAlly = Boolean(allyThreat(game, viewerId));
   const duel = duelPlayers(game, viewerId);
   const passDetail = m["turn.challenge_pass_result"]();
 
   return (
     <VerdictPanel game={game} playerId={claimantId} role={role} detail={evidence ? `${evidence.detail} ${passDetail}` : passDetail}
-      title={ally && duel ? m["turn.ally_title"]({ ally: duel.target.name }) : copy.title()}
-      duel={duel && <Duel game={game} players={duel} role={role} isAlly={Boolean(ally)} />}
+      title={isAlly && duel ? m["turn.ally_title"]({ ally: duel.target.name }) : copy.title()}
+      duel={duel && <Duel game={game} players={duel} role={role} isAlly={isAlly} />}
       threat={threat}
-      line={<><PlayerName game={game} id={claimantId} /> <ClaimText game={game} viewerId={viewerId} role={role} withAction={!threat} />{ally && <> · {allyThreatText(game, ally)}</>}</>}>
+      line={<ClaimLine game={game} viewerId={viewerId} claimantId={claimantId} role={role} withAction={!threat} />}>
       <div className="verdict-layout">
         <RolePortrait role={role} caption={isEmbezzle ? m["turn.challenge_no_duke"]() : ROLES[role].name} absent={isEmbezzle}
           held={evidence?.certain ? false : undefined} />
         {evidence && <EvidenceStrip evidence={evidence} role={role} />}
-        <VerdictOutcomes rows={[
-          {
-            label: copy.ifBluff({ name }),
-            art: <LossCrest game={game} id={claimantId} />,
-            result: m["turn.they_lose_one"]({ name }),
-            detail: copy.bluffDetail({ name }),
-            tone: "win",
-          },
-          {
-            label: copy.ifReal({ name }),
-            art: <LossCrest game={game} id={viewerId} />,
-            result: youLose(1),
-            detail: copy.realDetail({ name }),
-            tone: "loss",
-          },
-        ]} />
+        <ChallengeOutcomes game={game} viewerId={viewerId} claimantId={claimantId} copy={copy} />
       </div>
       <VerdictActions answers={[
         { icon: "quiet", label: t("pass"), tone: "quiet", onClick: () => onChallenge("pass") },
