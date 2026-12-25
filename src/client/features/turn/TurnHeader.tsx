@@ -7,6 +7,7 @@ import { ROLES, type GameView, type RoleId } from "../../../shared/engine";
 import { TurnTimerBadge } from "../game/TurnCountdown";
 import { roleColor } from "../../lib/theme";
 import { m } from "../../../paraglide/messages";
+import { AttackEffect } from "./AttackEffect";
 import type { IncomingThreat, TurnAvailableAction } from "./turnModel";
 
 type TurnInfluence = { index: number; role: RoleId; faceUp: boolean };
@@ -56,11 +57,12 @@ export function TurnHeader({ game, hand, handCoins, isMyAction, effectiveAction,
                 </button>
               );
             })}
+            {threat && threat.actionId !== "steal" && <AttackEffect actionId={threat.actionId} />}
           </div>
           {coinsLost > 0 ? (
             <span className="hand-coins is-at-risk" role="img" aria-label={m["turn.threat_coins"]({ from: handCoins, to: handCoins - coinsLost })}>
               <SunCoin size={22} />
-              {Array.from({ length: coinsLost }, (_, index) => <span key={index} className="hand-coins__tug"><SunCoin size={22} /></span>)}
+              <AttackEffect actionId="steal" coins={coinsLost} />
               <b>{handCoins}</b><ArrowRight size={15} /><b className="hand-coins__after">{handCoins - coinsLost}</b>
             </span>
           ) : <span className="hand-coins"><SunCoin size={22} /><b>{handCoins}</b></span>}
