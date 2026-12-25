@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { chooseStartingFaction, createGame, respondChallenge, submitAction, viewGameForPlayer, type ActionInput } from "../src/shared/engine";
 import { allyThreat } from "../src/client/features/turn/allyThreat";
+import { canAutoPass } from "../src/client/app/hooks/useTurnPrompt";
 import { duelPlayers } from "../src/client/features/turn/Duel";
 import { ChallengeResponsePanel } from "../src/client/features/turn/ChallengePanel";
 
@@ -49,6 +50,18 @@ describe("attacks on the viewer's faction", () => {
     respondChallenge(game, "p2", "pass");
     expect(game.currentResponderId).toBe("p3");
     expect(panel("p3")).toContain("is-ally");
+  });
+
+  test("auto-pass leaves an attack on an ally to the player, and answers the rest", () => {
+    const askedOf = (action: ActionInput, id: string) => {
+      const game = table(action);
+      while (game.currentResponderId !== id) respondChallenge(game, game.currentResponderId!, "pass");
+      return canAutoPass(viewGameForPlayer(game, id), id);
+    };
+    expect(askedOf({ id: "steal", targetId: "p1" }, "p3")).toBe(false);
+    expect(askedOf({ id: "steal", targetId: "p1" }, "p2")).toBe(true);
+    expect(askedOf({ id: "taxes" }, "p3")).toBe(true);
+    expect(canAutoPass(viewGameForPlayer(table({ id: "taxes" }), "p3"), "p3")).toBe(false);
   });
 
   test("an attack inside one faction is a plain claim, with no sides and no alert", () => {

@@ -92,7 +92,7 @@ export function useAppViewModel() {
 
   const turn = turnFlags(game, myId, isSpectator);
   useAutoPass({ enabled: autoPassChallenge, table, room, sendRoom, runSoloStep });
-  useAllyAlert(table, room, autoPassChallenge, showToast);
+  useAllyAlert(table, room, showToast);
   useExaminedAlert(table.game, room.myId, showToast);
   useTurnPrompt(table, turn.needsMyInput, tableActions, live);
   const menus = useHeaderMenus(room.chatOpen, roomActions.setChatOpen);

@@ -1672,16 +1672,28 @@ html:has(dialog.modal-dialog[open]) .table-live-banner__dot { animation-play-sta
 .verdict-heading h2 { overflow-wrap: anywhere; }
 .turn-modal__bar .hand-coins.is-at-risk { position: relative; border-color: var(--threat); box-shadow: 0 0 16px color-mix(in srgb, var(--threat) 45%, transparent); }
 .hand-coins__after { color: #ffb3ab; }
-.hand-coins__tug { position: absolute; left: 8px; top: 50%; display: inline-flex; opacity: 0; pointer-events: none; animation: coin-tug .6s ease-in-out .2s; }
-.hand-coins__tug + .hand-coins__tug { animation-delay: .28s; }
-@keyframes coin-tug {
-  0% { opacity: 1; transform: translate(0, -50%); }
-  30% { opacity: 1; transform: translate(14px, -62%) rotate(14deg); }
-  50% { opacity: 1; transform: translate(6px, -44%) rotate(-10deg); }
-  100% { opacity: 0; transform: translate(46px, -80%) rotate(24deg); }
+/* The same effects when the viewer is the target: they land on the viewer's own cards and coins. */
+.turn-modal__pills { position: relative; }
+.turn-modal__pills > .duel-fx { --emblem-x: 50%; --role-color: var(--threat); }
+.turn-modal__pills > .duel-fx--lens { animation-name: threat-lens; }
+.hand-coins > .duel-fx { --emblem-x: calc(100% - 19px); }
+.hand-coins > .duel-fx--coins i { animation-name: threat-coin; }
+@keyframes threat-lens {
+  0% { opacity: 0; right: 100%; transform: scale(.7); }
+  20% { opacity: 1; right: 88%; transform: none; }
+  80% { opacity: 1; right: 12%; transform: none; }
+  100% { opacity: 0; right: 0; transform: scale(1.15); }
+}
+/* Down and left, towards the thief's crest in the heading. */
+@keyframes threat-coin {
+  0% { opacity: 0; transform: scale(.5); }
+  15% { opacity: 1; }
+  55% { transform: translate(-70px, calc(26px + var(--arc, -26px) * .4)) scale(1.15); }
+  90% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-205px, 88px) scale(.7); }
 }
 .turn-modal__pill.is-at-risk { border-color: var(--threat); box-shadow: 0 0 0 1px var(--threat), 0 0 18px color-mix(in srgb, var(--threat) 60%, transparent); }
-@media (prefers-reduced-motion: reduce) { .turn-modal__glow, .hand-coins__tug { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .turn-modal__glow { animation: none; } }
 
 .fx-danger-vignette { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 50%, transparent 40%, rgba(178, 22, 22, .52) 100%); box-shadow: inset 0 0 90px rgba(220, 38, 38, .65); }
 .fx-danger-vignette.is-intense { background: radial-gradient(ellipse at 50% 50%, rgba(160, 20, 20, .14) 32%, rgba(196, 24, 24, .72) 100%); box-shadow: inset 0 0 130px rgba(245, 50, 45, .85); }

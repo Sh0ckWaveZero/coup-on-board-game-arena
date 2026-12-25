@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { respondChallenge, type GameState, type GameView } from "../../../shared/engine";
 import { playCue, type CueKind } from "../../audio/audio";
+import { allyThreat } from "../../features/turn/allyThreat";
 import { LOCAL_ID } from "../model";
 import type { LiveValues } from "./useLiveValues";
 import type { SendRoom } from "./useRoomConnection";
@@ -42,7 +43,12 @@ export function useTurnPrompt({ game, dealActive }: TableState, needsMyInput: bo
   }, [promptKey, dealActive, game, tableActions, live]);
 }
 
-/** Passes challenge windows for a player who turned that on. Embezzle challenges are always asked. */
+/** Whether auto-pass may answer this for the viewer. Embezzle challenges and attacks on their own faction are always asked. */
+export function canAutoPass(game: GameView, viewerId: string): boolean {
+  return game.phase === "challenge" && game.currentResponderId === viewerId && game.challengeContext !== "embezzle" && !allyThreat(game, viewerId);
+}
+
+/** Passes challenge windows for a player who turned that on. */
 export function useAutoPass({ enabled, table, room, sendRoom, runSoloStep }: {
   enabled: boolean;
   table: TableState;
@@ -53,8 +59,7 @@ export function useAutoPass({ enabled, table, room, sendRoom, runSoloStep }: {
   const { game, dealActive } = table;
   const { roomId, myId, isSpectator } = room;
   useEffect(() => {
-    if (!enabled || isSpectator || dealActive || !game) return;
-    if (game.phase !== "challenge" || game.currentResponderId !== myId || game.challengeContext === "embezzle") return;
+    if (!enabled || isSpectator || dealActive || !game || !canAutoPass(game, myId)) return;
     const timer = window.setTimeout(() => {
       if (roomId) sendRoom("challenge", { decision: "pass" });
       else runSoloStep((g) => respondChallenge(g, LOCAL_ID, "pass"), null);
