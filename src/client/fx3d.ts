@@ -363,6 +363,10 @@ function makeBeamTexture(): CanvasTexture {
 
 /** Frame interval of the ambient embers when nothing else animates: they drift slowly, so 30 fps looks the same at half the GPU work. */
 const AMBIENT_FRAME_MS = 1000 / 30;
+/** Embers redraw the whole screen, so they burn out this long after the last effect and the loop stops. */
+const EMBER_BURN_MS = 8000;
+const EMBER_FADE_SECONDS = 1.5;
+const EMBER_OPACITY = 0.36;
 /** Longest the effects wait for their shaders to compile in the background before drawing anyway. */
 const COMPILE_WAIT_MS = 3000;
 
@@ -377,6 +381,9 @@ export class ThreeFxEngine {
   private w = 1;
   private h = 1;
   private ambientEmbers: Points | null = null;
+  private embersUntil = 0;
+  /** 0 is burnt out, 1 is full brightness. */
+  private emberGlow = 0;
   private emberVel: Float32Array = new Float32Array(0);
   private reducedMotion = false;
   private paused = false;
@@ -449,7 +456,12 @@ export class ThreeFxEngine {
   }
 
   private shouldRunEmbers(): boolean {
-    return Boolean(this.ambientEmbers) && !this.reducedMotion && !this.coarsePointer;
+    if (!this.ambientEmbers || this.reducedMotion || this.coarsePointer) return false;
+    return this.emberGlow > 0 || performance.now() < this.embersUntil;
+  }
+
+  private stokeEmbers(): void {
+    this.embersUntil = performance.now() + EMBER_BURN_MS;
   }
 
   private shouldRunLoop(): boolean {
@@ -460,6 +472,7 @@ export class ThreeFxEngine {
 
   private enqueueAnimation(anim: ActiveAnim): void {
     this.animations.push(anim);
+    this.stokeEmbers();
     this.syncLoopState();
   }
 
@@ -502,6 +515,7 @@ export class ThreeFxEngine {
   setReducedMotion(value: boolean): void {
     this.reducedMotion = value;
     this.loadSlashSheets();
+    this.stokeEmbers();
     if (this.ambientEmbers) this.ambientEmbers.visible = this.shouldRunEmbers();
     this.syncLoopState();
   }
@@ -519,6 +533,7 @@ export class ThreeFxEngine {
       return;
     }
     this.lastTime = performance.now();
+    this.stokeEmbers();
     this.syncLoopState();
   }
 
@@ -696,13 +711,14 @@ export class ThreeFxEngine {
       map: this.glowTex,
       size: 6.5,
       transparent: true,
-      opacity: 0.36,
+      opacity: 0,
       blending: AdditiveBlending,
       depthWrite: false,
     });
     this.ambientEmbers = new Points(geo, mat);
     this.ambientEmbers.visible = !this.reducedMotion;
     this.scene.add(this.ambientEmbers);
+    this.stokeEmbers();
   }
 
   /** Soft radial flash at a point */
@@ -2204,7 +2220,7 @@ export class ThreeFxEngine {
 
   private loop(now: number): void {
     if (!this.shouldRunLoop()) {
-      this.raf = 0;
+      this.syncLoopState();
       return;
     }
     // Only the embers are moving: draw at most every AMBIENT_FRAME_MS. The skipped frames are not
@@ -2218,6 +2234,10 @@ export class ThreeFxEngine {
     this.lastAmbientFrame = now;
 
     if (this.ambientEmbers && this.shouldRunEmbers()) {
+      const step = dt / EMBER_FADE_SECONDS;
+      this.emberGlow = Math.min(1, Math.max(0, this.emberGlow + (now < this.embersUntil ? step : -step)));
+      (this.ambientEmbers.material as PointsMaterial).opacity = EMBER_OPACITY * this.emberGlow;
+      this.ambientEmbers.visible = true;
       const attr = this.ambientEmbers.geometry.getAttribute("position") as BufferAttribute;
       for (let i = 0; i < attr.count; i += 1) {
         let x = attr.getX(i) + this.emberVel[i * 2] * dt;

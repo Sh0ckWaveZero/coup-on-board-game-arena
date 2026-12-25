@@ -235,9 +235,13 @@ function useAppViewModel() {
     setLangState(next);
   }, []);
   const [muted, setMuted] = useState<boolean>(() => localStorage.getItem("court-muted") !== "false");
-  const [reduceMotion, setReduceMotion] = useState<boolean>(
-    () => localStorage.getItem("court-reduce-motion") === "true",
-  );
+  const systemReduceMotion = useSystemReduceMotion();
+  const [motionChoice, setMotionChoice] = useState<MotionChoice | null>(storedMotionChoice);
+  const reduceMotion = motionChoice ? motionChoice === "reduce" : systemReduceMotion;
+  // Choosing what the device already asks for is not an override, so later changes on the device still apply.
+  const setReduceMotion = useCallback((next: boolean) => {
+    setMotionChoice(next === systemReduceMotion ? null : next ? "reduce" : "full");
+  }, [systemReduceMotion]);
   const [sfxVolume, setSfxVolumeState] = useState(() => storedVolume("court-sfx-volume", 85));
   const [bgmVolume, setBgmVolumeState] = useState(() => storedVolume("court-bgm-volume", 45));
   const [bgmEnabled, setBgmOn] = useState(false);
@@ -457,8 +461,12 @@ function useAppViewModel() {
   useEffect(() => {
     fxRef.current?.setReducedMotion(reduceMotion);
     document.body.classList.toggle("reduce-motion", reduceMotion);
-    localStorage.setItem("court-reduce-motion", String(reduceMotion));
   }, [reduceMotion]);
+
+  useEffect(() => {
+    if (motionChoice) localStorage.setItem(MOTION_KEY, motionChoice);
+    else localStorage.removeItem(MOTION_KEY);
+  }, [motionChoice]);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -2743,6 +2751,16 @@ const REPLACEMENT_STEP_COPY: Record<ReplacementPhase, () => string> = {
   revealing: m["app.replacement_step_revealing"],
   done: m["app.replacement_step_revealed"],
 };
+
+type MotionChoice = "reduce" | "full";
+const MOTION_KEY = "court-reduce-motion";
+
+/** Older versions saved "true" or "false" on every visit, so only "true" shows that the player chose. */
+function storedMotionChoice(): MotionChoice | null {
+  const stored = localStorage.getItem(MOTION_KEY);
+  if (stored === "reduce" || stored === "true") return "reduce";
+  return stored === "full" ? "full" : null;
+}
 
 function useSystemReduceMotion() {
   const [reduced, setReduced] = useState(() =>
