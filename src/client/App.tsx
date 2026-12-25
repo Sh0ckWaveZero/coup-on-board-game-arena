@@ -765,6 +765,7 @@ function useAppViewModel() {
     }
     if (newNonTargetClaim?.action.id === "taxes") playCue("taxClaim", mutedRef.current);
     if (newNonTargetClaim?.action.id === "exchange" && !enteredExchange) playCue("exchangeClaim", mutedRef.current);
+    if (newNonTargetClaim?.action.id === "embezzle") playCue("embezzleClaim", mutedRef.current);
     if (factionShifts.length > 0) playCue("convert", mutedRef.current);
     if (enteredExchange) playCue("shuffle", mutedRef.current);
     if (assassinateLanded) {
