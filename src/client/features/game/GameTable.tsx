@@ -7,6 +7,7 @@ import { highlightLogText } from "../../lib/logFormat";
 import { TreasuryReserveCard } from "../../components/RoleCard";
 import { TurnTimerBadge } from "./TurnCountdown";
 import { actionArt } from "../turn/actionArt";
+import { allyThreat } from "../turn/allyThreat";
 import { useAppView } from "../../app/appView";
 import { type GameTableProps, SeatGrid } from "./SeatGrid";
 
@@ -26,7 +27,7 @@ export function GameTable(props: GameTableProps) {
           {game.reformation && <TreasuryReserveCard coins={game.treasuryReserve} lang={lang} reduceMotion={reduceMotion} />}
         </div>
         <SeatGrid {...props} />
-        <div className="table-live-banner" aria-live="polite">
+        <div className={`table-live-banner${allyThreat(game, myId) ? " is-ally-threat" : ""}`} aria-live="polite">
           <span className="table-live-banner__dot" aria-hidden="true" />
           <span className="table-live-banner__art" aria-hidden="true">
             {game.pending && !game.pending.blockerId && !isWinner

@@ -38,7 +38,7 @@ export function DetailsToggle() {
 }
 
 /** The frame every answer shares: who is involved, what happened, then the choices. */
-export function VerdictPanel({ game, playerId, tile, title, threat, line, detail, role, children }: {
+export function VerdictPanel({ game, playerId, tile, title, threat, line, duel, detail, role, children }: {
   game: GameView;
   playerId?: string | null;
   tile?: number;
@@ -47,6 +47,8 @@ export function VerdictPanel({ game, playerId, tile, title, threat, line, detail
   threat?: string;
   /** What happened, under the heading. Leave out whatever the threat headline already says. */
   line?: ReactNode;
+  /** Shows both sides of an attack. It replaces the crest and the visible line, which stays for screen readers. */
+  duel?: ReactNode;
   detail?: string;
   role?: RoleId;
   children: ReactNode;
@@ -58,7 +60,7 @@ export function VerdictPanel({ game, playerId, tile, title, threat, line, detail
   return (
     <section className="verdict-panel" style={role ? { "--role-color": roleColor(role) } as CSSProperties : undefined}>
       <header className="verdict-heading">
-        {threat && player && game.pending
+        {duel ? null : threat && player && game.pending
           ? <span className="verdict-heading__threat" aria-hidden="true">
               <span className="verdict-heading__art" style={courtArtwork(actionTile(game, game.pending.action.id))} />
               <HouseCrest crest={player.crest} damaged={player.influence.some((card) => card.faceUp)} winner={false} />
@@ -66,14 +68,15 @@ export function VerdictPanel({ game, playerId, tile, title, threat, line, detail
           : tile !== undefined
           ? <span className="verdict-heading__art" aria-hidden="true" style={courtArtwork(tile)} />
           : player && <HouseCrest crest={player.crest} damaged={player.influence.some((card) => card.faceUp)} winner={false} />}
-        <FactionThumb faction={player?.faction} />
+        {!duel && <FactionThumb faction={player?.faction} />}
         <div>
           <h2 ref={heading} tabIndex={-1} aria-describedby={lineId}>{threat ?? title}</h2>
           {threat && <span className="verdict-target" aria-hidden="true">{m["turn.threat_target_you"]()}</span>}
         </div>
         <DetailsToggle />
       </header>
-      <p className="verdict-line" id={lineId}>{line}{threat && <>{line && " · "}<strong className="verdict-question">{title}</strong></>}</p>
+      {duel}
+      <p className={duel ? "visually-hidden" : "verdict-line"} id={lineId}>{line}{threat && <>{line && " · "}<strong className="verdict-question">{title}</strong></>}</p>
       {open && detail && <p className="verdict-detail">{detail}</p>}
       {children}
     </section>
