@@ -18,10 +18,10 @@ import {
   VolumeX,
   ZapOff,
 } from "lucide-react";
-import { playCue, setBgmEnabled, setSfxVolume } from "../audio";
-import { shuffleStyleName } from "./ShufflePreview";
+import { playCue, setBgmEnabled, setSfxVolume } from "../audio/audio";
+import { shuffleStyleName } from "../features/deal/ShufflePreview";
 import { parseShuffleChoice, SHUFFLE_STYLES } from "../../shared/shuffle";
-import { useAppView } from "../appView";
+import { useAppView } from "../app/appView";
 
 export function Topbar() {
   const {

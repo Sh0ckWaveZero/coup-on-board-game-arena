@@ -2,7 +2,7 @@
  * End-to-end audio check against the real app in Chrome.
  *
  * Plays solo games with a scripted player, records every cue the audio engine
- * renders (via the `__COURT_AUDIO_LOG__` seam in src/client/audio.ts) and taps
+ * renders (via the `__COURT_AUDIO_LOG__` seam in src/client/audio/audio.ts) and taps
  * the AudioContext destination with an analyser to prove sound actually comes out.
  *
  *   bun run e2e

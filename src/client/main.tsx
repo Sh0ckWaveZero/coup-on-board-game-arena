@@ -1,9 +1,9 @@
-import { courtArt, tableArt, cardBackArt } from "./cardArt";
+import { courtArt, tableArt, cardBackArt } from "./lib/cardArt";
 import { Component, StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import "./styles.css";
-import "./menu-motion.css";
-import { unlockAudio } from "./audio";
+import "./styles/styles.css";
+import "./styles/menu-motion.css";
+import { unlockAudio } from "./audio/audio";
 import { App } from "./App";
 import { m } from "../paraglide/messages";
 

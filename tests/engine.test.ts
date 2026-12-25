@@ -28,8 +28,8 @@ import {
   botChooseStartingFaction,
   botShouldChallenge,
 } from "../src/shared/bot";
-import { createEmptyRoleClaims, createEmptyStats, recordFinishedMatch } from "../src/client/stats";
-import { computeReconnectDelayMs } from "../src/client/reconnect";
+import { createEmptyRoleClaims, createEmptyStats, recordFinishedMatch } from "../src/client/lib/stats";
+import { computeReconnectDelayMs } from "../src/client/lib/reconnect";
 
 const definitions = (count: number, bots = false) =>
   Array.from({ length: count }, (_, index) => ({ id: `p${index}`, name: `Player ${index + 1}`, isBot: bots }));

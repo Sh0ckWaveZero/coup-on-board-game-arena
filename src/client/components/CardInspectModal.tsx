@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { ChevronLeft, ChevronRight, Smartphone, X } from "lucide-react";
 import { ROLES, type Lang, type RoleId } from "../../shared/engine";
-import { applyHoloAtPoint, clearHoloTilt, isGyroGranted, isGyroSecure, isGyroSupported, needsGyroPermission, requestGyroPermission, subscribeGyroTilt } from "../gyro";
+import { applyHoloAtPoint, clearHoloTilt, isGyroGranted, isGyroSecure, isGyroSupported, needsGyroPermission, requestGyroPermission, subscribeGyroTilt } from "../lib/gyro";
 import { ModalDialog } from "./ModalDialog";
 import { RoleCard, RoleInsignia } from "./RoleCard";
-import { roleColor } from "../theme";
+import { roleColor } from "../lib/theme";
 import { m } from "../../paraglide/messages";
 
 interface RoleSpecText {

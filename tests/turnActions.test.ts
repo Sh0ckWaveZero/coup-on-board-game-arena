@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { answerChallenge, chooseExamineCard, createGame, respondChallenge, submitAction, viewGameForPlayer, type GameState, type RoleId } from "../src/shared/engine";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ActionPanel, BlockResponsePanel, ChallengeResponsePanel, deriveTurnActions, incomingThreat, TargetPanel } from "../src/client/components/TurnModal";
+import { ActionPanel } from "../src/client/features/turn/ActionPanel";
+import { BlockResponsePanel } from "../src/client/features/turn/BlockPanel";
+import { ChallengeResponsePanel } from "../src/client/features/turn/ChallengePanel";
+import { deriveTurnActions, incomingThreat } from "../src/client/features/turn/turnModel";
+import { TargetPanel } from "../src/client/features/turn/TargetPanel";
 
 const setup = (coins: Record<string, number>) => {
   const game: GameState = createGame(

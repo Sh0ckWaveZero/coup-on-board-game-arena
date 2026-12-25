@@ -1,9 +1,9 @@
-import { cardArt, cardBackArt, roleEmblems, factionArt } from "../cardArt";
+import { cardArt, cardBackArt, roleEmblems, factionArt } from "../lib/cardArt";
 import { memo, type CSSProperties, type PointerEvent } from "react";
 import { Info } from "lucide-react";
 import { ROLES, type FactionId, type Lang, type RoleId } from "../../shared/engine";
-import { applyHoloAtPoint, clearHoloTilt } from "../gyro";
-import { roleColor } from "../theme";
+import { applyHoloAtPoint, clearHoloTilt } from "../lib/gyro";
+import { roleColor } from "../lib/theme";
 import { Reserve3D } from "./Reserve3D";
 import { m } from "../../paraglide/messages";
 

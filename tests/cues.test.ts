@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { blockHeldOnTransition, challengeOutcomeTargetOnTransition, factionShiftsOnTransition, scoreMood } from "../src/client/cues";
+import { blockHeldOnTransition, challengeOutcomeTargetOnTransition, factionShiftsOnTransition, scoreMood } from "../src/client/audio/cues";
 import {
   answerChallenge,
   chooseInfluence,

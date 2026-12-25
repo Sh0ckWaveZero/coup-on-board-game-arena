@@ -44,7 +44,7 @@ export function Reserve3D({
 
     let cancelled = false;
     let unsubscribe: (() => void) | undefined;
-    void import("./reserveEngine3d")
+    void import("../three/reserveEngine3d")
       .then(({ subscribeReserve, pulseReserve, repaintReserve }) => {
         if (cancelled) return;
         repaint = repaintReserve;
