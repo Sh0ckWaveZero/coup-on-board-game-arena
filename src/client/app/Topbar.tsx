@@ -1,6 +1,7 @@
 import { m } from "../../paraglide/messages";
 import { BarChart3, BookOpen, Copy, Crown, Eye, Globe, HelpCircle, Menu, MessageCircle, RefreshCw, Sparkles, ZapOff } from "lucide-react";
 import type { GameView } from "../../shared/engine";
+import { TopbarMediaButtons } from "../features/media/TopbarMediaButtons";
 import { AudioMenu } from "./AudioMenu";
 import { useAppView } from "./appView";
 import { closeMenu } from "./hooks/useHeaderMenus";
@@ -52,6 +53,7 @@ function GameTopbar({ game }: { game: GameView }) {
           <LanguageButton />
           <MotionButton />
         </div>
+        <TopbarMediaButtons />
         <ChatButton />
         <AudioMenu />
         <button type="button" className="icon-button" onClick={() => setShowReference(true)} aria-label={t("reference")} data-tooltip={t("reference")}>

@@ -165,6 +165,7 @@ svg { display: block; }
 .icon-button svg { width: 19px; height: 19px; }
 .icon-button:hover { color: var(--gold-hi); background: color-mix(in srgb, var(--gold-84) 7%, transparent); border-color: var(--line); }
 .icon-button[aria-pressed="true"] { color: var(--gold-hi); border-color: var(--line-bright); }
+.icon-button.is-live { color: var(--neutral-91); border-color: rgba(139, 177, 137, .56); background: rgba(91, 134, 89, .3); }
 /* Tooltips exist only where hover exists: a hidden tooltip still widens the page on phones. */
 @media (hover: hover) {
   [data-tooltip] { position: relative; }
@@ -3166,6 +3167,13 @@ dialog.turn-modal:has(.verdict-panel) { width: min(980px, calc(100% - 32px)); ma
 .topbar--game .brand__word { white-space: nowrap; }
 .topbar__leave { color: #efb3a8; }
 @media (min-width: 900px) { .topbar .topbar__narrow { display: none; } }
+.topbar__media { display: none; }
+@media (min-width: 1181px) {
+  .topbar__media { display: flex; align-items: center; gap: 4px; }
+  /* The topbar holds the camera and microphone, so the strip shows only while someone uses them. */
+  .game-shell .media-panel__heading, .game-shell .media-panel.is-idle { display: none; }
+  .game-shell .media-voice-strip { margin-top: 0; }
+}
 @media (max-width: 899px) { .topbar .topbar__wide { display: none; } }
 .game-menu button { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 10px; border: 0; border-radius: 4px; background: none; color: var(--neutral-91); font: 500 .9rem/1.35 var(--sans); text-align: left; cursor: pointer; }
 .game-menu button:hover { background: color-mix(in srgb, var(--gold) 12%, transparent); color: var(--gold-hi); }
