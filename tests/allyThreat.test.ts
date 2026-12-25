@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { chooseStartingFaction, createGame, respondChallenge, submitAction, viewGameForPlayer, type ActionInput } from "../src/shared/engine";
 import { allyThreat } from "../src/client/features/turn/allyThreat";
+import { duelPlayers } from "../src/client/features/turn/Duel";
 import { ChallengeResponsePanel } from "../src/client/features/turn/ChallengePanel";
 
 /** p0 and p2 are Loyalists, p1 and p3 are Reformists. p0 acts first. */
@@ -48,5 +49,16 @@ describe("attacks on the viewer's faction", () => {
     respondChallenge(game, "p2", "pass");
     expect(game.currentResponderId).toBe("p3");
     expect(panel("p3")).toContain("is-ally");
+  });
+
+  test("an attack inside one faction is a plain claim, with no sides and no alert", () => {
+    const game = table({ id: "steal", targetId: "p1" });
+    const duel = () => duelPlayers(viewGameForPlayer(game, "p3"), "p3");
+    expect(duel()).not.toBeNull();
+    for (const player of game.players) player.faction = "reformist";
+    expect(duel()).toBeNull();
+    expect(threatFor(game, "p3")).toBeNull();
+    for (const player of game.players) player.faction = null;
+    expect(duel()).not.toBeNull();
   });
 });

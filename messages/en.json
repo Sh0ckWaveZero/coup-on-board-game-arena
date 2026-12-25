@@ -273,7 +273,6 @@
     "ally_title": "Help {ally}?",
     "duel_target": "Target",
     "duel_ally": "Your ally",
-    "threat_target_you": "Target: you",
     "threat_coins": "{from} coins, {to} left if the steal goes through",
     "challenge_title": "Challenge?",
     "challenge_block_title": "Challenge?",

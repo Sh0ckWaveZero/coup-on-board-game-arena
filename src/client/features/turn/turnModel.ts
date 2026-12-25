@@ -97,7 +97,10 @@ export function useTurnModel({ game, viewerId, lang, selectedAction, selectedTar
   );
   const isCoupThreat = !isMyAction && game.loss?.reason === "coup";
   const threat = incomingThreat(game, viewerId);
-  const threatClass = isAssassinateThreat ? "turn-modal--assassinate" : isCoupThreat ? "turn-modal--coup" : threat ? `turn-modal--${threat.actionId}` : "";
+  const actionClass = isAssassinateThreat ? "turn-modal--assassinate" : isCoupThreat ? "turn-modal--coup" : threat ? `turn-modal--${threat.actionId}` : "";
+  // In Reformation the dialog takes the attacker's faction colour, whatever the action.
+  const attackerFaction = threat && game.players.find((player) => player.id === threat.actorId)?.faction;
+  const threatClass = attackerFaction ? `${actionClass} is-from-${attackerFaction}` : actionClass;
 
   useEffect(() => {
     if ((isAssassinateThreat || isCoupThreat) && !muted) {

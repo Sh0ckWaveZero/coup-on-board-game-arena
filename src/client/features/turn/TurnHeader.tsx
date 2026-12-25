@@ -1,5 +1,5 @@
 import { cardArtSmall } from "../../lib/cardArt";
-import { FactionPill } from "../../components/FactionBadge";
+import { FactionThumb } from "../../components/FactionBadge";
 import { SunCoin } from "../../components/SunCoin";
 import type { CSSProperties } from "react";
 import { ArrowRight, Eye } from "lucide-react";
@@ -34,13 +34,7 @@ export function TurnHeader({ game, hand, handCoins, isMyAction, effectiveAction,
       {threat && !isAssassinateThreat && <div className="turn-modal__glow" aria-hidden="true" />}
       <div className="turn-modal__bar">
         <div className="turn-modal__summary">
-          {coinsLost > 0 ? (
-            <span className="hand-coins is-at-risk" role="img" aria-label={m["turn.threat_coins"]({ from: handCoins, to: handCoins - coinsLost })}>
-              <SunCoin size={22} />
-              {Array.from({ length: coinsLost }, (_, index) => <span key={index} className="hand-coins__tug"><SunCoin size={22} /></span>)}
-              <b>{handCoins}</b><ArrowRight size={15} /><b className="hand-coins__after">{handCoins - coinsLost}</b>
-            </span>
-          ) : <span className="hand-coins"><SunCoin size={22} /><b>{handCoins}</b></span>}
+          <FactionThumb faction={hand?.faction} />
           <div className="turn-modal__pills">
             {influences.map((card) => {
               const isMatching = !card.faceUp && (
@@ -63,7 +57,13 @@ export function TurnHeader({ game, hand, handCoins, isMyAction, effectiveAction,
               );
             })}
           </div>
-          <FactionPill faction={hand?.faction} />
+          {coinsLost > 0 ? (
+            <span className="hand-coins is-at-risk" role="img" aria-label={m["turn.threat_coins"]({ from: handCoins, to: handCoins - coinsLost })}>
+              <SunCoin size={22} />
+              {Array.from({ length: coinsLost }, (_, index) => <span key={index} className="hand-coins__tug"><SunCoin size={22} /></span>)}
+              <b>{handCoins}</b><ArrowRight size={15} /><b className="hand-coins__after">{handCoins - coinsLost}</b>
+            </span>
+          ) : <span className="hand-coins"><SunCoin size={22} /><b>{handCoins}</b></span>}
         </div>
         <div className="turn-modal__bar-right">
           <TurnTimerBadge deadline={turnDeadline} />

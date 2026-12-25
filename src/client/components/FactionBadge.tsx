@@ -17,14 +17,3 @@ export function FactionThumb({ faction }: FactionProps) {
   if (!faction) return null;
   return <img className={`faction-thumb faction-thumb--${faction}`} src={factionArt(faction)} alt={factionName(faction)} draggable={false} />;
 }
-
-/** The viewer's own faction card, shaped like the influence pills it stands beside. */
-export function FactionPill({ faction }: FactionProps) {
-  if (!faction) return null;
-  return (
-    <span className={`faction-pill faction-pill--${faction}`}>
-      <FactionThumb faction={faction} />
-      <span aria-hidden="true">{factionName(faction)}</span>
-    </span>
-  );
-}
