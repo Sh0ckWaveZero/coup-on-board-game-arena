@@ -10,7 +10,7 @@ import { RulesModal } from "./features/rules/RulesModal";
 import { resetPlayerStats } from "./lib/stats";
 import { roleColor } from "./lib/theme";
 import { useAppView, AppViewContext, useAppViewModel } from "./app/appView";
-import { Topbar } from "./components/Topbar";
+import { Topbar } from "./app/Topbar";
 import { SetupScreen } from "./features/setup/SetupScreen";
 import { LobbyScreen } from "./features/lobby/LobbyScreen";
 import { GameScreen } from "./features/game/GameScreen";

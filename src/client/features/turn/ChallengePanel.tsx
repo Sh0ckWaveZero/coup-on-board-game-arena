@@ -17,80 +17,119 @@ function claimEvidence(game: GameView, hiddenCards: TurnResponsePanelProps["hidd
     : { cards, detail, certain: false, text: m["turn.evidence_seen"]({ seen, total }) };
 }
 
+type Evidence = ReturnType<typeof claimEvidence>;
+
+/** The wording that depends on what is being challenged. An Embezzle claim is about not having a Duke. */
+const CONTEXT_COPY = {
+  action: {
+    title: m["turn.challenge_title"], ifBluff: m["turn.short_if_bluff"], ifReal: m["turn.short_if_real"],
+    bluffDetail: m["turn.challenge_bluff_action"], realDetail: () => m["turn.challenge_true_result"](),
+  },
+  block: {
+    title: m["turn.challenge_block_title"], ifBluff: m["turn.short_if_bluff"], ifReal: m["turn.short_if_real"],
+    bluffDetail: m["turn.challenge_bluff_block"], realDetail: () => m["turn.challenge_true_result"](),
+  },
+  embezzle: {
+    title: m["turn.challenge_embezzle_title"], ifBluff: m["turn.short_has_duke"], ifReal: m["turn.short_no_duke"],
+    bluffDetail: m["turn.challenge_duke_result"], realDetail: m["turn.challenge_no_duke_result"],
+  },
+};
+
+/** What the claimed role would block, for example "your Steal". */
+function BlockedAction({ game, viewerId }: { game: GameView; viewerId: string }) {
+  const actor = game.players.find((player) => player.id === game.pending?.actorId);
+  const owner = actor?.id === viewerId ? m["turn.owner_yours"]() : m["turn.owner_player"]({ name: actor?.name ?? "" });
+  const after = m["turn.challenge_block_after"]({ owner });
+  const actId = game.pending?.action.id;
+  const actionName = actId === "foreignAid"
+    ? m["turn.challenge_block_foreign_aid"]()
+    : actId === "assassinate"
+      ? m["turn.challenge_block_assassinate"]()
+      : m["turn.challenge_block_steal"]();
+  return <>{m["turn.challenge_block_before"]({ owner })} <strong className="log-action">{actionName}</strong>{after && <> {after}</>}</>;
+}
+
+/** What the claimed role would let the actor do. */
+function ClaimedAction({ game, viewerId }: { game: GameView; viewerId: string }) {
+  const targetId = game.pending?.action.targetId ?? "";
+  const target = targetId === viewerId ? <strong className="log-player">{m["turn.you"]()}</strong> : <PlayerName game={game} id={targetId} />;
+  const action = (label: string) => <strong className="log-action">{label}</strong>;
+  switch (game.pending?.action.id) {
+    case "steal": return <>{action(m["turn.challenge_steal"]())} {m["turn.challenge_from"]()} {target}</>;
+    case "assassinate": return <>{action(m["turn.challenge_assassinate"]())} {target}</>;
+    case "examine": {
+      const mid = m["turn.challenge_examine_mid"]();
+      return <>{action(m["turn.challenge_examine"]())} {mid && <>{mid} </>}{target}{m["turn.challenge_examine_tail"]()}</>;
+    }
+    case "taxes": {
+      const prefix = m["turn.challenge_taxes_prefix"]();
+      return <>{prefix && <>{prefix} </>}{action(m["turn.challenge_taxes"]())}</>;
+    }
+    default: return action(m["turn.challenge_exchange"]());
+  }
+}
+
+/** The claim in words. The action is left out when the threat headline already names it. */
+function ClaimText({ game, viewerId, role, withAction }: { game: GameView; viewerId: string; role: RoleId; withAction: boolean }) {
+  if (game.challengeContext === "embezzle") return m["turn.challenge_embezzle_claim"]({ count: game.treasuryReserve });
+  const ClaimAction = game.challengeContext === "block" ? BlockedAction : ClaimedAction;
+  return (
+    <>
+      {m["turn.challenge_claims"]()} <span className="log-role">{ROLES[role].name}</span>
+      {withAction && <> {m["turn.challenge_to"]()} <ClaimAction game={game} viewerId={viewerId} /></>}
+    </>
+  );
+}
+
+function EvidenceStrip({ evidence, role }: { evidence: Evidence; role: RoleId }) {
+  return (
+    <div className={`verdict-evidence${evidence.certain ? " is-certain" : ""}`}>
+      <div className="verdict-evidence__cards" aria-hidden="true">
+        {evidence.cards.map((kind, index) => (
+          <img key={index} className={`is-${kind}`} src={kind === "unseen" ? cardBackArt : cardArt(role)} alt="" />
+        ))}
+      </div>
+      <p>{evidence.text}</p>
+    </div>
+  );
+}
+
 export function ChallengeResponsePanel({ game, viewerId, hiddenCards, t, onChallenge }: TurnResponsePanelProps) {
   const pending = game.pending;
   const role = game.challengeRole;
   if (game.phase !== "challenge" || !pending || !role) return null;
 
-  const isBlock = game.challengeContext === "block";
-  const isEmbezzle = game.challengeContext === "embezzle";
-  const claimantId = (isBlock ? pending.blockerId : pending.actorId) ?? "";
+  const context = game.challengeContext ?? "action";
+  const copy = CONTEXT_COPY[context];
+  const isEmbezzle = context === "embezzle";
+  const claimantId = (context === "block" ? pending.blockerId : pending.actorId) ?? "";
   const name = game.players.find((player) => player.id === claimantId)?.name ?? m["turn.they"]();
-  const actor = game.players.find((player) => player.id === pending.actorId);
-  const targetId = pending.action.targetId ?? "";
-  const target = targetId === viewerId ? <strong className="log-player">{m["turn.you"]()}</strong> : <PlayerName game={game} id={targetId} />;
-  const actId = pending.action.id;
-  const roleName = ROLES[role].name;
   const threat = threatTitle(game, viewerId);
   const evidence = isEmbezzle ? null : claimEvidence(game, hiddenCards, role);
-  const actorOwner = actor?.id === viewerId ? m["turn.owner_yours"]() : m["turn.owner_player"]({ name: actor?.name ?? "" });
-  const blockAfter = m["turn.challenge_block_after"]({ owner: actorOwner });
-  const examineMid = m["turn.challenge_examine_mid"]();
-  const taxesPrefix = m["turn.challenge_taxes_prefix"]();
-
-  const blockActionName = actId === "foreignAid"
-    ? m["turn.challenge_block_foreign_aid"]()
-    : actId === "assassinate"
-      ? m["turn.challenge_block_assassinate"]()
-      : m["turn.challenge_block_steal"]();
-  const actionPhrase = isBlock
-    ? <>{m["turn.challenge_block_before"]({ owner: actorOwner })} <strong className="log-action">{blockActionName}</strong>{blockAfter && <> {blockAfter}</>}</>
-    : actId === "steal"
-      ? <><strong className="log-action">{m["turn.challenge_steal"]()}</strong> {m["turn.challenge_from"]()} {target}</>
-      : actId === "assassinate"
-        ? <><strong className="log-action">{m["turn.challenge_assassinate"]()}</strong> {target}</>
-        : actId === "examine"
-          ? <><strong className="log-action">{m["turn.challenge_examine"]()}</strong> {examineMid && <>{examineMid} </>}{target}{m["turn.challenge_examine_tail"]()}</>
-          : actId === "taxes"
-            ? <>{taxesPrefix && <>{taxesPrefix} </>}<strong className="log-action">{m["turn.challenge_taxes"]()}</strong></>
-            : <strong className="log-action">{m["turn.challenge_exchange"]()}</strong>;
+  const passDetail = m["turn.challenge_pass_result"]();
 
   return (
-    <VerdictPanel game={game} playerId={claimantId} role={role} detail={[evidence?.detail, m["turn.challenge_pass_result"]()].filter(Boolean).join(" ")}
-      title={isEmbezzle ? m["turn.challenge_embezzle_title"]() : isBlock ? m["turn.challenge_block_title"]() : m["turn.challenge_title"]()}
+    <VerdictPanel game={game} playerId={claimantId} role={role} detail={evidence ? `${evidence.detail} ${passDetail}` : passDetail}
+      title={copy.title()}
       threat={threat}
-      line={<>
-        <PlayerName game={game} id={claimantId} />{" "}
-        {isEmbezzle
-          ? m["turn.challenge_embezzle_claim"]({ count: game.treasuryReserve })
-          : <>{m["turn.challenge_claims"]()} <span className="log-role">{roleName}</span>{!threat && <> {m["turn.challenge_to"]()} {actionPhrase}</>}</>}
-      </>}>
+      line={<><PlayerName game={game} id={claimantId} /> <ClaimText game={game} viewerId={viewerId} role={role} withAction={!threat} /></>}>
       <div className="verdict-layout">
-        <RolePortrait role={role} caption={isEmbezzle ? m["turn.challenge_no_duke"]() : roleName} absent={isEmbezzle}
+        <RolePortrait role={role} caption={isEmbezzle ? m["turn.challenge_no_duke"]() : ROLES[role].name} absent={isEmbezzle}
           held={evidence?.certain ? false : undefined} />
-        {evidence && (
-          <div className={`verdict-evidence${evidence.certain ? " is-certain" : ""}`}>
-            <div className="verdict-evidence__cards" aria-hidden="true">
-              {evidence.cards.map((kind, index) => (
-                <img key={index} className={`is-${kind}`} src={kind === "unseen" ? cardBackArt : cardArt(role)} alt="" />
-              ))}
-            </div>
-            <p>{evidence.text}</p>
-          </div>
-        )}
+        {evidence && <EvidenceStrip evidence={evidence} role={role} />}
         <VerdictOutcomes rows={[
           {
-            label: isEmbezzle ? m["turn.short_has_duke"]({ name }) : m["turn.short_if_bluff"]({ name }),
+            label: copy.ifBluff({ name }),
             art: <LossCrest game={game} id={claimantId} />,
             result: m["turn.they_lose_one"]({ name }),
-            detail: isEmbezzle ? m["turn.challenge_duke_result"]({ name }) : isBlock ? m["turn.challenge_bluff_block"]({ name }) : m["turn.challenge_bluff_action"]({ name }),
+            detail: copy.bluffDetail({ name }),
             tone: "win",
           },
           {
-            label: isEmbezzle ? m["turn.short_no_duke"]({ name }) : m["turn.short_if_real"]({ name }),
+            label: copy.ifReal({ name }),
             art: <LossCrest game={game} id={viewerId} />,
             result: youLose(1),
-            detail: isEmbezzle ? m["turn.challenge_no_duke_result"]({ name }) : m["turn.challenge_true_result"](),
+            detail: copy.realDetail({ name }),
             tone: "loss",
           },
         ]} />

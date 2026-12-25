@@ -1,4 +1,4 @@
-import { ROLES } from "../../../shared/engine";
+import { ROLES, type GameView } from "../../../shared/engine";
 import { m } from "../../../paraglide/messages";
 import {
   type Answer,
@@ -15,38 +15,42 @@ import {
 import { type TurnResponsePanelProps, threatTitle } from "./turnModel";
 import { actionArt } from "./actionArt";
 
+/** What allowing the action costs the viewer. */
+function allowResult(actionId: string, name: string, stolen: number): Pick<Outcome, "result" | "tone"> {
+  if (actionId === "foreignAid") return { result: m["turn.they_gain_two"]({ name }) };
+  if (actionId === "assassinate") return { result: youLose(1), tone: "loss" };
+  return stolen > 0 ? { result: m["turn.you_lose_coins"]({ count: stolen }), tone: "loss" } : { result: m["turn.no_coins_to_lose"]() };
+}
+
+function blockCopy(game: GameView, viewerId: string) {
+  const actionId = game.pending?.action.id ?? "";
+  const playerOf = (id?: string) => game.players.find((player) => player.id === id);
+  const name = playerOf(game.pending?.actorId)?.name ?? "";
+  const stolen = Math.min(2, playerOf(viewerId)?.coins ?? 0);
+  const copy = actionId === "assassinate"
+    ? { phrase: m["turn.block_assassinate"](), caught: m["turn.block_caught_assassinate"](), allowed: m["turn.block_allow_assassinate"]() }
+    : actionId === "steal"
+      ? { phrase: m["turn.block_steal"](), caught: m["turn.block_caught"](), allowed: m["turn.block_allow_steal"]({ name, count: stolen }) }
+      : { phrase: m["turn.block_foreign_aid"](), caught: m["turn.block_caught"](), allowed: m["turn.block_allow_foreign_aid"]({ name }) };
+  return { ...copy, allow: allowResult(actionId, name, stolen) };
+}
+
 export function BlockResponsePanel({ game, viewerId, hiddenCards, t, onBlock }: TurnResponsePanelProps) {
   const pending = game.pending;
   if (game.phase !== "block" || !pending) return null;
-
-  const actor = game.players.find((player) => player.id === pending.actorId);
-  const name = actor?.name ?? "";
-  const viewer = game.players.find((player) => player.id === viewerId);
-  const { phrase, caught, allowed } = pending.action.id === "assassinate"
-    ? { phrase: m["turn.block_assassinate"](), caught: m["turn.block_caught_assassinate"](), allowed: m["turn.block_allow_assassinate"]() }
-    : pending.action.id === "steal"
-      ? { phrase: m["turn.block_steal"](), caught: m["turn.block_caught"](), allowed: m["turn.block_allow_steal"]({ name, count: Math.min(2, viewer?.coins ?? 0) }) }
-      : { phrase: m["turn.block_foreign_aid"](), caught: m["turn.block_caught"](), allowed: m["turn.block_allow_foreign_aid"]({ name }) };
-
+  const { phrase, caught, allowed, allow } = blockCopy(game, viewerId);
   // A caught Contessa bluff costs a card, and the Assassination then takes another.
   const caughtLoss = pending.action.id === "assassinate" ? Math.min(2, hiddenCards.length) : 1;
   const claims = pending.blockRoles.map((role) => ({ role, held: hiddenCards.some((card) => card.role === role) }));
   const real = claims.filter((claim) => claim.held);
   const bluffs = claims.filter((claim) => !claim.held);
   const blockLabel = (group: typeof claims) => m["turn.block_with"]({ role: group.map(({ role }) => ROLES[role].name).join(" / ") });
-  const stolen = Math.min(2, viewer?.coins ?? 0);
   const threat = threatTitle(game, viewerId);
   const allowOutcome: Outcome = {
     label: t("allow"),
     art: actionArt(game, pending.action.id),
     detail: allowed,
-    ...(pending.action.id === "foreignAid"
-      ? { result: m["turn.they_gain_two"]({ name }) }
-      : pending.action.id === "assassinate"
-        ? { result: youLose(1), tone: "loss" }
-        : stolen > 0
-          ? { result: m["turn.you_lose_coins"]({ count: stolen }), tone: "loss" }
-          : { result: m["turn.no_coins_to_lose"]() }),
+    ...allow,
   };
   return (
     <VerdictPanel game={game} playerId={pending.actorId} title={t("blockOptions")} threat={threat}
