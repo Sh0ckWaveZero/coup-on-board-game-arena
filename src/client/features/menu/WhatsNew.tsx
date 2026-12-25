@@ -1,4 +1,5 @@
 import { version } from "../../../../package.json";
+import { X } from "lucide-react";
 import { m } from "../../../paraglide/messages";
 import { ModalDialog } from "../../components/ModalDialog";
 import { useReleaseDialog } from "./useReleaseDialog";
@@ -40,6 +41,7 @@ export function WhatsNew() {
       <button type="button" className="text-button" aria-haspopup="dialog" onClick={openDialog}>{title}</button>
       {open && (
         <ModalDialog className="card-dialog-modal" labelledBy="whats-new-title" onDismiss={close}>
+          <button type="button" className="card-viewer__close" onClick={close} aria-label={m["whats_new.close"]()}><X size={20} /></button>
           <header className="profile-modal__head"><h2 id="whats-new-title">{title} · v{release.version}</h2></header>
           <div className="whats-new-versions" role="group" aria-label={m["whats_new.versions"]()}>
             {RELEASES.map((entry) => (
@@ -49,10 +51,10 @@ export function WhatsNew() {
               </button>
             ))}
           </div>
-          <ul style={{ paddingInlineStart: "1.25em", lineHeight: 1.65, textAlign: "start" }}>
+          <ul className="whats-new-items">
             {release.items.map((item) => item()).map((text) => <li key={text}>{text}</li>)}
           </ul>
-          <p style={{ textAlign: "start" }}>{release.note()}</p>
+          <p className="whats-new-note">{release.note()}</p>
           <footer className="profile-modal__foot">
             <button type="button" className="button button--primary" onClick={close}>{m["whats_new.close"]()}</button>
           </footer>

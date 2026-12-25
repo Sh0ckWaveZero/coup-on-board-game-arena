@@ -17,6 +17,7 @@ import { useMotion } from "./hooks/useMotion";
 import { useRoomConnection } from "./hooks/useRoomConnection";
 import { useRoomState } from "./hooks/useRoomState";
 import { useSessionRestore } from "./hooks/useSessionRestore";
+import { useMediaQuery } from "./hooks/useMediaQuery";
 import { usePublicRooms, useSetupForm, useSetupSubmit } from "./hooks/useSetupForm";
 import { useShuffleSetting } from "./hooks/useShuffleSetting";
 import { useSoloGame } from "./hooks/useSoloGame";
@@ -77,12 +78,15 @@ export function useAppViewModel() {
   });
   useSessionRestore(resumeRoom, restoreSolo);
   const chat = useChat({ live, room, roomActions, sendRoom });
+  // On a phone the open chat covers the page, so everything behind it is out of reach until it closes.
+  const phone = useMediaQuery("(max-width: 680px)");
+  const chatSheetOpen = phone && room.chatOpen && Boolean(roomId) && table.screen !== "setup";
   const mediaToggles = useMediaToggles(ensureLiveMedia, sendRoom);
   const leaving = useLeaveTable({
     name: form.name, table, room, live, prevGameRef, roomActions, tableActions, stopSolo, seatOrder, startSoloGame,
     leaveRoom, disconnectMedia, setToast,
   });
-  const handleSetupSubmit = useSetupSubmit(form, { showToast, t, startSoloGame, connectRoom });
+  const handleSetupSubmit = useSetupSubmit(form, { flagField: formActions.flagField, startSoloGame, connectRoom });
 
   const turn = turnFlags(game, myId, isSpectator);
   useAutoPass({ enabled: autoPassChallenge, table, room, sendRoom, runSoloStep });
@@ -121,7 +125,7 @@ export function useAppViewModel() {
     soloFastBots, setSoloFastBots, autoPassChallenge, setAutoPassChallenge, showProfile,
     setShowProfile, showRules, setShowRules, showReference, setShowReference, toast, setToast, showToast, media,
     runSoloStep, sendRoom, connectRoom, cancelJoin, handleSetupSubmit,
-    sendReaction, copyInviteLink, chronicleItems,
+    sendReaction, copyInviteLink, chronicleItems, chatSheetOpen,
     showTurnModal: turn.needsMyInput && !table.turnModalHidden && !dealActive,
     showReformationRules: Boolean(game?.reformation || room.lobby?.reformation || form.soloReformation),
   };

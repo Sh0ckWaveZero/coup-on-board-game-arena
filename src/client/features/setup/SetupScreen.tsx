@@ -8,6 +8,8 @@ import { CreateModeFields } from "./CreateModeFields";
 import { JoinModeFields } from "./JoinModeFields";
 import { MainMenu } from "../menu/MainMenu";
 import { SoloModeFields } from "./SoloModeFields";
+import { FieldError } from "./FieldError";
+import { useFieldError } from "./useFieldError";
 import { useSetupPages } from "./useSetupPages";
 
 export function SetupScreen() {
@@ -68,11 +70,13 @@ function GameSetup({ onBack }: { onBack: () => void }) {
 
 function SetupForm() {
   const { setupTab, createPublic, name, setName, t, handleSetupSubmit } = useAppView();
+  const { error, errorId, fieldProps } = useFieldError("playerName");
   return (
     <form className="setup-form" onSubmit={handleSetupSubmit}>
       <label className="field-label" htmlFor="playerName">{t("name")}</label>
       <input
         id="playerName"
+        name="nickname"
         maxLength={22}
         autoComplete="nickname"
         autoCorrect="off"
@@ -81,7 +85,9 @@ function SetupForm() {
         value={name}
         onChange={(e) => setName(e.target.value)}
         required
+        {...fieldProps}
       />
+      <FieldError id={errorId} text={error} />
 
       <div className="mode-fields">
         <SoloModeFields />

@@ -71,7 +71,7 @@ export function useTableEffects({ table, tableActions, prevGameRef, fxRef, myId,
     } else {
       const replaced = replacedCards(prev, game, myId);
       if (replaced.length > 0) {
-        tableActions.setUnopenedSlots((cur) => Array.from(new Set([...cur, ...replaced.map((card) => card.slotIndex)])));
+        tableActions.setUnopenedSlots((cur) => [...new Set([...cur, ...replaced.map((card) => card.slotIndex)])]);
         tableActions.setReplacementQueue((cur) => [...cur, ...replaced]);
       }
     }

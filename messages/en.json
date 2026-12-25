@@ -20,8 +20,6 @@
     "ambient_music_volume": "Ambient music volume",
     "ambient_theme": "Ambient theme",
     "audio_settings": "Sound and shuffle settings",
-    "auto_pass_off": "Auto-Pass: OFF",
-    "auto_pass_on": "Auto-Pass: ON",
     "auto_pass_title": "Auto-pass non-lethal challenge prompts",
     "bgm_theme_royal_court": "Royal Court",
     "bgm_theme_space": "Space",
@@ -65,17 +63,11 @@
     "expansion_mode": "Expansion mode",
     "faction_loyalist": "Loyalist",
     "faction_reformist": "Reformist",
-    "fast_bots_off": "Fast AI: OFF",
-    "fast_bots_on": "Fast AI: ON",
     "fast_bots_title": "Speed up Solo bot turns",
-    "fx_title_off": "FX & intro: Off (click to enable)",
-    "fx_title_on": "FX & intro: On (click to reduce motion)",
     "fx_toast_off": "FX & intro off (reduced motion)",
     "fx_toast_on": "FX & intro enabled",
     "game_over": "Game over",
     "gyro_enable": "Enable Gyro",
-    "gyro_off": "Gyroscope: OFF",
-    "gyro_on": "Gyroscope: ON",
     "gyro_permission_denied": "Gyroscope permission denied",
     "gyro_requires_https": "Gyroscope requires HTTPS.",
     "join": "Join",
@@ -155,7 +147,6 @@
     "turn_timer": "Turn timer (AFK)",
     "turn_timer_off": "Off",
     "turn_timer_seconds": "{seconds}s",
-    "unread_chat": "Open chat · {count} unread",
     "view_cards": "View cards",
     "crest_stats": "{coins} coins · Influence {left}/{total}",
     "view_history": "View history",
@@ -167,7 +158,16 @@
     "watch": "Watch",
     "wins": "Wins",
     "court_victor_short": "Winner",
-    "game_menu": "Game menu"
+    "game_menu": "Game menu",
+    "name_required": "Enter your name",
+    "room_code_required": "Enter a room code",
+    "room_chat_unread": "Room chat · {count} unread",
+    "chat_new_messages": "New messages",
+    "auto_pass": "Auto-Pass",
+    "fast_bots": "Fast AI",
+    "gyro": "Gyroscope",
+    "message": "Message",
+    "invite_room": "Copy invite link · room {code}"
   },
   "turn": {
     "proof_challenge": "doubts your {role}",
@@ -398,7 +398,10 @@
   "carousel": {
     "previous_card": "Previous card",
     "next_card": "Next card",
-    "slides": "Card slides"
+    "slides": "Card slides",
+    "carousel": "carousel",
+    "slide": "slide",
+    "position": "{name}, {index} of {total}"
   },
   "summary": {
     "kpi_challenges": "Challenges ({caught} caught)",
@@ -420,8 +423,7 @@
     "eyebrow": "COURT RECAP",
     "title": "Match summary & final standings",
     "mode_meta": "{mode} · {players} players · {turns} turns",
-    "winner_meta": "Winner: {name}",
-    "toggle_hint": "Show or hide the match recap"
+    "winner_meta": "Winner: {name}"
   },
   "profile": {
     "kpi_wins": "Wins ({rate}%)",

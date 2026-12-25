@@ -35,9 +35,8 @@ export function highlightLogText(text: string, players: NamedCrest[]) {
     "gi",
   );
   let lastIndex = 0;
-  let match: RegExpExecArray | null;
   let key = 0;
-  while ((match = tokenRegex.exec(text)) !== null) {
+  for (const match of text.matchAll(tokenRegex)) {
     if (match.index > lastIndex) parts.push(text.slice(lastIndex, match.index));
     const token = match[0];
     const roleColor = roleMap.get(token);

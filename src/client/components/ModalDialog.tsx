@@ -18,6 +18,8 @@ interface ModalDialogProps {
    * Omit for dialogs that must only close through their own buttons.
    */
   onDismiss?: () => void;
+  /** Escape alone, for a dialog that a stray press on the backdrop must not close. Defaults to `onDismiss`. */
+  onEscape?: () => void;
   /** Inline custom properties for the card, e.g. `{ "--role-color": color }`. */
   style?: CSSProperties;
   children: ReactNode;
@@ -29,8 +31,8 @@ interface ModalDialogProps {
  * Everything outside a modal dialog is inert, focus is trapped inside, and Escape fires "cancel".
  * The backdrop is the ::backdrop pseudo-element; presses on it reach this element as pointer events.
  */
-export function ModalDialog({ className, labelledBy, label, backdrop = "default", layer = "default", onDismiss, style, children }: ModalDialogProps) {
-  const { dialogRef, onPointerDown, onPointerUp, onCancel, onClose } = useModalDialog(layer, onDismiss);
+export function ModalDialog({ className, labelledBy, label, backdrop = "default", layer = "default", onDismiss, onEscape = onDismiss, style, children }: ModalDialogProps) {
+  const { dialogRef, onPointerDown, onPointerUp, onCancel, onClose } = useModalDialog(layer, onDismiss, onEscape);
   return (
     <dialog
       ref={dialogRef}

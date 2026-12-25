@@ -10,7 +10,14 @@ function artwork(name: string) {
 
 export const courtArt = artwork("court");
 export const tableArt = artwork("table");
-export const coverArt = artwork("court-cover");
+/** Upright screens draw the cover as wide as the page; wide ones fill the page's height with it. scripts/build.ts preloads the same choice. */
+export const COVER_SIZES = "(max-aspect-ratio: 6/5) 100vw, max(100vw, 150vh)";
+export const COVER_WIDTHS = { "assets/court-cover-828.webp": 828, "assets/court-cover.webp": 1248 };
+export const coverImage = {
+  sizes: COVER_SIZES,
+  srcSet: `${artwork("court-cover-828")} 828w, ${artwork("court-cover")} 1248w`,
+  src: artwork("court-cover"),
+};
 export const actionIcons = artwork("court-actions");
 export const houseCrests = artwork("house-crests");
 export const coinArt = artwork("sun-coin");

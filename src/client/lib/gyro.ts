@@ -194,18 +194,19 @@ export function subscribeGyroTilt(
     scheduleSample(-xDeg, -yDeg);
   };
 
-  window.addEventListener("deviceorientation", onOrientation, { passive: true });
+  const listeners = new AbortController();
+  const { signal } = listeners;
+  window.addEventListener("deviceorientation", onOrientation, { passive: true, signal });
   const motionFallbackTimer = window.setTimeout(() => {
     if (!hasOrientation && "DeviceMotionEvent" in window) {
-      window.addEventListener("devicemotion", onMotion, { passive: true });
+      window.addEventListener("devicemotion", onMotion, { passive: true, signal });
     }
   }, 450);
 
   return () => {
     window.clearTimeout(noSensorTimer);
     window.clearTimeout(motionFallbackTimer);
-    window.removeEventListener("deviceorientation", onOrientation);
-    window.removeEventListener("devicemotion", onMotion);
+    listeners.abort();
     if (rafId) cancelAnimationFrame(rafId);
   };
 }

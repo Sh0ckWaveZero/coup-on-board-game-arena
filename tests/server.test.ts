@@ -11,7 +11,8 @@ interface Msg {
 }
 
 function roomClient(url: string) {
-  const socket = new WebSocket(url);
+  // The DOM typing hides Bun's second argument, which sets the Origin a browser would send.
+  const socket = new WebSocket(url, { headers: { origin: new URL(url).origin.replace(/^ws/, "http") } } as unknown as string[]);
   const inbox: Msg[] = [];
   const waiters: { type: string; predicate: (m: Msg) => boolean; resolve: (m: Msg) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }[] = [];
   socket.addEventListener("message", (event) => {
@@ -885,11 +886,14 @@ test("WebSocket origin check, security headers, nonce and invite meta escaping",
 
     // 426 means the handshake got past the origin check and only lacked the upgrade headers.
     const ws = async (headers: Record<string, string>) => (await fetch(`${base}/coup/ws`, { headers })).status;
-    expect(await ws({})).toBe(426);
+    expect(await ws({})).toBe(403);
     expect(await ws({ origin: base })).toBe(426);
     expect(await ws({ origin: "https://game.example", "x-forwarded-host": "game.example" })).toBe(426);
     expect(await ws({ origin: "https://friend.example" })).toBe(426);
+    expect(await ws({ origin: "http://friend.example" })).toBe(403);
     expect(await ws({ origin: "https://other.example" })).toBe(426);
+    // A proxy that ends TLS and forwards only the host: the page is https, the request is http.
+    expect(await ws({ origin: base.replace("http:", "https:") })).toBe(426);
     expect(await ws({ origin: "https://evil.example" })).toBe(403);
     expect(await ws({ origin: "null" })).toBe(403);
 
@@ -903,7 +907,9 @@ test("WebSocket origin check, security headers, nonce and invite meta escaping",
     expect(html).toContain(`<meta property="og:url" content="${base}/coup/?room=AB&amp;x=$&amp;">`);
     expect(csp).toContain("frame-ancestors 'self' https://portal.example script-src *;");
     expect(csp).toContain("object-src 'none'; base-uri 'none'");
-    expect(page.headers.get("content-security-policy-report-only")).toBe("require-trusted-types-for 'script'");
+    expect(page.headers.get("content-security-policy-report-only")).toBe("require-trusted-types-for 'script'; report-to csp; report-uri csp-report");
+    expect(page.headers.get("reporting-endpoints")).toBe('csp="csp-report"');
+    expect(csp).toContain("report-to csp");
     expect(page.headers.get("cache-control")).toBe("no-cache");
     expect(page.headers.get("cross-origin-opener-policy")).toBe("same-origin-allow-popups");
     expect(page.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
@@ -914,6 +920,13 @@ test("WebSocket origin check, security headers, nonce and invite meta escaping",
 
     const asset = await fetch(`${base}/coup/app.js`);
     expect(asset.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(asset.headers.get("cross-origin-resource-policy")).toBe("same-origin");
+    const report = (body: string) => fetch(`${base}/coup/csp-report`, { method: "POST", body, headers: { "content-type": "application/reports+json" } });
+    expect((await report(JSON.stringify([{ type: "csp-violation", body: { effectiveDirective: "script-src-elem", blockedURL: "https://x.example/a.js" } }]))).status).toBe(204);
+    expect((await report('[null, 3, {"body": null}]')).status).toBe(204);
+    expect((await report("{")).status).toBe(400);
+    expect((await report("x".repeat(20_000))).status).toBe(413);
+    expect((await fetch(`${base}/coup/csp-report`)).status).toBe(405);
     expect(asset.headers.get("cache-control")).toBe("no-cache");
 
     expect((await fetch(`${base}/coup/api/rooms`, { headers: { "sec-fetch-site": "cross-site" } })).status).toBe(403);

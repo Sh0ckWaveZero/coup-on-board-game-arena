@@ -170,7 +170,7 @@ function DealRitual({ game, lang, stage, dealPhase, reduceMotion, muted, cards, 
   const th = lang === "th";
   const phaseTitles = [m["deal.phase_court_deck"](), m["deal.phase_shuffling"](), m["deal.phase_dealing"](), m["deal.phase_fate_sealed"]()];
   const title = stage === "shuffle"
-    ? (phaseTitles[dealPhase] ?? phaseTitles[phaseTitles.length - 1])
+    ? (phaseTitles[dealPhase] ?? phaseTitles.at(-1))
     : m["deal.reveal_title"]();
   const firstPlayer = game.players.find((player) => player.id === game.currentPlayerId);
 

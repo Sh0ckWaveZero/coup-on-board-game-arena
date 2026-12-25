@@ -90,7 +90,7 @@ function match(label: string, bDifficulty: Difficulty, newVsLegacy: boolean): vo
   const mode = `${players}p ${reformation ? "Reformation" : "classic"}`;
   console.log(`${mode} · ${label} · ${games} games`);
   console.log(`  A wins ${(share * 100).toFixed(1)}% of games against a fair ${(fair * 100).toFixed(1)}% (${wins} wins${stuck ? `, ${stuck} games did not finish` : ""})`);
-  console.log(`  A decision time: avg ${(timings.reduce((sum, ms) => sum + ms, 0) / timings.length).toFixed(2)} ms, p95 ${timings[Math.floor(timings.length * SLOW_DECISION_PERCENTILE)].toFixed(1)} ms, worst ${timings[timings.length - 1].toFixed(1)} ms`);
+  console.log(`  A decision time: avg ${(timings.reduce((sum, ms) => sum + ms, 0) / timings.length).toFixed(2)} ms, p95 ${timings[Math.floor(timings.length * SLOW_DECISION_PERCENTILE)].toFixed(1)} ms, worst ${timings.at(-1)!.toFixed(1)} ms`);
 }
 
 console.log(`A = new ${difficulty} bot, B = the previous ${difficulty} bot`);

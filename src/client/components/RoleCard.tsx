@@ -29,7 +29,6 @@ export function FactionCard({ faction, lang }: { faction: FactionId; lang: Lang 
       className={`faction-card faction-card--${faction}`}
       role="img"
       aria-label={accessibleLabel}
-      title={accessibleLabel}
     >
       <div className="faction-card__inner" aria-hidden="true">
         {(["loyalist", "reformist"] as FactionId[]).map((side) => (
@@ -69,7 +68,6 @@ export function TreasuryReserveCard({
       className="table-board__reserve treasury-reserve-card"
       role="img"
       aria-label={coins === null ? label : `${label}: ${amount}`}
-      title={coins === null ? label : `${label}: ${amount}`}
     >
       <Reserve3D
         className="treasury-reserve-card__art"

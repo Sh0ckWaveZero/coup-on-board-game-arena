@@ -218,7 +218,7 @@ export function botChooseBlock(game: GameState, blockerId: string): { choice: "b
       return { choice: "block", role: "contessa" };
     }
     if (game.pending?.action.id === "steal" && hiddenCards(player).length === 2 && blockRoles.length > 0 && Math.random() < 0.16 + bias.bluff) {
-      return { choice: "block", role: blockRoles[blockRoles.length - 1] };
+      return { choice: "block", role: blockRoles.at(-1) };
     }
     const dukeAlreadyClaimed = (game.claimHistory?.[blockerId] ?? []).includes("duke");
     if (game.pending?.action.id === "foreignAid" && unknownRoleCopies(game, player, "duke") > 0) {

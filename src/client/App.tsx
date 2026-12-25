@@ -5,10 +5,9 @@ import { REFORMATION_ROLE_IDS, ROLE_IDS, ROLES } from "../shared/engine";
 import { CardInspectModal } from "./components/CardInspectModal";
 import { ShufflePreview } from "./features/deal/ShufflePreview";
 import { ModalDialog } from "./components/ModalDialog";
-import { GameScreen, ProfileModal } from "./app/lazyScreens";
+import { GameScreen, ProfileModal, RulesModal } from "./app/lazyScreens";
 import { useIdlePrefetch } from "./app/hooks/useIdlePrefetch";
 import { RoleInsignia } from "./components/RoleCard";
-import { RulesModal } from "./features/rules/RulesModal";
 import { resetPlayerStats } from "./lib/stats";
 import { roleColor } from "./lib/theme";
 import { useAppView, AppViewContext, useAppViewModel } from "./app/appView";
@@ -61,8 +60,8 @@ function JoinApprovals() {
   return (
     <>
       {joinPending?.by === "code" && (
-        <ModalDialog className="card-dialog-modal join-wait-modal is-entering" labelledBy="join-wait-title">
-          <p id="join-wait-title" role="status" className="join-wait-modal__title"><i className="live-dot" />{waitTitle}</p>
+        <ModalDialog className="card-dialog-modal join-wait-modal is-entering" labelledBy="join-wait-title" onEscape={cancelJoin}>
+          <h2 id="join-wait-title" className="join-wait-modal__title"><i className="live-dot" /><span role="status">{waitTitle}</span></h2>
           <p>{waitHint}</p>
           <button type="button" className="button button--quiet" onClick={cancelJoin}>{t("cancel")}</button>
         </ModalDialog>
@@ -75,10 +74,10 @@ function JoinApprovals() {
               <p><strong>{request.name}</strong> {t("joinAsks")}</p>
               <div className="join-request-card__actions">
                 <button type="button" className="button button--primary" onClick={() => sendRoom("join-respond", { requestId: request.requestId, approve: true })}>
-                  {t("approve")}
+                  {t("approve")}<span className="visually-hidden"> {request.name}</span>
                 </button>
                 <button type="button" className="button button--secondary" onClick={() => sendRoom("join-respond", { requestId: request.requestId, approve: false })}>
-                  {t("deny")}
+                  {t("deny")}<span className="visually-hidden"> {request.name}</span>
                 </button>
               </div>
             </section>
@@ -168,13 +167,15 @@ function AppDialogs() {
       )}
 
       {showRules && (
-        <RulesModal
-          key={lang}
-          lang={lang}
-          showReformationRules={showReformationRules}
-          closeLabel={t("closeDialog")}
-          onClose={() => setShowRules(false)}
-        />
+        <Suspense fallback={null}>
+          <RulesModal
+            key={lang}
+            lang={lang}
+            showReformationRules={showReformationRules}
+            closeLabel={t("closeDialog")}
+            onClose={() => setShowRules(false)}
+          />
+        </Suspense>
       )}
 
     </>

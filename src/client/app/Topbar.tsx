@@ -12,10 +12,10 @@ export function Topbar() {
 }
 
 function MenuTopbar() {
-  const { roomId, setupTab, screen, t, confirmLeaveAndRestart } = useAppView();
+  const { roomId, setupTab, screen, chatSheetOpen, t, confirmLeaveAndRestart } = useAppView();
   const online = Boolean(roomId) || setupTab === "create" || setupTab === "join" || screen === "lobby";
   return (
-    <header className="topbar">
+    <header className="topbar" inert={chatSheetOpen}>
       <button type="button" className="brand" data-no-tap onClick={confirmLeaveAndRestart}>
         <span className="brand__sigil"><Crown size={20} /></span>
         <span className="brand__word">COUP<span>COURT OF ASHES</span></span>
@@ -34,11 +34,11 @@ function MenuTopbar() {
 }
 
 function GameTopbar({ game }: { game: GameView }) {
-  const { t, confirmLeaveAndRestart, setShowReference } = useAppView();
+  const { t, chatSheetOpen, confirmLeaveAndRestart, setShowReference } = useAppView();
   return (
-    <header className="topbar topbar--game">
+    <header className="topbar topbar--game" inert={chatSheetOpen}>
       <div className="topbar__status">
-        <button type="button" className="brand" data-no-tap aria-label={t("restart")} title={t("restart")} onClick={confirmLeaveAndRestart}>
+        <button type="button" className="brand" data-no-tap aria-label={t("restart")} data-tooltip={t("restart")} onClick={confirmLeaveAndRestart}>
           <span className="brand__sigil"><Crown size={20} /></span>
           <span className="brand__word topbar__wide">COUP<span>COURT OF ASHES</span></span>
         </button>
@@ -76,8 +76,8 @@ function GameStamps({ game }: { game: GameView }) {
         <span className="turn-stamp">{t("turn")} {String(game.turnNumber).padStart(2, "0")}</span>
         {game.reformation && <span className="turn-stamp">Reformation</span>}
         {spectatorCount > 0 && (
-          <span className="turn-stamp" title={m["app.spectators_watching"]()}>
-            <Eye size={12} /> {spectatorCount}
+          <span className="turn-stamp">
+            <Eye size={12} /> {spectatorCount}<span className="visually-hidden"> {m["app.spectators_watching"]()}</span>
           </span>
         )}
         {roomId && roundNumber > 1 && <span className="turn-stamp">{m["app.round_stamp"]({ round: roundNumber })}</span>}
@@ -107,7 +107,7 @@ function GameMenu({ finished }: { finished: boolean }) {
           <Globe size={16} />{m["app.lang_toggle_title"]()}<b>{m["app.lang_badge"]()}</b>
         </button>
         <button type="button" aria-pressed={reduceMotion} onClick={toggleMotion}>
-          {reduceMotion ? <ZapOff size={16} /> : <Sparkles size={16} />}{t("motion")}<b>{reduceMotion ? m["app.on"]() : m["app.off"]()}</b>
+          {reduceMotion ? <ZapOff size={16} /> : <Sparkles size={16} />}{t("motion")}<b aria-hidden="true">{reduceMotion ? m["app.on"]() : m["app.off"]()}</b>
         </button>
         {!finished && (
           <button type="button" className="is-leave" onClick={fromMenu(confirmLeaveAndRestart)}><RefreshCw size={16} />{t("restart")}</button>
@@ -126,7 +126,7 @@ function ChatButton() {
     <button
       type="button"
       className={`icon-button chat-topbar-btn${chatOpen ? " is-open" : ""}${unreadChat > 0 && !chatOpen ? " has-unread" : ""}`}
-      aria-label={chatOpen ? m["app.close_chat"]() : m["app.unread_chat"]({ count: unreadLabel })}
+      aria-label={unreadChat > 0 && !chatOpen ? m["app.room_chat_unread"]({ count: unreadLabel }) : m["app.room_chat"]()}
       data-tooltip={m["app.room_chat"]()}
       aria-expanded={chatOpen}
       onClick={toggleChat}
@@ -142,10 +142,10 @@ function ChatButton() {
 }
 
 function InviteButton() {
-  const { roomId, copyInviteLink, t } = useAppView();
+  const { roomId, copyInviteLink } = useAppView();
   if (!roomId) return null;
   return (
-    <button type="button" className="icon-button" onClick={copyInviteLink} aria-label={t("copyLink")} data-tooltip={`${t("copyLink")} · ${roomId}`}>
+    <button type="button" className="icon-button" onClick={copyInviteLink} aria-label={m["app.invite_room"]({ code: roomId })} data-tooltip={m["app.invite_room"]({ code: roomId })}>
       <Copy size={18} />
     </button>
   );
@@ -174,7 +174,7 @@ function MotionButton() {
   const toggleMotion = useMotionToggle();
   return (
     <button type="button" className="icon-button" aria-pressed={!reduceMotion} onClick={toggleMotion} aria-label={m["app.animations"]()}
-      data-tooltip={reduceMotion ? m["app.fx_title_off"]() : m["app.fx_title_on"]()}>
+      data-tooltip={m["app.animations"]()}>
       {reduceMotion ? <ZapOff size={18} /> : <Sparkles size={18} />}
     </button>
   );

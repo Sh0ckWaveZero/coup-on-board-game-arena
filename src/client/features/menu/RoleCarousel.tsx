@@ -15,10 +15,18 @@ export function RoleCarousel({
   reduceMotion: boolean;
   onInspect: (role: RoleId) => void;
 }) {
-  const { trackRef, activeIndex, isOverflowing, scrollToSlide, dragHandlers, inspectUnlessDragged } = useRoleCarousel(roles, reduceMotion, onInspect);
+  const { trackRef, activeIndex, settledIndex, isOverflowing, scrollToSlide, dragHandlers, inspectUnlessDragged } = useRoleCarousel(roles, reduceMotion, onInspect);
+
+  const position = (index: number) => m["carousel.position"]({ name: ROLES[roles[index]].name, index: index + 1, total: roles.length });
 
   return (
-    <div className={`role-carousel${isOverflowing ? " is-scrollable" : ""}`}>
+    <div
+      className={`role-carousel${isOverflowing ? " is-scrollable" : ""}`}
+      role="group"
+      aria-roledescription={isOverflowing ? m["carousel.carousel"]() : undefined}
+      aria-label={m["app.character_cards"]()}
+    >
+      <span className="visually-hidden" role="status">{isOverflowing && settledIndex !== null && settledIndex < roles.length ? position(settledIndex) : ""}</span>
       {isOverflowing && (
         <button
           type="button"
@@ -34,12 +42,14 @@ export function RoleCarousel({
       <div
         ref={trackRef}
         className="role-gallery"
+        {...(isOverflowing && { tabIndex: 0, role: "region", "aria-label": m["app.character_cards"]() })}
         {...dragHandlers}
       >
         {roles.map((role, idx) => (
           <div
             key={role}
             className={`role-carousel__slide${idx === activeIndex ? " is-active-slide" : ""}`}
+            {...(isOverflowing && { role: "group", "aria-roledescription": m["carousel.slide"](), "aria-label": position(idx) })}
           >
             <RoleCard
               role={role}
@@ -70,7 +80,7 @@ export function RoleCarousel({
             <button
               key={role}
               type="button"
-              aria-pressed={idx === activeIndex}
+              aria-current={idx === activeIndex ? "true" : undefined}
               aria-label={ROLES[role].name}
               className={`role-carousel__dot${idx === activeIndex ? " is-active" : ""}`}
               onClick={() => scrollToSlide(idx)}

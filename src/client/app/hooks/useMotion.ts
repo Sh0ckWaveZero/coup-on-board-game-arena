@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useMediaQuery } from "./useMediaQuery";
 
 type MotionChoice = "reduce" | "full";
 const MOTION_KEY = "court-reduce-motion";
@@ -10,26 +11,7 @@ function storedMotionChoice(): MotionChoice | null {
   return stored === "full" ? "full" : null;
 }
 
-export function useSystemReduceMotion() {
-  const [reduced, setReduced] = useState(() =>
-    typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches),
-  );
-
-  useEffect(() => {
-    const mediaQuery = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-    if (!mediaQuery) return;
-    const syncPreference = () => setReduced(mediaQuery.matches);
-    syncPreference();
-    if (mediaQuery.addEventListener) mediaQuery.addEventListener("change", syncPreference);
-    else mediaQuery.addListener(syncPreference);
-    return () => {
-      if (mediaQuery.removeEventListener) mediaQuery.removeEventListener("change", syncPreference);
-      else mediaQuery.removeListener(syncPreference);
-    };
-  }, []);
-
-  return reduced;
-}
+export const useSystemReduceMotion = () => useMediaQuery("(prefers-reduced-motion: reduce)");
 
 export function useMotion() {
   const systemReduceMotion = useSystemReduceMotion();

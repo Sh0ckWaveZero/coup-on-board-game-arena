@@ -186,9 +186,7 @@ function roomFor(socket: ServerWebSocket<SocketData>): RoomRecord | null {
 }
 
 function scoresMap(room: RoomRecord): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const p of room.players) out[p.id] = p.wins;
-  return out;
+  return Object.fromEntries(room.players.map((p) => [p.id, p.wins]));
 }
 
 function toSnapshot(room: RoomRecord): PersistedRoomSnapshot {
@@ -1213,7 +1211,7 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
 }
 
 function escapeHtmlAttr(value: string): string {
-  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
 function publicOrigin(request: Request, url: URL): string {
@@ -1228,24 +1226,52 @@ const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? "").split(",").map((entry
 /** scripts/build.ts puts this on the built script tags; it is swapped for a fresh nonce on every page. */
 const NONCE_PLACEHOLDER = "__CSP_NONCE__";
 
-/** A browser always sends Origin on a WebSocket handshake, so a missing one is a script or a test, not another site. */
+/** A browser always sends Origin on a WebSocket handshake, so a handshake without one is refused. */
 function isAllowedOrigin(request: Request, url: URL): boolean {
   const origin = request.headers.get("origin");
-  if (origin === null) return true;
+  if (origin === null) return false;
   let from: URL;
   try { from = new URL(origin); } catch { return false; }
   const own = [
     request.headers.get("host"),
     request.headers.get("x-forwarded-host")?.split(",")[0],
-    publicOrigin(request, url),
+    url.host,
     ...allowedOrigins,
   ];
   return own.some((entry) => {
     const value = entry?.trim();
     if (!value) return false;
-    // Parsed the same way as the Origin, so letter case and a default port do not matter.
-    try { return new URL(value.includes("://") ? value : `${from.protocol}//${value}`).host === from.host; } catch { return false; }
+    // Parsed the same way as the Origin, so letter case and a default port do not matter. Entries without a scheme
+    // (this site's own hosts among them) match on host: behind a proxy that ends TLS the server does not know the scheme.
+    try { return new URL(value.includes("://") ? value : `${from.protocol}//${value}`).origin === from.origin; } catch { return false; }
   });
+}
+
+/** Endpoint name for the Reporting API; `report-uri` is the older form for browsers without it. Both are relative to the page. */
+const CSP_REPORTING = "report-to csp; report-uri csp-report";
+const MAX_CSP_REPORT_BYTES = 16_384;
+const seenCspReports = new Set<string>();
+
+/** Reads a violation report and logs each kind once. Page URLs are left out because they hold room codes. */
+async function receiveCspReport(request: Request): Promise<Response> {
+  if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { allow: "POST" } });
+  // A report always states its length; without one the size is unknown before the body is read.
+  const length = Number(request.headers.get("content-length") ?? NaN);
+  if (!(length <= MAX_CSP_REPORT_BYTES)) return new Response("Report is too large", { status: 413 });
+  let parsed: unknown;
+  try { parsed = await request.json(); } catch { return new Response("Bad request", { status: 400 }); }
+  for (const item of Array.isArray(parsed) ? parsed.slice(0, 20) : [parsed]) {
+    const body = item?.body ?? item?.["csp-report"];
+    if (!body || typeof body !== "object") continue;
+    const directive = String(body.effectiveDirective ?? body["effective-directive"] ?? body["violated-directive"] ?? "").replace(/[^a-z-]/gi, "").slice(0, 40);
+    const blocked = String(body.blockedURL ?? body["blocked-uri"] ?? "");
+    const source = URL.canParse(blocked) ? new URL(blocked).origin : blocked.replace(/[^a-z-]/gi, "").slice(0, 40);
+    const key = `${directive} ${source}`;
+    if (!directive || seenCspReports.has(key) || seenCspReports.size >= 100) continue;
+    seenCspReports.add(key);
+    console.warn(`CSP violation: ${key.slice(0, 200)}`);
+  }
+  return new Response(null, { status: 204 });
 }
 
 function htmlHeaders(nonce: string | null): Record<string, string> {
@@ -1255,8 +1281,11 @@ function htmlHeaders(nonce: string | null): Record<string, string> {
   return {
     "content-type": "text/html; charset=utf-8",
     "cache-control": "no-cache",
-    "content-security-policy": policy.join("; "),
-    "content-security-policy-report-only": "require-trusted-types-for 'script'",
+    "content-security-policy": [...policy, CSP_REPORTING].join("; "),
+    "content-security-policy-report-only": `require-trusted-types-for 'script'; ${CSP_REPORTING}`,
+    "reporting-endpoints": 'csp="csp-report"',
+    // The older header knows no list of sites, so it is only right while nobody else may frame the game.
+    ...(frameAncestors === "'self'" && { "x-frame-options": "SAMEORIGIN" }),
     "referrer-policy": "strict-origin-when-cross-origin",
     "cross-origin-opener-policy": "same-origin-allow-popups",
     "cross-origin-resource-policy": "same-origin",
@@ -1347,6 +1376,7 @@ async function route(request: Request, serverInstance: Server<SocketData>): Prom
       .sort((a, b) => (a.status === "lobby" ? 0 : 1) - (b.status === "lobby" ? 0 : 1));
     return Response.json({ rooms: list }, { headers });
   }
+  if (routePath === "/csp-report") return receiveCspReport(request);
   if (routePath === "/ws") {
     if (!isAllowedOrigin(request, url)) return new Response("Forbidden", { status: 403 });
     const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0].trim().slice(0, 64);
@@ -1367,8 +1397,11 @@ async function route(request: Request, serverInstance: Server<SocketData>): Prom
     : relative.startsWith("assets/") || /\.(?:ico|png|svg|webp|webmanifest)$/i.test(relative)
       ? "public, max-age=86400"
       : "no-cache";
+  // Link previews and app launchers load these from other sites.
+  const isShared = /(?:^|\/)og-cover\.jpg$|\.(?:ico|webmanifest)$|(?:^|\/)(?:apple-touch-)?icon[^/]*\.(?:png|svg)$/i.test(relative);
   return new Response(file, {
     headers: {
+      "cross-origin-resource-policy": isShared ? "cross-origin" : "same-origin",
       "content-type": contentTypes[extname(filePath)] || "application/octet-stream",
       "cache-control": cacheControl,
     },

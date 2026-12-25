@@ -20,8 +20,6 @@
     "ambient_music_volume": "ระดับเพลงบรรยากาศ",
     "ambient_theme": "แนวเพลงบรรยากาศ",
     "audio_settings": "ตั้งค่าเสียงและการสับไพ่",
-    "auto_pass_off": "ผ่านท้าทายอัตโนมัติ: ปิด",
-    "auto_pass_on": "ผ่านท้าทายอัตโนมัติ: เปิด",
     "auto_pass_title": "ผ่านการท้าทายโดยอัตโนมัติ (ไม่ข้ามจังหวะบล็อกหรือเลือกเสียไพ่)",
     "bgm_theme_royal_court": "ราชสำนัก",
     "bgm_theme_space": "อวกาศ",
@@ -65,17 +63,11 @@
     "expansion_mode": "โหมดภาคเสริม",
     "faction_loyalist": "ฝ่ายผู้ภักดี",
     "faction_reformist": "ฝ่ายปฏิรูป",
-    "fast_bots_off": "บอทเร็ว: ปิด",
-    "fast_bots_on": "บอทเร็ว: เปิด",
     "fast_bots_title": "เร่งจังหวะการคิดของบอทให้เร็วขึ้น",
-    "fx_title_off": "เอฟเฟกต์/บทนำ: ปิดอยู่ (คลิกเพื่อเปิด)",
-    "fx_title_on": "เอฟเฟกต์/บทนำ: เปิดอยู่ (คลิกเพื่อลดการเคลื่อนไหว)",
     "fx_toast_off": "ปิดเอฟเฟกต์และบทนำ (โหมดลดการเคลื่อนไหว)",
     "fx_toast_on": "เปิดเอฟเฟกต์และบทนำแล้ว",
     "game_over": "จบเกม",
     "gyro_enable": "เปิด Gyroscope",
-    "gyro_off": "Gyroscope: ปิด",
-    "gyro_on": "Gyroscope: เปิด",
     "gyro_permission_denied": "ไม่ได้รับสิทธิ์เข้าถึง Gyroscope",
     "gyro_requires_https": "Gyroscope ต้องใช้งานผ่าน HTTPS",
     "join": "เข้าร่วม",
@@ -155,7 +147,6 @@
     "turn_timer": "เวลาต่อตา (AFK)",
     "turn_timer_off": "ไม่จำกัด",
     "turn_timer_seconds": "{seconds} วินาที",
-    "unread_chat": "เปิดแชต · ยังไม่ได้อ่าน {count} ข้อความ",
     "view_cards": "ดูไพ่ตัวละคร",
     "crest_stats": "{coins} เหรียญ · อิทธิพล {left}/{total}",
     "view_history": "ดูประวัติ",
@@ -167,7 +158,16 @@
     "watch": "ชม",
     "wins": "จำนวนครั้งที่ชนะ",
     "court_victor_short": "ผู้ชนะ",
-    "game_menu": "เมนูเกม"
+    "game_menu": "เมนูเกม",
+    "name_required": "ใส่ชื่อของคุณ",
+    "room_code_required": "ใส่รหัสห้อง",
+    "room_chat_unread": "แชตในห้อง · ยังไม่ได้อ่าน {count} ข้อความ",
+    "chat_new_messages": "มีข้อความใหม่",
+    "auto_pass": "ผ่านท้าทายอัตโนมัติ",
+    "fast_bots": "บอทเร็ว",
+    "gyro": "Gyroscope",
+    "message": "ข้อความ",
+    "invite_room": "คัดลอกลิงก์เชิญ · ห้อง {code}"
   },
   "turn": {
     "proof_challenge": "ไม่เชื่อว่าคุณมี {role}",
@@ -398,7 +398,10 @@
   "carousel": {
     "previous_card": "ไพ่ก่อนหน้า",
     "next_card": "ไพ่ถัดไป",
-    "slides": "เลือกดูไพ่"
+    "slides": "เลือกดูไพ่",
+    "carousel": "แถบเลื่อนไพ่",
+    "slide": "ไพ่",
+    "position": "{name} ใบที่ {index} จาก {total}"
   },
   "summary": {
     "kpi_challenges": "ท้าทาย (จับบลัฟได้ {caught})",
@@ -420,8 +423,7 @@
     "eyebrow": "บทสรุปแห่งราชสำนัก",
     "title": "สรุปเหตุการณ์และอันดับผู้เล่น",
     "mode_meta": "{mode} · {players} ผู้เล่น · {turns} ตา",
-    "winner_meta": "ผู้ชนะ: {name}",
-    "toggle_hint": "แสดงหรือซ่อนบทสรุปแมตช์"
+    "winner_meta": "ผู้ชนะ: {name}"
   },
   "profile": {
     "kpi_wins": "ชนะ ({rate}%)",

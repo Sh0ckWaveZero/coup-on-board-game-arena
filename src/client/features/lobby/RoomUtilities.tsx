@@ -14,7 +14,7 @@ export function RoomUtilities() {
         {matchHistory.length === 0 ? (
           <p className="room-history__empty">{m["app.match_history_empty"]()}</p>
         ) : (
-          <ol className="room-history__list">
+          <ol role="list" className="room-history__list">
             {matchHistory.slice(0, 8).map((match) => (
               <li key={`${match.round}-${match.ts}`}>
                 <span className="room-history__round">{m["app.match_round"]({ round: match.round })}</span>

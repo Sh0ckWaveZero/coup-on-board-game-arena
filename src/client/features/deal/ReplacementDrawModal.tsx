@@ -41,7 +41,7 @@ export function ReplacementDrawModal({
     <ModalDialog className={`turn-modal draw-ritual-modal is-entering${effectiveReduceMotion ? " reduce-motion" : ""}`} labelledBy="draw-ritual-modal-title" layer="top">
       <div className="draw-ritual-modal__head">
         <span id="draw-ritual-modal-title" className="eyebrow">{m["app.replacement_card_eyebrow"]()}</span>
-        <h3 ref={heading} tabIndex={-1} aria-live="polite" aria-atomic="true">{REPLACEMENT_STEP_COPY[phase]()}</h3>
+        <h2 ref={heading} tabIndex={-1} aria-live="polite" aria-atomic="true">{REPLACEMENT_STEP_COPY[phase]()}</h2>
       </div>
 
       {/* Tapping the card is a shortcut for the button below, so it is hidden from the keyboard and screen readers. */}

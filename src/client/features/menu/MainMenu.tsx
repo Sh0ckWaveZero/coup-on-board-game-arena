@@ -1,4 +1,4 @@
-import { coverArt } from "../../lib/cardArt";
+import { coverImage } from "../../lib/cardArt";
 import { m } from "../../../paraglide/messages";
 import { ArrowRight, Crown, Smartphone } from "lucide-react";
 import { REFORMATION_ROLE_IDS, ROLE_IDS } from "../../../shared/engine";
@@ -6,17 +6,17 @@ import { WhatsNew } from "./WhatsNew";
 import { CrestGallery } from "../../components/HouseCrest";
 import { FactionCard, TreasuryReserveCard } from "../../components/RoleCard";
 import { RoleCarousel } from "./RoleCarousel";
-import { GalleryGuide } from "../rules/RulesModal";
+import { GalleryGuide } from "../rules/GalleryGuide";
 import { isGyroSupported, needsGyroPermission } from "../../lib/gyro";
 import { useAppView } from "../../app/appView";
 import { useCoverParallax } from "./useCoverParallax";
 import { useSlidingThumb } from "./useSlidingThumb";
 
-function gyroToggleLabel(gyroGranted: boolean, gyroEnabled: boolean): string {
+function gyroToggleLabel(gyroGranted: boolean): string {
   if (!gyroGranted && needsGyroPermission()) {
     return m["app.gyro_enable"]();
   }
-  return gyroEnabled ? m["app.gyro_on"]() : m["app.gyro_off"]();
+  return m["app.gyro"]();
 }
 
 function SetupGallery() {
@@ -107,8 +107,8 @@ export function MainMenu({
   return (
     <main id="main-content" tabIndex={-1} className={`page-shell menu-shell${leaving ? ` menu-leaving${useThreeFire ? " menu-leaving--3d" : ""}` : ""}`}>
       <section ref={coverRef} className="court-cover" aria-labelledby="cover-title">
-        <img className="court-cover__backdrop" src={coverArt} alt="" aria-hidden="true" decoding="async" />
-        <img ref={coverArtRef} className="court-cover__art" src={coverArt} alt="" width={1248} height={832} fetchPriority="high" />
+        <img className="court-cover__backdrop" {...coverImage} alt="" aria-hidden="true" decoding="async" />
+        <img ref={coverArtRef} className="court-cover__art" {...coverImage} alt="" width={1248} height={832} fetchPriority="high" />
         <div className="court-cover__aura" aria-hidden="true" />
         <div className="court-cover__mist" aria-hidden="true" />
         <div ref={embersRef} className="court-embers" aria-hidden="true">
@@ -199,7 +199,7 @@ function GyroToggle() {
       onClick={() => void handleGyroToggle()}
     >
       <Smartphone size={13} />
-      {gyroToggleLabel(gyroGranted, gyroEnabled)}
+      <span>{gyroToggleLabel(gyroGranted)}{(gyroGranted || !needsGyroPermission()) && <span aria-hidden="true">: {(gyroEnabled ? m["app.on"]() : m["app.off"]()).toUpperCase()}</span>}</span>
     </button>
   );
 }

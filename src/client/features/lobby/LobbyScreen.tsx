@@ -13,12 +13,12 @@ function initials(name: string): string {
 
 export function LobbyScreen() {
   const {
-    lang, screen, roomId, myId, isHost, isSpectator, livekitEnabled, lobby, setShowRules, media, t, sendRoom,
+    lang, screen, roomId, myId, isHost, isSpectator, livekitEnabled, chatSheetOpen, lobby, setShowRules, media, t, sendRoom,
     restartGame, handleToggleCamera, handleToggleMic, copyInviteLink,
   } = useAppView();
   if (screen !== "lobby" || !lobby) return null;
   return (
-    <main id="main-content" className="page-shell lobby-shell" tabIndex={-1}>
+    <main id="main-content" className="page-shell lobby-shell" tabIndex={-1} inert={chatSheetOpen}>
       <div className="screen-heading">
         <div>
           <p className="eyebrow">{t("online")} · {t("waitingPlayers")}</p>
@@ -114,7 +114,7 @@ function LobbySeats() {
                   <button
                     type="button"
                     className="lobby-seat__btn"
-                    title={m["app.make_host"]()}
+                    data-tooltip={m["app.make_host"]()}
                     aria-label={m["app.make_host_named"]({ name: player.name })}
                     onClick={() => sendRoom("transfer-host", { targetId: player.id })}
                   >
@@ -124,7 +124,7 @@ function LobbySeats() {
                 <button
                   type="button"
                   className="lobby-seat__btn is-danger"
-                  title={m["app.remove_player"]()}
+                  data-tooltip={m["app.remove_player"]()}
                   aria-label={m["app.remove_player_named"]({ name: player.name })}
                   onClick={() => sendRoom("remove-player", { targetId: player.id })}
                 >

@@ -6,6 +6,8 @@ export function useRoleCarousel(roles: readonly RoleId[], reduceMotion: boolean,
   const trackRef = useRef<HTMLDivElement>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [isOverflowing, setIsOverflowing] = useState(false);
+  /** The slide the strip came to rest on, or null until it first moves. */
+  const [settledIndex, setSettledIndex] = useState<number | null>(null);
 
   // Mouse drag-to-scroll state (touch uses native inertia + scroll-snap)
   const mouseDragRef = useRef<{ active: boolean; startX: number; startScroll: number; moved: boolean }>({
@@ -52,6 +54,7 @@ export function useRoleCarousel(roles: readonly RoleId[], reduceMotion: boolean,
       }
     }
     setActiveIndex(bestIdx);
+    return bestIdx;
   }, []);
 
   useEffect(() => {
@@ -67,16 +70,26 @@ export function useRoleCarousel(roles: readonly RoleId[], reduceMotion: boolean,
     const track = trackRef.current;
     if (!track) return;
     let raf = 0;
+    let quiet = 0;
+    const settle = () => setSettledIndex(syncMetrics() ?? null);
+    const hasScrollEnd = "onscrollend" in track;
     const onScroll = () => {
+      if (!hasScrollEnd) {
+        clearTimeout(quiet);
+        quiet = window.setTimeout(settle, 200);
+      }
       if (raf) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
         syncMetrics();
       });
     };
-    track.addEventListener("scroll", onScroll, { passive: true });
+    const listeners = new AbortController();
+    track.addEventListener("scroll", onScroll, { passive: true, signal: listeners.signal });
+    track.addEventListener("scrollend", settle, { signal: listeners.signal });
     return () => {
-      track.removeEventListener("scroll", onScroll);
+      listeners.abort();
+      clearTimeout(quiet);
       if (raf) cancelAnimationFrame(raf);
     };
   }, [syncMetrics]);
@@ -138,5 +151,5 @@ export function useRoleCarousel(roles: readonly RoleId[], reduceMotion: boolean,
     if (!suppressClickRef.current) onInspect(role);
   };
 
-  return { trackRef, activeIndex, isOverflowing, scrollToSlide, dragHandlers, inspectUnlessDragged };
+  return { trackRef, activeIndex, settledIndex, isOverflowing, scrollToSlide, dragHandlers, inspectUnlessDragged };
 }

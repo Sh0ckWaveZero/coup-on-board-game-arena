@@ -54,7 +54,7 @@ export function TurnHeader({ game, hand, handCoins, isMyAction, effectiveAction,
                   className={`turn-modal__pill${card.faceUp ? " is-revealed" : ""}${isMatching ? " is-matching" : ""}${cardsAtRisk && !card.faceUp ? " is-at-risk" : ""}`}
                   style={{ "--role-color": roleColor(card.role) } as CSSProperties}
                   onClick={() => onInspectRole(card.role)}
-                  title={`${t("inspectCard")}: ${ROLES[card.role].name}`}
+                  aria-label={`${t("inspectCard")}: ${ROLES[card.role].name}`}
                 >
                   <img className="turn-modal__thumb" src={cardArtSmall(card.role)} alt="" aria-hidden="true" />
                   <span>{ROLES[card.role].name}</span>

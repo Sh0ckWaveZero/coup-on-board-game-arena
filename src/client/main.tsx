@@ -35,11 +35,11 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { hasError: bo
   render() {
     if (this.state.hasError) {
       return (
-        <main className="page-shell" style={{ paddingTop: "14vh", maxWidth: 460, textAlign: "center" }}>
+        <main className="page-shell update-notice">
           <div className="setup-panel">
             <p className="eyebrow">COUP · COURT OF ASHES</p>
-            <h2 style={{ margin: "10px 0 8px" }}>{m["common.update_available_title"]()}</h2>
-            <p className="field-hint" style={{ marginBottom: 18 }}>
+            <h1>{m["common.update_available_title"]()}</h1>
+            <p className="field-hint">
               {m["common.update_available_hint"]()}
             </p>
             <button type="button" className="button button--primary" onClick={() => location.reload()}>

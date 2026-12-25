@@ -7,7 +7,7 @@ export function CreateModeFields() {
   const { setupTab, createPublic, setCreatePublic, createBotDifficulty, setCreateBotDifficulty, t } = useAppView();
   return (
     <div className="mode-fields__set" aria-hidden={setupTab !== "create"} inert={setupTab !== "create"}>
-      <div className="mode-fields__set--note" style={{ marginBottom: 12 }}>
+      <div className="mode-fields__set--note">
         <p><Eye size={18} /><span>{t("hostNote")}</span></p>
       </div>
       <div className="form-row solo-ai-row">

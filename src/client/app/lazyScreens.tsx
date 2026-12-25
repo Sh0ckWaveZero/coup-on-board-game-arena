@@ -18,3 +18,4 @@ function preloadable<P extends object>(load: () => Promise<ComponentType<P>>) {
 
 export const [GameScreen, preloadGameScreen] = preloadable(() => import("../features/game/GameScreen").then((m) => m.GameScreen));
 export const [ProfileModal, preloadProfileModal] = preloadable(() => import("../features/profile/ProfileModal").then((m) => m.ProfileModal));
+export const [RulesModal, preloadRulesModal] = preloadable(() => import("../features/rules/RulesModal").then((m) => m.RulesModal));

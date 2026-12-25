@@ -6,16 +6,18 @@ import { useLayoutEffect, useRef, type RefObject } from "react";
  */
 export function useDrawerFocus(open: boolean, drawerRef: RefObject<HTMLElement | null>) {
   const closeRef = useRef<HTMLButtonElement>(null);
+  const wasOpenRef = useRef(false);
   useLayoutEffect(() => {
-    if (!open) return;
-    const drawer = drawerRef.current;
-    closeRef.current?.focus({ preventScroll: true });
-    return () => {
-      const active = document.activeElement;
-      // Focus the player has since moved elsewhere stays where it is.
-      if (active !== document.body && !drawer?.contains(active)) return;
-      document.querySelector<HTMLElement>(".chat-topbar-btn")?.focus({ preventScroll: true });
-    };
+    const wasOpen = wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (open) {
+      closeRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    const active = document.activeElement;
+    // Focus the player has since moved elsewhere stays where it is.
+    if (!wasOpen || (active !== document.body && !drawerRef.current?.contains(active))) return;
+    document.querySelector<HTMLElement>(".chat-topbar-btn")?.focus({ preventScroll: true });
   }, [open, drawerRef]);
   return closeRef;
 }

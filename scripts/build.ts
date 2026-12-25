@@ -2,6 +2,7 @@ import type { BunPlugin } from "bun";
 import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "fs";
 import { relative, resolve } from "path";
+import { COVER_SIZES, COVER_WIDTHS } from "../src/client/lib/cardArt";
 import { compileMessages } from "./paraglide";
 
 const startMs = performance.now();
@@ -91,7 +92,8 @@ const preloadFonts = ["dm-sans-latin", "noto-sans-thai-thai"].map((name) => {
   if (!file) throw new Error(`Font to preload is missing from the build: ${name}`);
   return `<link rel="preload" as="font" type="font/woff2" href="./assets/fonts/${file}" crossorigin>`;
 });
-const coverPreload = `<link rel="preload" as="image" href="./${artPaths["assets/court-cover.webp"]}" fetchpriority="high" data-cover-preload>`;
+const coverSet = Object.entries(COVER_WIDTHS).map(([path, width]) => `./${artPaths[path]} ${width}w`).join(", ");
+const coverPreload = `<link rel="preload" as="image" type="image/webp" href="./${artPaths["assets/court-cover.webp"]}" imagesrcset="${coverSet}" imagesizes="${COVER_SIZES}" fetchpriority="high" data-cover-preload>`;
 const html = readFileSync(htmlPath, "utf8")
   .replace(/<script\b/g, '<script nonce="__CSP_NONCE__"')
   .replace("</head>", () => `  ${[coverPreload, ...preloadFonts].join("\n    ")}\n  </head>`);

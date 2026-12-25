@@ -4,7 +4,7 @@ import { useAppView } from "../../app/appView";
 import { ToastMessage } from "../../components/ToastMessage";
 import { RoomUtilities } from "../lobby/RoomUtilities";
 import { GameAfkBanner, GameSpectatorBanner, GameWinnerBanner } from "./GameBanners";
-import { GameDialogs } from "./GameDialogs";
+import { GameDialogs, TurnReopenButton } from "./GameDialogs";
 import { GameDock } from "./GameDock";
 import { GameTable } from "./GameTable";
 import { tableStatus } from "./tableStatus";
@@ -22,7 +22,7 @@ export function GameScreen() {
 
 function GameBoard({ game }: { game: GameView }) {
   const {
-    lang, roomId, myId, isSpectator, livekitEnabled, afkIds, selectedAction, unopenedSlots, media, t, isWinner, myTurn,
+    chatSheetOpen, lang, roomId, myId, isSpectator, livekitEnabled, afkIds, selectedAction, unopenedSlots, media, t, isWinner, myTurn,
     handleToggleCamera, handleToggleMic,
   } = useAppView();
   const hand = game.players.find((p) => p.id === myId);
@@ -33,7 +33,8 @@ function GameBoard({ game }: { game: GameView }) {
   const activeFactionCount = new Set(game.players.filter((p) => p.alive && p.faction).map((p) => p.faction)).size;
 
   return (
-    <main id="main-content" className={`page-shell game-shell${!isWinner ? " game-shell--mobile-hud" : ""}`} tabIndex={-1}>
+    <>
+    <main id="main-content" inert={chatSheetOpen} className={`page-shell game-shell${!isWinner ? " game-shell--mobile-hud" : ""}`} tabIndex={-1}>
       <h1 className="visually-hidden">{isWinner ? endHeading : t("statusPlaying")}</h1>
       <ToastMessage />
       <GameSpectatorBanner />
@@ -73,7 +74,10 @@ function GameBoard({ game }: { game: GameView }) {
 
       {roomId && <RoomUtilities />}
 
-      <GameDialogs game={game} />
+      <TurnReopenButton />
     </main>
+    {/* Outside <main>, which is inert under the open phone chat: a turn can start meanwhile and must stay playable. */}
+    <GameDialogs game={game} />
+    </>
   );
 }

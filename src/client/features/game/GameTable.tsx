@@ -95,9 +95,9 @@ function AutoPassToggle() {
       className={"quick-toggle-pill" + (autoPassChallenge ? " is-active" : "")}
       aria-pressed={autoPassChallenge}
       onClick={() => setAutoPassChallenge((value) => !value)}
-      title={m["app.auto_pass_title"]()}
+      data-tooltip={m["app.auto_pass_title"]()}
     >
-      {autoPassChallenge ? m["app.auto_pass_on"]() : m["app.auto_pass_off"]()}
+      <span>{m["app.auto_pass"]()}<span aria-hidden="true">: {(autoPassChallenge ? m["app.on"]() : m["app.off"]()).toUpperCase()}</span></span>
     </button>
   );
 }
@@ -110,9 +110,9 @@ function SoloSpeedToggle() {
       className={"quick-toggle-pill" + (soloFastBots ? " is-active" : "")}
       aria-pressed={soloFastBots}
       onClick={() => setSoloFastBots((value) => !value)}
-      title={m["app.fast_bots_title"]()}
+      data-tooltip={m["app.fast_bots_title"]()}
     >
-      <FastForward size={12} /> {soloFastBots ? m["app.fast_bots_on"]() : m["app.fast_bots_off"]()}
+      <FastForward size={12} /> <span>{m["app.fast_bots"]()}<span aria-hidden="true">: {(soloFastBots ? m["app.on"]() : m["app.off"]()).toUpperCase()}</span></span>
     </button>
   );
 }

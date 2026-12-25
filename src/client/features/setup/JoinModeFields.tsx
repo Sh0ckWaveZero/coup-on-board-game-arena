@@ -1,11 +1,14 @@
 import { m } from "../../../paraglide/messages";
 import { Eye, RefreshCw } from "lucide-react";
 import { useAppView } from "../../app/appView";
+import { FieldError } from "./FieldError";
+import { useFieldError } from "./useFieldError";
 import { useRoomEntry } from "./useRoomEntry";
 
 export function JoinModeFields() {
-  const { setupTab, publicRooms, loadingPublicRooms, roomCodeInput, setRoomCodeInput, t, fetchPublicRooms } = useAppView();
-  const { spectate, spectateByCode, joinPublic } = useRoomEntry();
+  const { setupTab, publicRooms, loadingPublicRooms, roomCodeInput, setRoomCodeInput, t } = useAppView();
+  const { spectate, spectateByCode, joinPublic, refreshRooms } = useRoomEntry();
+  const { error, errorId, fieldProps } = useFieldError("roomCode");
   return (
     <div className="mode-fields__set" aria-hidden={setupTab !== "join"} inert={setupTab !== "join"}>
       <div className="field-group">
@@ -13,15 +16,16 @@ export function JoinModeFields() {
         <div className="join-code-row">
           <input
             id="roomCode"
+            name="roomCode"
             maxLength={8}
             autoCapitalize="characters"
-            autoComplete="off"
             autoCorrect="off"
             spellCheck={false}
             placeholder={t("roomPlaceholder")}
             value={roomCodeInput}
             onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
             required={setupTab === "join"}
+            {...fieldProps}
           />
           <button
             type="button"
@@ -31,6 +35,7 @@ export function JoinModeFields() {
             <Eye size={15} /> {m["app.spectate"]()}
           </button>
         </div>
+        <FieldError id={errorId} text={error} />
       </div>
 
       <div className="public-rooms">
@@ -39,8 +44,8 @@ export function JoinModeFields() {
           <button
             type="button"
             className="public-rooms__refresh"
-            onClick={() => void fetchPublicRooms()}
-            disabled={loadingPublicRooms}
+            onClick={refreshRooms}
+            aria-disabled={loadingPublicRooms}
             aria-label={m["app.refresh_rooms"]()}
           >
             <RefreshCw size={13} className={loadingPublicRooms ? "is-spinning" : ""} />
@@ -54,7 +59,7 @@ export function JoinModeFields() {
               : m["app.public_rooms_empty"]()}
           </p>
         ) : (
-          <ul className="public-rooms__list">
+          <ul role="list" className="public-rooms__list">
             {publicRooms.map((room) => (
               <li key={room.roomId} className="public-room-item">
                 <div className="public-room-item__info">
@@ -73,7 +78,7 @@ export function JoinModeFields() {
                       className="button button--secondary"
                       onClick={() => joinPublic(room.roomId)}
                     >
-                      {m["app.join"]()}
+                      {m["app.join"]()}<span className="visually-hidden"> {room.roomId} · {room.hostName}</span>
                     </button>
                   )}
                   {(room.status === "playing" || room.playerCount >= room.maxPlayers) && (
@@ -82,7 +87,7 @@ export function JoinModeFields() {
                       className="button button--quiet"
                       onClick={() => spectate(room.roomId)}
                     >
-                      <Eye size={13} /> {m["app.watch"]()}
+                      <Eye size={13} /> {m["app.watch"]()}<span className="visually-hidden"> {room.roomId} · {room.hostName}</span>
                     </button>
                   )}
                 </div>

@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { preloadGameScreen, preloadProfileModal } from "../lazyScreens";
+import { preloadGameScreen, preloadProfileModal, preloadRulesModal } from "../lazyScreens";
 
 /** Fetches the split-off screens once the page is quiet, so opening one does not wait for the network. */
 export function useIdlePrefetch() {
@@ -8,6 +8,7 @@ export function useIdlePrefetch() {
     const run = () => {
       preloadGameScreen().catch(() => {});
       preloadProfileModal().catch(() => {});
+      preloadRulesModal().catch(() => {});
     };
     // Safari has no requestIdleCallback.
     if (typeof window.requestIdleCallback !== "function") {

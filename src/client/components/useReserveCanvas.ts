@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /** Draws the treasury coins on `canvasRef`, sized to `hostRef`, and pulses when the amount changes. */
 export function useReserveCanvas({ coins, reduceMotion, active }: { coins: number | null; reduceMotion: boolean; active: boolean }) {
@@ -6,10 +6,20 @@ export function useReserveCanvas({ coins, reduceMotion, active }: { coins: numbe
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const prevCoinsRef = useRef<number | null>(coins);
 
+  const [inView, setInView] = useState(false);
+  // Kept apart from the drawing below, which starts over whenever the amount changes.
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const observer = new IntersectionObserver((entries) => setInView(entries.at(-1)?.isIntersecting ?? false), { rootMargin: "200px" });
+    observer.observe(host);
+    return () => observer.disconnect();
+  }, []);
+
   useEffect(() => {
     const host = hostRef.current;
     const canvas = canvasRef.current;
-    if (!host || !canvas || !active) return;
+    if (!host || !canvas || !active || !inView) return;
 
     const coarse = Boolean(window.matchMedia?.("(pointer: coarse)").matches);
     const dpr = Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2);
@@ -56,7 +66,7 @@ export function useReserveCanvas({ coins, reduceMotion, active }: { coins: numbe
       observer?.disconnect();
       unsubscribe?.();
     };
-  }, [coins, reduceMotion, active]);
+  }, [coins, reduceMotion, active, inView]);
 
   return { hostRef, canvasRef };
 }

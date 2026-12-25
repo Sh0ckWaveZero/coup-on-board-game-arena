@@ -34,8 +34,7 @@ function SoundEffectsSetting() {
           className="audio-settings__toggle"
           data-no-tap
           aria-pressed={!muted}
-          id="sfx-toggle"
-          aria-labelledby="sfx-label sfx-toggle"
+          aria-labelledby="sfx-label"
           onClick={toggleSfx}
         >
           {muted ? m["app.off"]() : m["app.on"]()}
@@ -43,6 +42,7 @@ function SoundEffectsSetting() {
       </div>
       <input
         type="range"
+        name="sfxVolume"
         min="0"
         max="100"
         value={sfxVolume}
@@ -64,8 +64,7 @@ function MusicSetting() {
           type="button"
           className="audio-settings__toggle"
           aria-pressed={bgmEnabled}
-          id="bgm-toggle"
-          aria-labelledby="bgm-label bgm-toggle"
+          aria-labelledby="bgm-label"
           onClick={toggleBgm}
         >
           {bgmEnabled ? m["app.on"]() : m["app.off"]()}
@@ -73,6 +72,7 @@ function MusicSetting() {
       </div>
       <input
         type="range"
+        name="bgmVolume"
         min="0"
         max="100"
         value={bgmVolume}
@@ -110,6 +110,7 @@ function ShuffleSetting() {
       <label className="audio-settings__label" htmlFor="shuffle-setting"><Shuffle size={15} /><span>{m["shuffle.setting"]()}</span></label>
       <select
         id="shuffle-setting"
+        name="shuffle"
         value={!choosesStyle && shuffleSetting !== "off" ? "random" : shuffleSetting}
         aria-describedby={roomId ? "shuffle-setting-note" : undefined}
         onChange={(event) => setShuffleSetting(event.target.value)}

@@ -51,7 +51,7 @@ export function TargetPanel({ game, lang, effectiveAction: action, rivals, valid
               {picked && <Check className="target-check" size={18} aria-hidden="true" />}
               <HouseCrest crest={rival.crest} damaged={left < rival.influence.length} winner={false} />
               <strong>
-                {rival.name} {rival.faction && <span className={`faction-dot faction-dot--${rival.faction}`} title={faction} />}
+                {rival.name} {rival.faction && <span className={`faction-dot faction-dot--${rival.faction}`} />}
                 {rival.faction && <span className="visually-hidden">{faction}</span>}
               </strong>
               <small><SunCoin size={17} />{rival.coins} · {left} {t("cardsLeft")}</small>

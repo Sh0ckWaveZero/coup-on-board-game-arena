@@ -51,11 +51,11 @@ export function useCoverParallax(reduceMotion: boolean) {
       if (!raf) raf = requestAnimationFrame(tick);
     };
 
-    el.addEventListener("pointermove", onMove, { passive: true });
-    el.addEventListener("pointerleave", onLeave);
+    const listeners = new AbortController();
+    el.addEventListener("pointermove", onMove, { passive: true, signal: listeners.signal });
+    el.addEventListener("pointerleave", onLeave, { signal: listeners.signal });
     return () => {
-      el.removeEventListener("pointermove", onMove);
-      el.removeEventListener("pointerleave", onLeave);
+      listeners.abort();
       if (raf) cancelAnimationFrame(raf);
       if (art) art.style.translate = "";
       if (embers) embers.style.translate = "";

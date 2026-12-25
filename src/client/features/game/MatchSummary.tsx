@@ -98,7 +98,7 @@ function SummaryStandings({ standings, winnerId, viewerId, lang }: {
         <span>{m["summary.standings_title"]()}</span>
         <span>{standings.length}</span>
       </div>
-      <ol className="summary-standings__list" tabIndex={0} aria-label={m["summary.standings_title"]()}>
+      <ol role="list" className="summary-standings__list" tabIndex={0} aria-label={m["summary.standings_title"]()}>
         {standings.map((entry) => <StandingRow key={entry.player.id} entry={entry} winnerId={winnerId} viewerId={viewerId} lang={lang} />)}
       </ol>
     </div>
@@ -153,15 +153,16 @@ export function MatchSummary({
 
   return (
     <section className="match-summary" aria-label={m["summary.recap_label"]()}>
+      <h2 className="visually-hidden">{m["summary.title"]()}</h2>
       <details
         className="match-summary__details"
         open={open}
         onToggle={(e) => rememberOpen(e.currentTarget.open)}
       >
-        <summary className="match-summary__head" title={m["summary.toggle_hint"]()}>
+        <summary className="match-summary__head">
           <span className="match-summary__title">
             <span className="eyebrow"><Sparkles size={13} /> {m["summary.eyebrow"]()}</span>
-            <h3>{m["summary.title"]()}</h3>
+            <span className="match-summary__name">{m["summary.title"]()}</span>
           </span>
           <span className="match-summary__meta">
             {winnerName && <span className="match-summary__mode match-summary__winner"><Crown size={13} /> {m["summary.winner_meta"]({ name: winnerName })}</span>}

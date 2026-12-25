@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { useLayoutEffect, useRef, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type SyntheticEvent } from "react";
 
 function isOnBackdrop(event: ReactPointerEvent<HTMLDialogElement>, dialog: HTMLDialogElement | null): boolean {
@@ -5,6 +6,9 @@ function isOnBackdrop(event: ReactPointerEvent<HTMLDialogElement>, dialog: HTMLD
   const rect = dialog.getBoundingClientRect();
   return event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom;
 }
+
+/** Where focus goes when no dialog is left: the page, or the phone chat while that covers it. */
+const PAGE_FOCUS = "#main-content:not([inert]), .chat-drawer[aria-modal] .chat-drawer__close";
 
 interface ShownModal {
   dialog: HTMLDialogElement;
@@ -39,8 +43,8 @@ export function useTopModal() {
   return useSyncExternalStore(subscribeTopModal, () => topModal);
 }
 
-/** Opens the dialog on mount and closes it on unmount, and routes Escape and backdrop presses to `onDismiss`. */
-export function useModalDialog(layer: "default" | "top", onDismiss: (() => void) | undefined) {
+/** Opens the dialog on mount and closes it on unmount, and routes backdrop presses to `onDismiss` and Escape to `onEscape`. */
+export function useModalDialog(layer: "default" | "top", onDismiss: (() => void) | undefined, onEscape: (() => void) | undefined) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const layerRef = useRef(layer);
   const shownRef = useRef<ShownModal | null>(null);
@@ -77,8 +81,8 @@ export function useModalDialog(layer: "default" | "top", onDismiss: (() => void)
       publishTopModal();
       // The control that opened it may be gone by now; without this the keyboard starts over from the top of the page.
       if (document.activeElement !== document.body) return;
-      const below = shownModals[shownModals.length - 1]?.dialog.querySelector<HTMLElement>("button:not(:disabled)");
-      (below ?? document.getElementById("main-content"))?.focus({ preventScroll: true });
+      const below = shownModals.at(-1)?.dialog.querySelector<HTMLElement>("button:not(:disabled)");
+      (below ?? document.querySelector<HTMLElement>(PAGE_FOCUS))?.focus({ preventScroll: true });
     };
   }, []);
 
@@ -86,7 +90,7 @@ export function useModalDialog(layer: "default" | "top", onDismiss: (() => void)
   useLayoutEffect(() => {
     layerRef.current = layer;
     if (!shownRef.current) return;
-    shownRef.current.dismiss = onDismiss;
+    shownRef.current.dismiss = onEscape;
     shownRef.current.layer = layer;
   });
 
@@ -103,7 +107,7 @@ export function useModalDialog(layer: "default" | "top", onDismiss: (() => void)
   const onCancel = (event: SyntheticEvent<HTMLDialogElement>) => {
     // Keep React in control: the dialog goes away when the parent stops rendering it.
     event.preventDefault();
-    shownModals[shownModals.length - 1]?.dismiss?.();
+    shownModals.at(-1)?.dismiss?.();
   };
 
   const onClose = (event: SyntheticEvent<HTMLDialogElement>) => {
@@ -114,13 +118,10 @@ export function useModalDialog(layer: "default" | "top", onDismiss: (() => void)
       shown.expectedCloseEvents -= 1;
       return;
     }
-    if (!onDismiss) {
-      const dialog = dialogRef.current;
-      if (dialog && !dialog.open) dialog.showModal();
-      return;
-    }
-    closingRef.current = true;
-    onDismiss();
+    if (onEscape) flushSync(onEscape);
+    // Still rendered: there is no way out of this dialog, or Escape only stepped back inside it.
+    const dialog = dialogRef.current;
+    if (!closingRef.current && dialog && !dialog.open) dialog.showModal();
   };
 
   return { dialogRef, onPointerDown, onPointerUp, onCancel, onClose };

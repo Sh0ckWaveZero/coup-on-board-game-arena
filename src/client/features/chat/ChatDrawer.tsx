@@ -1,11 +1,11 @@
 import { m } from "../../../paraglide/messages";
-import { MessageCircle, Send, X } from "lucide-react";
+import { ArrowDown, MessageCircle, Send, X } from "lucide-react";
 import { useAppView } from "../../app/appView";
 import { useChatDraft } from "./useChatDraft";
 import { useDrawerFocus } from "./useDrawerFocus";
 
 export function ChatDrawer() {
-  const { screen, roomId, chatMessages, chatOpen, setChatOpen, chatDrawerRef, handleChatSubmit } = useAppView();
+  const { screen, roomId, chatMessages, chatOpen, setChatOpen, chatDrawerRef, chatSheetOpen, chatHasNewBelow, showNewestChat, handleChatSubmit } = useAppView();
   const { chatDraft, setChatDraft, submit } = useChatDraft(roomId, handleChatSubmit);
   const closeRef = useDrawerFocus(chatOpen, chatDrawerRef);
   if (!roomId || screen === "setup") return null;
@@ -18,10 +18,12 @@ export function ChatDrawer() {
           onClick={() => setChatOpen(false)}
         />
       )}
-      <aside
+      <section
         ref={chatDrawerRef}
         className="room-card room-chat chat-drawer"
         data-open={chatOpen}
+        role={chatSheetOpen ? "dialog" : "complementary"}
+        aria-modal={chatSheetOpen || undefined}
         aria-label={m["app.room_chat"]()}
       >
         <div className="room-card__heading">
@@ -40,10 +42,17 @@ export function ChatDrawer() {
           </div>
         </div>
         <ChatMessageList />
+        {chatHasNewBelow && (
+          <button type="button" className="button button--quiet room-chat__jump" onClick={showNewestChat}>
+            {m["app.chat_new_messages"]()} <ArrowDown size={14} />
+          </button>
+        )}
         <form className="room-chat__form" onSubmit={submit}>
           <label className="sr-only" htmlFor="room-chat-input">{m["app.chat_message"]()}</label>
           <input
             id="room-chat-input"
+            name="message"
+            autoComplete="off"
             value={chatDraft}
             maxLength={140}
             enterKeyHint="send"
@@ -54,24 +63,27 @@ export function ChatDrawer() {
             type="submit"
             className="button button--primary"
             data-no-tap
-            disabled={!chatDraft.trim()}
+            aria-disabled={!chatDraft.trim()}
             aria-label={m["app.send_message"]()}
           >
             <Send size={15} />
           </button>
         </form>
-      </aside>
+      </section>
     </>
   );
 }
 
 function ChatMessageList() {
-  const { myId, roomHostId, chatMessages, chatLogRef, t } = useAppView();
+  const { myId, roomHostId, chatMessages, chatLogRef, onChatScroll, t } = useAppView();
   return (
     <div
       className="room-chat__messages"
       ref={chatLogRef}
       role="log"
+      tabIndex={0}
+      aria-label={m["app.room_chat"]()}
+      onScroll={onChatScroll}
       aria-live="polite"
       aria-relevant="additions"
     >

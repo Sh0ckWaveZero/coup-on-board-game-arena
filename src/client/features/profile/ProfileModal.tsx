@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import type { CSSProperties, RefObject } from "react";
 import { Shield, Sparkles, Swords, Trash2, Trophy, X } from "lucide-react";
 import { ROLES, type Lang, type RoleId } from "../../../shared/engine";
 import type { PlayerStats } from "../../lib/stats";
@@ -51,7 +51,7 @@ function ProfileHistory({ stats, rankedRoles }: {
         {stats.recent.length === 0 ? (
           <p className="field-hint">{m["profile.recent_empty"]()}</p>
         ) : (
-          <ol className="profile-recent">
+          <ol role="list" className="profile-recent">
             {stats.recent.slice(0, 6).map((item) => (
               <li key={item.id} className={item.won ? "is-win" : ""}>
                 <span className="profile-recent__badge">{item.won ? m["profile.result_win"]() : m["profile.result_loss"]()}</span>
@@ -68,9 +68,11 @@ function ProfileHistory({ stats, rankedRoles }: {
   );
 }
 
-function ProfileActions({ stats, confirmReset, onConfirmReset, onReset }: {
+function ProfileActions({ stats, confirmReset, resetRef, cancelRef, onConfirmReset, onReset }: {
   stats: PlayerStats;
   confirmReset: boolean;
+  resetRef: RefObject<HTMLButtonElement | null>;
+  cancelRef: RefObject<HTMLButtonElement | null>;
   onConfirmReset: (value: boolean) => void;
   onReset: () => void;
 }) {
@@ -81,14 +83,14 @@ function ProfileActions({ stats, confirmReset, onConfirmReset, onReset }: {
   return (
     <div className="profile-modal__foot">
       {!confirmReset ? (
-        <button type="button" className="button button--quiet" disabled={stats.gamesPlayed === 0} onClick={() => onConfirmReset(true)}>
+        <button ref={resetRef} type="button" className="button button--quiet" disabled={stats.gamesPlayed === 0} onClick={() => onConfirmReset(true)}>
           <Trash2 size={14} /> {m["profile.reset_stats"]()}
         </button>
       ) : (
         <div className="profile-reset-confirm">
           <span>{m["profile.reset_prompt"]()}</span>
           <button type="button" className="button button--danger" onClick={handleReset}>{m["profile.reset_confirm"]()}</button>
-          <button type="button" className="button button--quiet" onClick={() => onConfirmReset(false)}>{m["profile.reset_cancel"]()}</button>
+          <button ref={cancelRef} type="button" className="button button--quiet" onClick={() => onConfirmReset(false)}>{m["profile.reset_cancel"]()}</button>
         </div>
       )}
     </div>
@@ -108,11 +110,11 @@ export function ProfileModal({
   onReset: () => void;
   onClose: () => void;
 }) {
-  const { winRate, challengeAcc, bluffRate, rankedRoles, confirmReset, setConfirmReset } = useProfile(stats);
+  const { winRate, challengeAcc, bluffRate, rankedRoles, confirmReset, setConfirmReset, closeRef, resetRef, cancelRef } = useProfile(stats);
 
   return (
     <ModalDialog className="card-dialog-modal profile-modal is-entering" labelledBy="profile-modal-title" layer="top" onDismiss={onClose}>
-      <button type="button" className="card-viewer__close" onClick={onClose} aria-label={m["profile.close"]()}>
+      <button ref={closeRef} type="button" className="card-viewer__close" onClick={onClose} aria-label={m["profile.close"]()}>
         <X size={20} />
       </button>
       <div className="profile-modal__head">
@@ -121,7 +123,7 @@ export function ProfileModal({
       </div>
       <ProfileKpis stats={stats} winRate={winRate} challengeAcc={challengeAcc} bluffRate={bluffRate} />
       <ProfileHistory stats={stats} rankedRoles={rankedRoles} />
-      <ProfileActions stats={stats} confirmReset={confirmReset} onConfirmReset={setConfirmReset} onReset={onReset} />
+      <ProfileActions stats={stats} confirmReset={confirmReset} resetRef={resetRef} cancelRef={cancelRef} onConfirmReset={setConfirmReset} onReset={onReset} />
     </ModalDialog>
   );
 }

@@ -1,3 +1,4 @@
+import { m } from "../../paraglide/messages";
 import { AboveModals } from "../components/AboveModals";
 import { ToastMessage } from "../components/ToastMessage";
 import { useAnnouncements } from "./hooks/useAnnouncements";
@@ -11,7 +12,7 @@ export function Announcements() {
       <div className="visually-hidden" role="alert">{error}</div>
       <div className="visually-hidden" role="alert">{joinRequest}</div>
       <div className="visually-hidden" role="status">{reaction}</div>
-      {toastCovered && <div className="announcements__toast"><ToastMessage /></div>}
+      {toastCovered && <div className="announcements__toast" role="region" aria-label={m["app.message"]()}><ToastMessage /></div>}
     </AboveModals>
   );
 }

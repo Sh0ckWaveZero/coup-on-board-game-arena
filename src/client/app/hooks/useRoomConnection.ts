@@ -3,6 +3,7 @@ import { m } from "../../../paraglide/messages";
 import { TEXT, localizeError, type BotDifficulty, type GameView } from "../../../shared/engine";
 import { playCue } from "../../audio/audio";
 import { computeReconnectDelayMs } from "../../lib/reconnect";
+import { findSeat, forgetSeat, pruneSeats, saveSeat } from "../../lib/roomSeats";
 import { appBasePath, type ChatEntry, type LobbyData, type MatchRecord, type SetupTab } from "../model";
 import type { EnsureLiveMedia } from "./useLiveMedia";
 import type { LiveValues } from "./useLiveValues";
@@ -51,12 +52,7 @@ export function useRoomConnection({
     sessionStorage.removeItem("court-player-id");
     sessionStorage.removeItem("court-session-token");
     sessionStorage.removeItem("court-room-id");
-    if (id) {
-      try {
-        localStorage.removeItem(`court-room-player:${id.toUpperCase()}`);
-        localStorage.removeItem(`court-room-token:${id.toUpperCase()}`);
-      } catch {}
-    }
+    if (id) forgetSeat(id);
   }, [roomId]);
 
   const sendRoom = useCallback<SendRoom>((type, payload = {}) => {
@@ -191,10 +187,7 @@ export function useRoomConnection({
           // `joined` socket message anyway, and an HttpOnly cookie would merge per-tab seats, so web storage is kept.
           // react-doctor-disable-next-line react-doctor/auth-token-in-web-storage
           if (token) sessionStorage.setItem("court-session-token", token);
-          try {
-            localStorage.setItem(`court-room-player:${rId.toUpperCase()}`, pId);
-            if (token) localStorage.setItem(`court-room-token:${rId.toUpperCase()}`, token);
-          } catch {}
+          saveSeat(rId, pId, token);
         } else {
           tableActions.setDealActive(false);
         }
@@ -376,6 +369,7 @@ export function useRoomConnection({
   const resumeRoom = useCallback(() => {
     const urlRoom = (new URL(location.href).searchParams.get("room") || "").trim().toUpperCase();
     const sessionRoom = (sessionStorage.getItem("court-room-id") || "").trim().toUpperCase();
+    pruneSeats(urlRoom || sessionRoom);
     const sessionPlayer = sessionStorage.getItem("court-player-id");
     const sessionToken = sessionStorage.getItem("court-session-token");
     if (sessionRoom && sessionPlayer && sessionToken && /^[a-z0-9]+$/i.test(sessionRoom) && (!urlRoom || urlRoom === sessionRoom)) {
@@ -385,12 +379,7 @@ export function useRoomConnection({
       return true;
     }
     if (urlRoom && /^[a-z0-9]+$/i.test(urlRoom)) {
-      let savedPlayer: string | null = null;
-      let savedToken: string | null = null;
-      try {
-        savedPlayer = localStorage.getItem(`court-room-player:${urlRoom}`);
-        savedToken = localStorage.getItem(`court-room-token:${urlRoom}`);
-      } catch {}
+      const { playerId: savedPlayer, token: savedToken } = findSeat(urlRoom);
       if (savedPlayer && savedToken) {
         roomActions.setRoomId(urlRoom);
         roomActions.setMyId(savedPlayer);

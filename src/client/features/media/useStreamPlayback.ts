@@ -28,13 +28,13 @@ function useRemoteAudio(stream: MediaStream, self: boolean) {
     const resumeAfterInteraction = () => {
       void context.resume().catch(() => {});
     };
-    document.addEventListener("pointerdown", resumeAfterInteraction);
-    document.addEventListener("keydown", resumeAfterInteraction);
+    const listeners = new AbortController();
+    document.addEventListener("pointerdown", resumeAfterInteraction, { signal: listeners.signal });
+    document.addEventListener("keydown", resumeAfterInteraction, { signal: listeners.signal });
     void context.resume().catch(() => {});
     return () => {
       source.disconnect();
-      document.removeEventListener("pointerdown", resumeAfterInteraction);
-      document.removeEventListener("keydown", resumeAfterInteraction);
+      listeners.abort();
     };
   }, [stream, self, trackIds]);
 }

@@ -388,8 +388,7 @@ export class ThreeFxEngine {
   private reducedMotion = false;
   private paused = false;
   private coarsePointer = false;
-  private onResizeBound: () => void;
-  private onVisibilityBound: () => void;
+  private readonly listeners = new AbortController();
   /** One never-drawn stand-in per effect, kept alive so the shaders compiled for them stay cached. */
   private warmupObjects: Object3D[] = [];
   /** True while the stand-ins' shaders compile in the background: nothing is drawn until they are ready. */
@@ -413,8 +412,6 @@ export class ThreeFxEngine {
     this.reducedMotion = reducedMotion;
     this.paused = paused;
     this.coarsePointer = typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: coarse)").matches);
-    this.onResizeBound = () => this.resize();
-    this.onVisibilityBound = () => this.handleVisibilityChange();
     this.glowTex = makeGlowTexture();
     this.streakTex = makeStreakTexture();
     this.crescentTex = makeCrescentTexture();
@@ -447,8 +444,8 @@ export class ThreeFxEngine {
       if (!this.coarsePointer) this.initAmbientEmbers();
       this.warmUpEffects();
       this.loadSlashSheets();
-      window.addEventListener("resize", this.onResizeBound);
-      document.addEventListener("visibilitychange", this.onVisibilityBound);
+      window.addEventListener("resize", () => this.resize(), { signal: this.listeners.signal });
+      document.addEventListener("visibilitychange", () => this.handleVisibilityChange(), { signal: this.listeners.signal });
       this.syncLoopState();
     } catch {
       this.renderer = null;
@@ -2276,8 +2273,7 @@ export class ThreeFxEngine {
   dispose(): void {
     cancelAnimationFrame(this.raf);
     this.raf = 0;
-    window.removeEventListener("resize", this.onResizeBound);
-    document.removeEventListener("visibilitychange", this.onVisibilityBound);
+    this.listeners.abort();
     for (const anim of this.animations) anim.dispose();
     this.animations = [];
     // The stand-ins share the four geometries disposed just below; everything else they hold was made for them.

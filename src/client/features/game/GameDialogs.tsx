@@ -9,17 +9,15 @@ import { TurnModal } from "../turn/TurnModal";
 import { TurnTimerBadge } from "./TurnCountdown";
 import { useTurnActions } from "./useTurnActions";
 
-/** Everything that can cover the table: the turn dialog or its reopen button, a replacement card, and the deal. */
+/** Everything that can cover the table: the turn dialog, a replacement card, and the deal. */
 export function GameDialogs({ game }: { game: GameView }) {
   const {
-    lang, muted, reduceMotion, shuffleSetting, myId, turnModalHidden, dealActive, setDealActive, setUnopenedSlots,
-    replacementDraw, setReplacementDraw, isWinner, needsMyInput, showTurnModal,
+    lang, muted, reduceMotion, shuffleSetting, myId, dealActive, setDealActive, setUnopenedSlots,
+    replacementDraw, setReplacementDraw, isWinner, showTurnModal,
   } = useAppView();
   return (
     <>
       {showTurnModal && <TurnDialog game={game} />}
-
-      {needsMyInput && turnModalHidden && !dealActive && !isWinner && <TurnReopenButton />}
 
       {replacementDraw && !dealActive && !isWinner && (
         <ReplacementDrawModal
@@ -49,8 +47,9 @@ export function GameDialogs({ game }: { game: GameView }) {
   );
 }
 
-function TurnReopenButton() {
-  const { setTurnModalHidden, isMyAction, roomId, turnDeadline, t } = useAppView();
+export function TurnReopenButton() {
+  const { needsMyInput, turnModalHidden, dealActive, isWinner, setTurnModalHidden, isMyAction, roomId, turnDeadline, t } = useAppView();
+  if (!needsMyInput || !turnModalHidden || dealActive || isWinner) return null;
   return (
     <div className="turn-reopen-fab">
       <button type="button" className="button button--primary" onClick={() => setTurnModalHidden(false)}>

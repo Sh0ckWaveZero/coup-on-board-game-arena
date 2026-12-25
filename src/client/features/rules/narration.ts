@@ -1,4 +1,5 @@
 import { ALL_ROLE_IDS, type Lang } from "../../../shared/engine";
+import { m } from "../../../paraglide/messages";
 import rulesEnAudioAsset from "../../assets/rules-en.mp3";
 import rulesThAudioAsset from "../../assets/rules-th.mp3";
 
@@ -90,4 +91,11 @@ export function formatClock(seconds: number): string {
   const mins = Math.floor(safe / 60);
   const secs = safe % 60;
   return `${mins}:${String(secs).padStart(2, "0")}`;
+}
+
+export function narrationButtonLabel(loading: boolean, playing: boolean, currentTime: number): string {
+  if (loading) return m["rules.narration_loading"]();
+  if (playing) return m["rules.narration_pause"]();
+  if (currentTime > 0.5) return m["rules.narration_resume"]();
+  return m["rules.narration_listen"]();
 }

@@ -2,12 +2,13 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import type { BotDifficulty } from "../../../shared/engine";
 import { appBasePath, type PublicRoomSummary, type ScreenMode, type SetupTab } from "../model";
 import type { ConnectRoom } from "./useRoomConnection";
-import type { ShowToast } from "./useToast";
 
 export type SetupForm = ReturnType<typeof useSetupForm>["form"];
 export type SetupFormActions = ReturnType<typeof useSetupForm>["formActions"];
 
-/** What the player has filled in on the setup screen. */
+export type SetupField = "playerName" | "roomCode";
+
+/** What the player has filled in on the setup screen, and which required fields were found empty. */
 export function useSetupForm() {
   const [setupTab, setSetupTab] = useState<SetupTab>(() => (new URL(location.href).searchParams.has("room") ? "join" : "solo"));
   const [playerCount, setPlayerCount] = useState(4);
@@ -19,14 +20,24 @@ export function useSetupForm() {
   const [name, setName] = useState("");
   const [roomCodeInput, setRoomCodeInput] = useState(() => (new URL(location.href).searchParams.get("room") || "").toUpperCase());
 
-  const formActions = useMemo(() => ({
-    setSetupTab, setPlayerCount, setSoloReformation, setSoloBotDifficulty, setCreatePublic,
-    setCreateBotDifficulty, setFirstSeat, setName, setRoomCodeInput,
-  }), []);
+  const [emptyFields, setEmptyFields] = useState<readonly SetupField[]>([]);
+
+  const formActions = useMemo(() => {
+    const markField = (field: SetupField, empty: boolean) =>
+      setEmptyFields((current) => (current.includes(field) === empty ? current : empty ? [...current, field] : current.filter((id) => id !== field)));
+    return {
+      setSetupTab, setPlayerCount, setSoloReformation, setSoloBotDifficulty, setCreatePublic, setCreateBotDifficulty, setFirstSeat,
+      markField,
+      setName: (value: string) => { setName(value); markField("playerName", false); },
+      setRoomCodeInput: (value: string) => { setRoomCodeInput(value); markField("roomCode", false); },
+      /** Marks a required field as empty and moves the player to it. */
+      flagField: (field: SetupField) => { markField(field, true); document.getElementById(field)?.focus(); },
+    };
+  }, []);
 
   return {
     form: {
-      setupTab, playerCount, soloReformation, soloBotDifficulty, createPublic, createBotDifficulty, firstSeat, name, roomCodeInput,
+      setupTab, playerCount, soloReformation, soloBotDifficulty, createPublic, createBotDifficulty, firstSeat, name, roomCodeInput, emptyFields,
     },
     formActions,
   };
@@ -59,9 +70,8 @@ export function usePublicRooms(screen: ScreenMode, setupTab: SetupTab) {
   return { publicRooms, loadingPublicRooms, fetchPublicRooms };
 }
 
-export function useSetupSubmit(form: SetupForm, { showToast, t, startSoloGame, connectRoom }: {
-  showToast: ShowToast;
-  t: (key: string) => string;
+export function useSetupSubmit(form: SetupForm, { flagField, startSoloGame, connectRoom }: {
+  flagField: (field: SetupField) => void;
   startSoloGame: (cleanName: string) => void;
   connectRoom: ConnectRoom;
 }) {
@@ -69,15 +79,15 @@ export function useSetupSubmit(form: SetupForm, { showToast, t, startSoloGame, c
   return useCallback((event: FormEvent) => {
     event.preventDefault();
     const cleanName = name.trim().slice(0, 22);
-    if (!cleanName) return showToast(t("namePlaceholder"));
+    if (!cleanName) return flagField("playerName");
     if (setupTab === "solo") {
       startSoloGame(cleanName);
     } else if (setupTab === "create") {
       connectRoom("create", { name: cleanName, isPublic: createPublic, botDifficulty: createBotDifficulty });
     } else {
       const code = roomCodeInput.trim().toUpperCase();
-      if (!code) return showToast(t("joinError"));
+      if (!code) return flagField("roomCode");
       connectRoom("join", { name: cleanName, roomCode: code });
     }
-  }, [name, showToast, t, setupTab, startSoloGame, createPublic, createBotDifficulty, connectRoom, roomCodeInput]);
+  }, [name, flagField, setupTab, startSoloGame, createPublic, createBotDifficulty, connectRoom, roomCodeInput]);
 }

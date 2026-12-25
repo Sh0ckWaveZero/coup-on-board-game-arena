@@ -79,7 +79,6 @@ export function ActionPanel({ game, lang, forced, handCoins, availableActions, e
                       disabled={unavailable}
                       aria-pressed={selected}
                       onClick={() => action.kind.includes("target") ? onOpenTargets(action.id) : onSelectAction(action.id)}
-                      title={lang === "th" ? action.detailTh : action.detail}
                       onDoubleClick={() => {
                         if (!unavailable && !action.kind.includes("target")) onDeclare(action.id);
                       }}

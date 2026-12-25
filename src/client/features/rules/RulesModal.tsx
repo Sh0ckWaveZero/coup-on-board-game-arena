@@ -1,11 +1,10 @@
 import { Pause, Play, RotateCcw, Volume2, X } from "lucide-react";
-import { createPortal } from "react-dom";
 import type { Lang } from "../../../shared/engine";
-import { FactionCard, RoleCard, TreasuryReserveCard } from "../../components/RoleCard";
 import { ModalDialog } from "../../components/ModalDialog";
 import { m } from "../../../paraglide/messages";
-import { formatClock, GUIDE_CARDS, ROLE_CUES, type ChapterId, type RoleCue } from "./narration";
-import { useRulesGuide, useRulesNarration, type NarrationState } from "./useRulesNarration";
+import { NarratedRoles } from "./GalleryGuide";
+import { formatClock, narrationButtonLabel, type ChapterId } from "./narration";
+import { useRulesGuide, type NarrationState } from "./useRulesNarration";
 
 interface RuleItem { num: string; title: string; body: string }
 
@@ -27,36 +26,6 @@ interface RulesModalProps {
   onClose: () => void;
 }
 
-function GuideCard({ role, lang, active = true }: { role: RoleCue[2]; lang: Lang; active?: boolean }) {
-  if (role === "reserve") return <TreasuryReserveCard coins={null} lang={lang} active={active} />;
-  if (role === "loyalist" || role === "reformist") {
-    return (
-      <div className="guide-faction">
-        <FactionCard faction={role} lang={lang} />
-        <span>{role === "loyalist" ? "Loyalist" : "Reformist"}</span>
-      </div>
-    );
-  }
-  return <RoleCard role={role} lang={lang} compact reduceMotion />;
-}
-
-function NarratedRoles({ lang, seconds }: { lang: Lang; seconds: number }) {
-  const cues = ROLE_CUES[lang].filter(([start, end]) => seconds >= start && seconds < end);
-  return (
-    <div className="narrated-roles" role="status" aria-hidden={!cues.length}>
-      {GUIDE_CARDS.map((role) => {
-        const index = cues.findIndex((cue) => cue[2] === role);
-        const side = index === 0 ? "left" : "right";
-        return (
-          <div key={role} className="narrated-slot" aria-hidden={index < 0} data-side={index >= 0 && cues.length > 1 ? side : undefined}>
-            <GuideCard role={role} lang={lang} active={index >= 0} />
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 function RuleGrid({ items, playing, activeRule, onPlay }: {
   items: RuleItem[]; playing: boolean; activeRule?: string; onPlay: (num: string) => void;
 }) {
@@ -66,7 +35,7 @@ function RuleGrid({ items, playing, activeRule, onPlay }: {
       const narrating = playing && current;
       const label = narrating ? m["rules.pause_rule"]({ num: item.num }) : m["rules.play_rule"]({ num: item.num });
       return <article key={item.num} aria-current={current ? "step" : undefined} className={current ? "is-narrating" : undefined}>
-        <div className="rule-card__head"><span>{item.num}{narrating && ` · ${m["rules.now_playing"]()}`}</span><button type="button" className={`rule-card__speak${narrating ? " is-speaking" : ""}`} onClick={() => onPlay(item.num)} title={label} aria-label={label}>{narrating ? <Pause size={13} /> : <Volume2 size={13} />}</button></div>
+        <div className="rule-card__head"><span>{item.num}{narrating && ` · ${m["rules.now_playing"]()}`}</span><button type="button" className={`rule-card__speak${narrating ? " is-speaking" : ""}`} onClick={() => onPlay(item.num)} data-tooltip={label} aria-label={label}>{narrating ? <Pause size={13} /> : <Volume2 size={13} />}</button></div>
         <h3>{item.title}</h3><p>{item.body}</p>
       </article>;
     })}
@@ -87,13 +56,6 @@ function getRuleItems(showReformationRules: boolean): RuleItem[] {
   ];
 }
 
-function narrationButtonLabel(loading: boolean, playing: boolean, currentTime: number): string {
-  if (loading) return m["rules.narration_loading"]();
-  if (playing) return m["rules.narration_pause"]();
-  if (currentTime > 0.5) return m["rules.narration_resume"]();
-  return m["rules.narration_listen"]();
-}
-
 function NarrationControls({ lang, narration }: { lang: Lang; narration: NarrationState }) {
   const { playing, loading, currentTime, maxDuration, playbackRate, togglePlay, playFrom, changePlaybackRate } = narration;
   return (
@@ -104,11 +66,11 @@ function NarrationControls({ lang, narration }: { lang: Lang; narration: Narrati
       </button>
       <div className="rules-audio-bar__meta">
         <span className="rules-audio-bar__time">{formatClock(currentTime)} / {formatClock(maxDuration)}</span>
-        <button type="button" className="rules-audio-rate" onClick={changePlaybackRate} title={m["rules.playback_speed"]()}>
+        <button type="button" className="rules-audio-rate" onClick={changePlaybackRate} aria-label={`${m["rules.playback_speed"]()}: ${playbackRate}x`} data-tooltip={m["rules.playback_speed"]()}>
           {playbackRate}x
         </button>
         {currentTime > 0.5 && (
-          <button type="button" className="rules-audio-rate" onClick={() => playFrom(0)} aria-label={m["rules.restart_narration"]()} title={m["rules.restart_narration"]()}>
+          <button type="button" className="rules-audio-rate" onClick={() => playFrom(0)} aria-label={m["rules.restart_narration"]()} data-tooltip={m["rules.restart_narration"]()}>
             <RotateCcw size={13} />
           </button>
         )}
@@ -145,6 +107,7 @@ function RulesAudioBar({ lang, narration }: { lang: Lang; narration: NarrationSt
       <input
         type="range"
         className="rules-audio-scrub"
+        name="narrationTime"
         min={0}
         max={maxDuration}
         step={0.25}
@@ -156,21 +119,6 @@ function RulesAudioBar({ lang, narration }: { lang: Lang; narration: NarrationSt
       <NarrationChapters lang={lang} narration={narration} />
       {audioError && <p className="rules-audio-error" role="alert">{m["rules.audio_error"]()}</p>}
     </section>
-  );
-}
-
-export function GalleryGuide({ lang, expanded }: { lang: Lang; expanded: boolean }) {
-  const guide = useRulesNarration(lang, expanded);
-  const cue = ROLE_CUES[lang].find(([start, end]) => guide.currentTime >= start && guide.currentTime < end);
-  return (
-    <>
-      <button type="button" className="gallery-guide choice-pill" data-speaking={guide.playing ? cue?.[2] : undefined} onClick={guide.togglePlay}>
-        {guide.playing ? <Pause size={16} /> : <Volume2 size={16} />}
-        {narrationButtonLabel(guide.loading, guide.playing, guide.currentTime)}
-        {guide.currentTime > 0 && <span>{formatClock(guide.currentTime)}</span>}
-      </button>
-      {(guide.playing || guide.currentTime > 0) && createPortal(<NarratedRoles lang={lang} seconds={guide.playing ? guide.currentTime : -1} />, document.body)}
-    </>
   );
 }
 

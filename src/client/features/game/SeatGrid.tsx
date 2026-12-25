@@ -90,7 +90,7 @@ export function SeatGrid(props: GameTableProps) {
                     <span className="seat-tags">
                       {isYou && <> <em>{t("you")}</em></>}
                       {roomId && (scores[player.id] ?? 0) > 0 && (
-                        <span className="seat-wins" title={m["app.wins"]()}>★ {scores[player.id]}</span>
+                        <span className="seat-wins">★ {scores[player.id]}<span className="visually-hidden"> {m["app.wins"]()}</span></span>
                       )}
                       {afkIdSet.has(player.id) && <span className="seat-afk">AFK · BOT</span>}
                     </span>
@@ -121,11 +121,8 @@ export function SeatGrid(props: GameTableProps) {
                 {game.reformation && player.faction && <FactionCard faction={player.faction} lang={lang} />}
                 {player.influence.map((card) =>
                   card.role ? (
-                    <div
-                      key={card.index}
-                      className="influence-face"
-                      title={card.faceUp ? `${ROLES[card.role].name} (${m["app.card_eliminated"]()})` : ROLES[card.role].name}
-                    >
+                    <div key={card.index} className="influence-face">
+                      {card.faceUp && <span className="visually-hidden">{m["app.card_eliminated"]()}</span>}
                       <RoleCard
                         role={card.role}
                         lang={lang}
@@ -182,7 +179,7 @@ export function SeatGrid(props: GameTableProps) {
                     <span className="seat-tags">
                       {isYou && <> <em>{t("you")}</em></>}
                       {(scores[qp.id] ?? 0) > 0 && (
-                        <span className="seat-wins" title={m["app.wins"]()}>★ {scores[qp.id]}</span>
+                        <span className="seat-wins">★ {scores[qp.id]}<span className="visually-hidden"> {m["app.wins"]()}</span></span>
                       )}
                     </span>
                   </strong>

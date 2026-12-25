@@ -32,7 +32,7 @@ export function FactionChoice({ lang, reduceMotion, onChooseFaction }: { lang: L
   return (
     <section className="decision-panel decision-panel--stack decision-panel--allegiance">
       <div className="decision-copy">
-        <span className="decision-kicker" style={{ color: "var(--kicker-gold)" }}>REFORMATION · ALLEGIANCE</span>
+        <span className="decision-kicker decision-kicker--gold">REFORMATION · ALLEGIANCE</span>
         <h2 ref={heading} tabIndex={-1}>{m["turn.faction_title"]()}</h2>
         <p>{m["turn.faction_hint"]()}</p>
       </div>

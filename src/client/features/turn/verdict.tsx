@@ -135,7 +135,7 @@ export const youLose = (cards: number) => cards > 1 ? m["turn.you_lose_two"]() :
 export function VerdictOutcomes({ rows }: { rows: Outcome[] }) {
   const { open } = useContext(DetailsContext);
   return (
-    <ul className="verdict-outcomes">
+    <ul role="list" className="verdict-outcomes">
       {rows.map(({ label, art, result, detail, tone }) => (
         <li key={label} className={tone && `is-${tone}`}>
           <span className="verdict-outcomes__art" aria-hidden="true">{art}</span>

@@ -45,7 +45,7 @@ export function useRulesNarration(lang: Lang, showReformationRules: boolean): Na
     [showReformationRules, track],
   );
   const maxDuration = showReformationRules
-    ? track.chapters[track.chapters.length - 1].endSec
+    ? track.chapters.at(-1)!.endSec
     : track.classicEndSec;
   const playbackRate = PLAYBACK_RATES[rateIdx];
 
@@ -53,7 +53,7 @@ export function useRulesNarration(lang: Lang, showReformationRules: boolean): Na
     if (!playing && currentTime <= 0.05) return null;
     return (
       visibleChapters.find((ch) => currentTime >= ch.startSec && currentTime < ch.endSec) ??
-      visibleChapters[visibleChapters.length - 1]
+      visibleChapters.at(-1)!
     );
   }, [playing, currentTime, visibleChapters]);
 
@@ -107,23 +107,19 @@ export function useRulesNarration(lang: Lang, showReformationRules: boolean): Na
       }
       setCurrentTime(audio.currentTime);
     };
-    audio.addEventListener("waiting", onWaiting);
-    audio.addEventListener("canplay", onCanPlay);
-    audio.addEventListener("playing", onPlaying);
-    audio.addEventListener("pause", onPause);
-    audio.addEventListener("ended", onEnded);
-    audio.addEventListener("error", onError);
-    audio.addEventListener("timeupdate", onTimeUpdate);
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    audio.addEventListener("waiting", onWaiting, { signal });
+    audio.addEventListener("canplay", onCanPlay, { signal });
+    audio.addEventListener("playing", onPlaying, { signal });
+    audio.addEventListener("pause", onPause, { signal });
+    audio.addEventListener("ended", onEnded, { signal });
+    audio.addEventListener("error", onError, { signal });
+    audio.addEventListener("timeupdate", onTimeUpdate, { signal });
     audioRef.current = audio;
     disposerRef.current = () => {
       audio.pause();
-      audio.removeEventListener("waiting", onWaiting);
-      audio.removeEventListener("canplay", onCanPlay);
-      audio.removeEventListener("playing", onPlaying);
-      audio.removeEventListener("pause", onPause);
-      audio.removeEventListener("ended", onEnded);
-      audio.removeEventListener("error", onError);
-      audio.removeEventListener("timeupdate", onTimeUpdate);
+      listeners.abort();
     };
     return audio;
   }, []);
@@ -173,13 +169,12 @@ export function useRulesNarration(lang: Lang, showReformationRules: boolean): Na
       startPlay();
     } else {
       const onMeta = () => {
-        audio.removeEventListener("loadedmetadata", onMeta);
         try {
           audio.currentTime = requestedTime.current;
           setCurrentTime(requestedTime.current);
         } catch {}
       };
-      audio.addEventListener("loadedmetadata", onMeta);
+      audio.addEventListener("loadedmetadata", onMeta, { once: true });
       setLoading(true);
       void audio.play().then(() => {
         if (requestedTime.current > 0.2 && Math.abs(audio.currentTime - requestedTime.current) > 0.8) {
