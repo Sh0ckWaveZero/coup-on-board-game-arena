@@ -65,6 +65,7 @@ export function ProveResponsePanel({ game, viewerId, hiddenCards, t, onProve }: 
       <VerdictActions answers={[
         { icon: "quiet", label: t("decline"), tone: "quiet", onClick: () => onProve("decline") },
         ...matching.map((card): Answer => ({
+          id: `proof-${card.index}`,
           icon: "proof",
           label: `${m["turn.proof_show"]({ role: name })}${matching.length > 1 ? ` · ${m["turn.proof_slot"]({ slot: card.index + 1 })}` : ""}`,
           tone: "primary",

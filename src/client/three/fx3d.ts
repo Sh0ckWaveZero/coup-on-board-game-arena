@@ -610,6 +610,9 @@ export class ThreeFxEngine {
         // Upload now, so the first strike does not wait for it.
         this.renderer.initTexture(texture);
         this.slashTex.set(name, texture);
+      }, undefined, () => {
+        // spawnSlashSheet skips a sheet that is missing, so the strike plays its other effects.
+        console.warn(`The ${name} slash artwork failed to load.`);
       });
     }
   }

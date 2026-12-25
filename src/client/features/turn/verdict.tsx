@@ -144,8 +144,8 @@ export function VerdictOutcomes({ rows }: { rows: Outcome[] }) {
   const { open } = useContext(DetailsContext);
   return (
     <ul className="verdict-outcomes">
-      {rows.map(({ label, art, result, detail, tone }, index) => (
-        <li key={index} className={tone && `is-${tone}`}>
+      {rows.map(({ label, art, result, detail, tone }) => (
+        <li key={label} className={tone && `is-${tone}`}>
           <span className="verdict-outcomes__art" aria-hidden="true">{art}</span>
           <small>{label}</small>
           <strong>{result}</strong>
@@ -156,14 +156,15 @@ export function VerdictOutcomes({ rows }: { rows: Outcome[] }) {
   );
 }
 
-export type Answer = { icon: string; label: ReactNode; tone: "quiet" | "primary" | "secondary" | "danger"; disabled?: boolean; onClick: () => void };
+/** `id` tells answers with the same icon apart. */
+export type Answer = { id?: string; icon: string; label: ReactNode; tone: "quiet" | "primary" | "secondary" | "danger"; disabled?: boolean; onClick: () => void };
 
 /** The answers, always side by side at the bottom of the dialog. */
 export function VerdictActions({ answers }: { answers: Answer[] }) {
   return (
     <div className="verdict-footer" data-answers={answers.length}>
-      {answers.map(({ icon, label, tone, disabled, onClick }, index) => (
-        <button key={index} type="button" className={`button button--${tone}`} disabled={disabled} onClick={onClick}>
+      {answers.map(({ icon, id = icon, label, tone, disabled, onClick }) => (
+        <button key={id} type="button" className={`button button--${tone}`} disabled={disabled} onClick={onClick}>
           <span className="verdict-footer__art">{emblem(icon)}</span>
           <span>{label}</span>
         </button>

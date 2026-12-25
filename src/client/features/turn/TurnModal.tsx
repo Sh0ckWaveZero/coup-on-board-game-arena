@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ActionId, ExchangeSelection, FactionId, GameView, Lang, RoleId } from "../../../shared/engine";
 import { ModalDialog } from "../../components/ModalDialog";
 import { ActionPanel } from "./ActionPanel";
@@ -85,10 +85,13 @@ export function TurnModal({
 
   const [targetStep, setTargetStep] = useState(Boolean(selectedTarget));
   const [detailsOpen, setDetailsOpen] = useState(() => localStorage.getItem("court-details") === "true");
-  const toggleDetails = () => {
-    localStorage.setItem("court-details", String(!detailsOpen));
-    setDetailsOpen(!detailsOpen);
-  };
+  const details = useMemo(() => ({
+    open: detailsOpen,
+    toggle: () => {
+      localStorage.setItem("court-details", String(!detailsOpen));
+      setDetailsOpen(!detailsOpen);
+    },
+  }), [detailsOpen]);
   const picking = isMyAction && targetNeeded && targetStep;
   const body = useRef<HTMLDivElement>(null);
   const previousStep = useRef(picking);
@@ -128,7 +131,7 @@ export function TurnModal({
           threat={threat}
         />
 
-        <DetailsContext value={{ open: detailsOpen, toggle: toggleDetails }}>
+        <DetailsContext value={details}>
         <div className="turn-modal__body" ref={body}>
           {game.phase === "chooseFaction" && game.currentResponderId === viewerId ? (
             <FactionChoice lang={lang} reduceMotion={reduceMotion} onChooseFaction={onChooseFaction} />

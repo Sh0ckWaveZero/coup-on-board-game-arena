@@ -11,7 +11,8 @@ describe("shuffle bag", () => {
       for (let i = 0; i < 32; i += 1) {
         const next = drawShuffle("random", bag);
         // A reload between games must not change what is left.
-        bag = parseShuffleBag(JSON.parse(JSON.stringify(next.bag)));
+        const saved = JSON.stringify(next.bag);
+        bag = parseShuffleBag(JSON.parse(saved));
         dealt.push(next.style);
       }
       for (let start = 0; start < 32; start += 8) {

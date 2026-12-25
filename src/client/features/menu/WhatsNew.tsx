@@ -56,7 +56,7 @@ export function WhatsNew() {
             ))}
           </div>
           <ul style={{ paddingInlineStart: "1.25em", lineHeight: 1.65, textAlign: "start" }}>
-            {release.items.map((item, index) => <li key={index}>{item()}</li>)}
+            {release.items.map((item) => item()).map((text) => <li key={text}>{text}</li>)}
           </ul>
           <p style={{ textAlign: "start" }}>{release.note()}</p>
           <footer className="profile-modal__foot">

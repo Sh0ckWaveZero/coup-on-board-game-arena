@@ -64,7 +64,7 @@ export function BlockResponsePanel({ game, viewerId, hiddenCards, t, onBlock }: 
       <VerdictActions answers={[
         { icon: "quiet", label: t("allow"), tone: "quiet", onClick: () => onBlock("allow") },
         ...claims.map(({ role, held }): Answer => ({
-          icon: "block", label: m["turn.block_with"]({ role: ROLES[role].name }), tone: held ? "primary" : "secondary", onClick: () => onBlock("block", role),
+          id: role, icon: "block", label: m["turn.block_with"]({ role: ROLES[role].name }), tone: held ? "primary" : "secondary", onClick: () => onBlock("block", role),
         })),
       ]} />
     </VerdictPanel>

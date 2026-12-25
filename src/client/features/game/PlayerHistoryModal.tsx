@@ -19,11 +19,12 @@ export function PlayerHistoryModal({ game, playerId, lang, onClose }: PlayerHist
   const player = game.players.find((p) => p.id === playerId);
   if (!player) return null;
   const entries = historyOf(game.history, playerId);
-  const turns: { turn: number; items: typeof entries }[] = [];
-  for (const entry of entries) {
+  // History only grows, so an entry keeps its position for the whole game.
+  const turns: { turn: number; items: { id: number; entry: (typeof entries)[number] }[] }[] = [];
+  for (const [id, entry] of entries.entries()) {
     const last = turns[turns.length - 1];
-    if (last?.turn === entry.turn) last.items.push(entry);
-    else turns.push({ turn: entry.turn, items: [entry] });
+    if (last?.turn === entry.turn) last.items.push({ id, entry });
+    else turns.push({ turn: entry.turn, items: [{ id, entry }] });
   }
   turns.reverse();
   const claims = game.claimHistory[playerId] ?? [];
@@ -51,10 +52,10 @@ export function PlayerHistoryModal({ game, playerId, lang, onClose }: PlayerHist
           {turns.map(({ turn, items }) => (
             <li key={turn} className="player-history__turn">
               <span className="player-history__turn-label">{m["history.turn"]({ turn: String(turn).padStart(2, "0") })}</span>
-              {items.map((entry, index) => {
+              {items.map(({ id, entry }) => {
                 const { kind } = classifyLog(entry.line);
                 return (
-                  <p key={index} className={`chronicle-entry chronicle-entry--${kind}`}>
+                  <p key={id} className={`chronicle-entry chronicle-entry--${kind}`}>
                     <ChronicleBadge kind={kind} line={entry.line} />
                     <span className="chronicle-text">{renderLogTokens(entry.line, lang, game.players)}</span>
                     <span className="player-history__coins" title={m["history.coins_after"]()}>

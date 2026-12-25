@@ -149,15 +149,16 @@ export function ReplacementDrawModal({
         <h3 ref={heading} tabIndex={-1} aria-live="polite" aria-atomic="true">{REPLACEMENT_STEP_COPY[phase]()}</h3>
       </div>
 
-      {/* Tapping the card is a shortcut for the button below, which works from the keyboard. */}
+      {/* Tapping the card is a shortcut for the button below, so it is hidden from the keyboard and screen readers. */}
       <div className={`ritual-stage is-${phase}`} style={{ "--role-color": roleColor(draw.role) } as CSSProperties}>
         <span className="ritual-deck" aria-hidden="true" />
         <span className="ritual-deck" aria-hidden="true" />
-        <div className="ritual-card" data-no-tap onClick={phase === "done" ? undefined : step.go}>
+        <div className="ritual-card" data-no-tap>
           <div className={`ritual-card__turn${faceUp ? " is-face-up" : ""}`}>
             <div className="ritual-card__face" aria-hidden="true"><img src={cardBackArt} alt="" draggable={false} /></div>
             {faceUp && <div className="ritual-card__face ritual-card__face--front"><RolePortrait role={draw.role} /></div>}
           </div>
+          <button type="button" className="ritual-card__tap" tabIndex={-1} aria-hidden="true" onClick={phase === "done" ? undefined : step.go} />
         </div>
         {phase === "done" && (
           <div className="deal-aura replacement-draw-aura" aria-hidden="true">

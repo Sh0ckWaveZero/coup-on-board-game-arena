@@ -36,7 +36,7 @@ export function GameTable(props: GameTableProps) {
           {/* Phones put the claim and the action on their own lines instead of the separator. */}
           <span className="table-live-banner__text">
             {liveMoveText.split(" · ").map((part, index) => (
-              <Fragment key={index}>
+              <Fragment key={part}>
                 {index > 0 && <i> · </i>}
                 <span>{highlightLogText(part, game.players)}</span>
               </Fragment>

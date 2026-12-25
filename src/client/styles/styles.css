@@ -2031,8 +2031,9 @@ body.reduce-motion .chat-topbar-btn.has-unread { animation: none; }
 .ritual-deck { position: absolute; inset: 0; border-radius: 10px; background: var(--bg-card-back) center / contain no-repeat; filter: brightness(.62); transform: translate(5px, 5px) rotate(2deg); transition: transform .42s ease-in, opacity .36s ease-in .06s; }
 .ritual-deck:first-child { filter: brightness(.4); transform: translate(10px, 9px) rotate(4deg); }
 .ritual-stage:not(.is-draw) .ritual-deck { opacity: 0; transform: translateY(46px) scale(.94); }
-.ritual-card { position: absolute; inset: 0; perspective: 1100px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.ritual-stage.is-done .ritual-card { cursor: default; }
+.ritual-card { position: absolute; inset: 0; perspective: 1100px; }
+.ritual-card__tap { position: absolute; inset: 0; z-index: 1; padding: 0; border: 0; background: transparent; -webkit-tap-highlight-color: transparent; }
+.ritual-stage.is-done .ritual-card__tap:not(:disabled) { cursor: default; }
 .ritual-stage.is-drawing .ritual-card { animation: ritual-draw .52s cubic-bezier(.3,.7,.3,1) !important; }
 .ritual-card__turn { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform .64s cubic-bezier(.45,.05,.25,1); }
 .ritual-card__turn.is-face-up { transform: rotateY(180deg); }

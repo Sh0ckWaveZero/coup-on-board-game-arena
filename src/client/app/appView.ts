@@ -415,7 +415,7 @@ export function useAppViewModel() {
     } else {
       setGyroEnabled((value) => !value);
     }
-  }, [lang, gyroGranted, showToast]);
+  }, [gyroGranted, showToast]);
 
   // Lazy-load Three.js WebGL FX Overlay once a game screen is entered
   useEffect(() => {
@@ -701,7 +701,7 @@ export function useAppViewModel() {
     const gainers: { id: string; diff: number }[] = [];
     const losers: { id: string; diff: number }[] = [];
     const revealedIds: string[] = [];
-    const eliminatedIds: string[] = [];
+    const eliminatedIds = new Set<string>();
 
     for (const p of game.players) {
       const before = prevById.get(p.id);
@@ -713,7 +713,7 @@ export function useAppViewModel() {
       const prevRev = before.influence.filter((c) => c.faceUp).length;
       const nextRev = p.influence.filter((c) => c.faceUp).length;
       if (nextRev > prevRev) revealedIds.push(p.id);
-      if (nextRev > prevRev && nextRev === p.influence.length) eliminatedIds.push(p.id);
+      if (nextRev > prevRev && nextRev === p.influence.length) eliminatedIds.add(p.id);
     }
 
     const isStealTransfer = gainers.length === 1 && losers.length === 1 && gainers[0].diff === losers[0].diff;
@@ -774,7 +774,7 @@ export function useAppViewModel() {
     if (blockHeld) playCue("blockHeld", mutedRef.current);
     if (turnPassedToOther) playCue("turnPass", mutedRef.current);
     if (justFinished) playCue(iLost ? "defeat" : "win", mutedRef.current);
-    else if (eliminatedIds.length > 0) playCue("eliminated", mutedRef.current);
+    else if (eliminatedIds.size > 0) playCue("eliminated", mutedRef.current);
 
     // Detect newly replaced hidden card (e.g. after proving a claim) so the player can flip it open
     if (game.phase === "finished") {
@@ -866,7 +866,7 @@ export function useAppViewModel() {
         if (assassinateLanded && game.loss?.playerId === revId) continue;
         const pt = seatPt(revId);
         pulseSeat(revId, "fx-hit");
-        if (pt) fx.spawnAshDissolve(pt, eliminatedIds.includes(revId));
+        if (pt) fx.spawnAshDissolve(pt, eliminatedIds.has(revId));
       }
 
       if (isStealTransfer) {
@@ -1697,7 +1697,7 @@ export function useAppViewModel() {
       if (!window.confirm(msg)) return;
     }
     restartGame();
-  }, [screen, game?.phase, lang, roomId, restartGame, isSpectator]);
+  }, [screen, game?.phase, roomId, restartGame, isSpectator]);
 
   // Close the chat drawer with Escape and close the header menus on outside click / Escape.
   // Modals handle their own Escape (see ModalDialog), which also picks the top one of a stack.

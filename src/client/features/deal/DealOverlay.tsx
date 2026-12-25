@@ -124,6 +124,7 @@ function drawCitadel(canvas: HTMLCanvasElement, started: number, duration: numbe
 }
 
 const PROLOGUE_MS = 4500;
+const PROLOGUE_SECONDS = Math.ceil(PROLOGUE_MS / 1000);
 const PROLOGUE_SECOND_LINE_MS = 2200;
 const PROLOGUE_TICK_MS = 90;
 
@@ -429,7 +430,7 @@ export function DealOverlay({ game, viewerId, lang, muted, reduceMotion, shuffle
   onDone: () => void;
 }) {
   const [stage, setStage] = useState<DealStage>(reduceMotion ? "reveal" : "prologue");
-  const [countdown, setCountdown] = useState(Math.ceil(PROLOGUE_MS / 1000));
+  const [countdown, setCountdown] = useState(PROLOGUE_SECONDS);
   const [beat, setBeat] = useState(0);
   const [dealPhase, setDealPhase] = useState(0);
   const [flipped, setFlipped] = useState<Record<number, boolean>>({});

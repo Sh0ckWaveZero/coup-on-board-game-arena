@@ -172,11 +172,10 @@ export function SeatGrid(props: GameTableProps) {
           const crest = freeCrests[idx % freeCrests.length] ?? idx;
           const isYou = qp.id === myId;
           return (
-            <div
+            <article
               key={qp.id}
               data-seat-player={qp.id}
               className={`seat-card is-queued${isYou ? " is-you" : ""}`}
-              role="article"
             >
               {seatReactions[qp.id] && (
                 <span key={seatReactions[qp.id].id} className="seat-reaction-bubble" aria-hidden="true">
@@ -204,7 +203,7 @@ export function SeatGrid(props: GameTableProps) {
                 <span className="seat-queued-slot" />
                 <span className="seat-queued-slot" />
               </div>
-            </div>
+            </article>
           );
         })}
       </div>
