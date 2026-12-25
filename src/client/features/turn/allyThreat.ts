@@ -13,7 +13,7 @@ export function allyThreat(game: GameView, viewerId: string): AllyThreat | null 
   // Nobody can answer a Coup, so it is first seen when the target picks a card to lose.
   const live = actionId === "coup"
     ? game.phase === "loseInfluence"
-    : (game.phase === "challenge" && game.challengeContext === "action") || game.phase === "block" || game.phase === "examineSelect";
+    : (game.phase === "challenge" && game.challengeContext === "action") || game.phase === "block";
   const find = (id: string) => game.players.find((player) => player.id === id);
   const viewer = find(viewerId);
   if (!live || !viewer?.alive || !viewer.faction) return null;

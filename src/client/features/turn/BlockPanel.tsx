@@ -1,4 +1,4 @@
-import { ROLES, type GameView } from "../../../shared/engine";
+import { ACTIONS, ROLES, type GameView } from "../../../shared/engine";
 import { m } from "../../../paraglide/messages";
 import {
   type Answer,
@@ -46,6 +46,7 @@ export function BlockResponsePanel({ game, viewerId, hiddenCards, t, onBlock }: 
   const bluffs = claims.filter((claim) => !claim.held);
   const blockLabel = (group: typeof claims) => m["turn.block_with"]({ role: group.map(({ role }) => ROLES[role].name).join(" / ") });
   const threat = threatTitle(game, viewerId);
+  const claimedRole = ACTIONS.find((action) => action.id === pending.action.id)?.role;
   const allowOutcome: Outcome = {
     label: t("allow"),
     art: actionArt(game, pending.action.id),
@@ -54,7 +55,9 @@ export function BlockResponsePanel({ game, viewerId, hiddenCards, t, onBlock }: 
   };
   return (
     <VerdictPanel game={game} playerId={pending.actorId} title={t("blockOptions")} threat={threat}
-      line={!threat && <><PlayerName game={game} id={pending.actorId} /> {m["turn.block_trying_to"]()} <strong className="log-action">{phrase}</strong></>}>
+      line={<><PlayerName game={game} id={pending.actorId} /> {threat && claimedRole
+        ? <>{m["turn.challenge_claims"]()} <span className="log-role">{ROLES[claimedRole].name}</span></>
+        : <>{m["turn.block_trying_to"]()} <strong className="log-action">{phrase}</strong></>}</>}>
       <div className="verdict-layout">
         <div className="verdict-hand">
           {claims.map(({ role, held }) => <RolePortrait key={role} role={role} held={held} />)}

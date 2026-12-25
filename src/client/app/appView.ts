@@ -3,6 +3,7 @@ import { m } from "../../paraglide/messages";
 import type { GameView } from "../../shared/engine";
 import { classifyLog, renderLogTokens } from "../lib/logFormat";
 import { useAllyAlert } from "./hooks/useAllyAlert";
+import { useExaminedAlert } from "./hooks/useExaminedAlert";
 import { useAudioSettings, useScoreMood, useTapSound } from "./hooks/useAudioSettings";
 import { useChat } from "./hooks/useChat";
 import { useGyro } from "./hooks/useGyro";
@@ -92,6 +93,7 @@ export function useAppViewModel() {
   const turn = turnFlags(game, myId, isSpectator);
   useAutoPass({ enabled: autoPassChallenge, table, room, sendRoom, runSoloStep });
   useAllyAlert(table, room, autoPassChallenge, showToast);
+  useExaminedAlert(table.game, room.myId, showToast);
   useTurnPrompt(table, turn.needsMyInput, tableActions, live);
   const menus = useHeaderMenus(room.chatOpen, roomActions.setChatOpen);
   useTooltipDismiss();

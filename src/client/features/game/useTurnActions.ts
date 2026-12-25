@@ -2,7 +2,6 @@ import {
   ACTIONS,
   answerChallenge,
   chooseInfluence,
-  chooseExamineCard,
   chooseStartingFaction,
   completeExamine,
   completeExchange,
@@ -21,7 +20,7 @@ import type { TurnModal } from "../turn/TurnModal";
 
 type TurnActions = Pick<Parameters<typeof TurnModal>[0],
   | "onDeclare" | "onBlock" | "onChallenge" | "onChooseFaction" | "onEmbezzleResponse" | "onProve"
-  | "onLoseInfluence" | "onExchange" | "onExamineSelect" | "onExamine">;
+  | "onLoseInfluence" | "onExchange" | "onExamine">;
 
 /** Every move the turn dialog can make: counts it in the match stats, then sends it to the room or the local engine. */
 export function useTurnActions(game: GameView): TurnActions {
@@ -81,9 +80,6 @@ export function useTurnActions(game: GameView): TurnActions {
     },
     onExchange: (selection) => {
       play("exchange", { selection }, (g) => completeExchange(g, LOCAL_ID, selection));
-    },
-    onExamineSelect: (slotIndex) => {
-      play("examine-select", { slotIndex }, (g) => chooseExamineCard(g, LOCAL_ID, slotIndex), "reveal");
     },
     onExamine: (decision) => {
       play("examine", { decision }, (g) => completeExamine(g, LOCAL_ID, decision));

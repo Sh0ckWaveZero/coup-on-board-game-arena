@@ -213,11 +213,3 @@ export function quickExamine(game: GameState, actorId: string): "forceSwap" | "k
   const target = playerById(game, game.pending?.examine?.targetId);
   return role && target && roleValue(role, game, target) >= SWAP_WORTH ? "forceSwap" : "keep";
 }
-
-/** As the examined player: show the card that matters least. */
-export function quickExamineCard(game: GameState, targetId: string): number {
-  const me = playerById(game, targetId)!;
-  const slots = me.influence.map((card, index) => ({ card, index })).filter(({ card }) => !card.faceUp);
-  slots.sort((a, b) => roleValue(a.card.role, game, me) - roleValue(b.card.role, game, me));
-  return slots[0]?.index ?? 0;
-}

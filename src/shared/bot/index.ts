@@ -20,7 +20,7 @@ import {
 } from "../engine";
 import { hasRoleProb, ROLE_INDEX, unseenCounts } from "./belief";
 import { chooseOption, type Option } from "./decide";
-import { EVEN_ODDS, alive, hidden, hiddenCount, playerById, quickExamineCard, quickLoss, type Rng } from "./quick";
+import { EVEN_ODDS, alive, hidden, hiddenCount, playerById, quickLoss, type Rng } from "./quick";
 
 /** How many rivals are weighed as targets: the richest, and those with the most influence left. */
 const COIN_TARGETS_CONSIDERED = 3;
@@ -154,10 +154,6 @@ export function botChooseExamine(game: GameState, actorId: string): "forceSwap" 
     rng,
   );
   return decision;
-}
-
-export function botChooseExamineCard(game: GameState, targetId: string): number {
-  return quickExamineCard(game, targetId);
 }
 
 /** Only reached without a Duke. Showing replaces the hand but takes the Reserve and costs the challenger a card. */

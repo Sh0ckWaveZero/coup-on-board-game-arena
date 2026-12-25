@@ -1,7 +1,7 @@
 import { useDisclosure } from "../../components/useDisclosure";
 import { portraitImage } from "../../lib/cardArt";
 import { ChronicleBadge } from "../game/ChronicleBadge";
-import { FactionThumb } from "../../components/FactionBadge";
+import { FactionBadge, FactionThumb } from "../../components/FactionBadge";
 import { HouseCrest } from "../../components/HouseCrest";
 import {
   createContext,
@@ -45,7 +45,7 @@ export function VerdictPanel({ game, playerId, tile, title, threat, line, duel, 
   title: ReactNode;
   /** Headline when the viewer is the target. It takes the heading, and the question moves down to the line. */
   threat?: string;
-  /** What happened, under the heading. Leave out whatever the threat headline already says. */
+  /** Who did it and what they claim, under the heading. Leave out whatever the threat headline already says. */
   line?: ReactNode;
   /** Shows both sides of an attack. It replaces the crest and the visible line, which stays for screen readers. */
   duel?: ReactNode;
@@ -57,26 +57,31 @@ export function VerdictPanel({ game, playerId, tile, title, threat, line, duel, 
   const { open } = useContext(DetailsContext);
   const heading = useQuestionFocus(`${playerId ?? ""} ${typeof title === "string" ? title : ""}`);
   const lineId = useId();
+  // The heading leads with what happens. Whoever does it rides on the emblem's corner and opens the line below.
+  // For a threat the dialog's colour shows their faction, so the card is left out.
+  const showsAction = Boolean(threat && game.pending) || tile !== undefined;
+  const crest = player && <HouseCrest crest={player.crest} damaged={player.influence.some((card) => card.faceUp)} winner={false} />;
   return (
     <section className="verdict-panel" style={role ? { "--role-color": roleColor(role) } as CSSProperties : undefined}>
       <header className="verdict-heading">
-        {duel ? null : threat && player && game.pending
-          ? <span className="verdict-heading__threat" aria-hidden="true">
-              <span className="verdict-heading__art" style={courtArtwork(actionTile(game, game.pending.action.id))} />
-              <HouseCrest crest={player.crest} damaged={player.influence.some((card) => card.faceUp)} winner={false} />
+        {duel ? null : showsAction
+          ? <span className="verdict-emblem" aria-hidden="true">
+              <span className="verdict-heading__art" style={courtArtwork(threat && game.pending ? actionTile(game, game.pending.action.id) : tile ?? 0)} />
+              {threat && crest}
             </span>
-          : tile !== undefined
-          ? <span className="verdict-heading__art" aria-hidden="true" style={courtArtwork(tile)} />
-          : player && <HouseCrest crest={player.crest} damaged={player.influence.some((card) => card.faceUp)} winner={false} />}
-        {!duel && <FactionThumb faction={player?.faction} />}
+          : player && <span className="verdict-emblem"><FactionThumb faction={player.faction} />{crest}</span>}
         <div>
           <h2 ref={heading} tabIndex={-1} aria-describedby={lineId}>{threat ?? title}</h2>
-          {threat && <span className="verdict-target" aria-hidden="true">{m["turn.threat_target_you"]()}</span>}
+          <p className={duel ? "visually-hidden" : "verdict-line"} id={lineId}>
+            {threat
+              ? <span className="visually-hidden"><FactionBadge faction={player?.faction} /> </span>
+              : showsAction && !duel && <FactionThumb faction={player?.faction} />}
+            {line}{threat && <>{line && " · "}<strong className="verdict-question">{title}</strong></>}
+          </p>
         </div>
         <DetailsToggle />
       </header>
       {duel}
-      <p className={duel ? "visually-hidden" : "verdict-line"} id={lineId}>{line}{threat && <>{line && " · "}<strong className="verdict-question">{title}</strong></>}</p>
       {open && detail && <p className="verdict-detail">{detail}</p>}
       {children}
     </section>

@@ -61,7 +61,7 @@ export type IncomingThreat = { actionId: "steal" | "examine" | "assassinate"; ac
 export function incomingThreat(game: GameView, viewerId: string): IncomingThreat | null {
   const pending = game.pending;
   if (!pending || pending.action.targetId !== viewerId) return null;
-  const answering = (game.phase === "challenge" && game.challengeContext === "action") || game.phase === "block" || game.phase === "examineSelect";
+  const answering = (game.phase === "challenge" && game.challengeContext === "action") || game.phase === "block";
   const actionId = pending.action.id;
   if (!answering || (actionId !== "steal" && actionId !== "examine" && actionId !== "assassinate")) return null;
   const coins = game.players.find((player) => player.id === viewerId)?.coins ?? 0;
@@ -97,7 +97,10 @@ export function useTurnModel({ game, viewerId, lang, selectedAction, selectedTar
   );
   const isCoupThreat = !isMyAction && game.loss?.reason === "coup";
   const threat = incomingThreat(game, viewerId);
-  const threatClass = isAssassinateThreat ? "turn-modal--assassinate" : isCoupThreat ? "turn-modal--coup" : threat ? `turn-modal--${threat.actionId}` : "";
+  const actionClass = isAssassinateThreat ? "turn-modal--assassinate" : isCoupThreat ? "turn-modal--coup" : threat ? `turn-modal--${threat.actionId}` : "";
+  // In Reformation the dialog takes the attacker's faction colour, whatever the action.
+  const attackerFaction = threat && game.players.find((player) => player.id === threat.actorId)?.faction;
+  const threatClass = attackerFaction ? `${actionClass} is-from-${attackerFaction}` : actionClass;
 
   useEffect(() => {
     if ((isAssassinateThreat || isCoupThreat) && !muted) {
@@ -133,7 +136,6 @@ export interface TurnResponsePanelProps {
   onProve: (decision: "prove" | "decline", slotIndex?: number) => void;
   onLoseInfluence: (slotIndex: number) => void;
   onExchange: (selection: ExchangeSelection | null) => void;
-  onExamineSelect: (slotIndex: number) => void;
   onExamine: (decision: "forceSwap" | "keep") => void;
   keptPoolIndices: number[];
   setKeptPoolIndices: Dispatch<SetStateAction<number[]>>;

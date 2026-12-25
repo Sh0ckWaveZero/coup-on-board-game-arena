@@ -4,7 +4,6 @@ import {
   MUST_COUP_COINS,
   answerChallenge,
   canTargetPlayer,
-  chooseExamineCard,
   chooseInfluence,
   chooseStartingFaction,
   completeExchange,
@@ -18,7 +17,7 @@ import {
   type RoleId,
 } from "../engine";
 import { UNKNOWN, applyEvent, unseenCounts, ROLE_COUNT, ROLE_INDEX, type Belief, type KnownCard } from "./belief";
-import { EVEN_ODDS, ROLE_VALUE, alive, hidden, playerById, quickAction, quickBlock, quickChallenge, quickExamine, quickExamineCard, quickExchange, quickLoss, type Rng } from "./quick";
+import { EVEN_ODDS, ROLE_VALUE, alive, hidden, playerById, quickAction, quickBlock, quickChallenge, quickExamine, quickExchange, quickLoss, type Rng } from "./quick";
 
 type Phase = GameState["phase"];
 
@@ -174,9 +173,6 @@ function safeStep(game: GameState, id: string): void {
     case "exchange":
       completeExchange(game, id, null);
       break;
-    case "examineSelect":
-      if (slot >= 0) chooseExamineCard(game, id, slot);
-      break;
     case "examine":
       completeExamine(game, id, "keep");
       break;
@@ -219,9 +215,6 @@ function step(game: GameState, belief: Belief, rng: Rng): void {
         break;
       case "exchange":
         completeExchange(game, id, quickExchange(game, id));
-        break;
-      case "examineSelect":
-        chooseExamineCard(game, id, quickExamineCard(game, id));
         break;
       case "examine":
         completeExamine(game, id, quickExamine(game, id));

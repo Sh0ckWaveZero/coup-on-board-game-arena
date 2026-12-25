@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, type RefObject } from "react";
 import {
   answerChallenge,
   chooseInfluence,
-  chooseExamineCard,
   chooseStartingFaction,
   completeExamine,
   completeExchange,
@@ -22,7 +21,6 @@ import {
   botChooseBlock,
   botChooseEmbezzleResponse,
   botChooseExamine,
-  botChooseExamineCard,
   botChooseExchange,
   botChooseLoss,
   botChooseProof,
@@ -61,7 +59,6 @@ function nextBotMove(eng: GameState): ((game: GameState) => void) | null {
         task = (g) => answerChallenge(g, responder.id, dec.decision, dec.slotIndex ?? null);
       } else if (eng.phase === "loseInfluence") task = (g) => chooseInfluence(g, responder.id, botChooseLoss(g, responder.id));
       else if (eng.phase === "exchange") task = (g) => completeExchange(g, responder.id, botChooseExchange(g, responder.id));
-      else if (eng.phase === "examineSelect") task = (g) => chooseExamineCard(g, responder.id, botChooseExamineCard(g, responder.id));
       else if (eng.phase === "examine") task = (g) => completeExamine(g, responder.id, botChooseExamine(g, responder.id));
       else if (eng.phase === "embezzleResponse") task = (g) => respondEmbezzle(g, responder.id, botChooseEmbezzleResponse(g, responder.id));
     }

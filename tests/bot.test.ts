@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   answerChallenge,
-  chooseExamineCard,
   chooseInfluence,
   chooseStartingFaction,
   completeExchange,
@@ -48,8 +47,6 @@ function step(game: GameState, kinds: (id: string) => Kind): void {
       return chooseInfluence(game, id, bot.botChooseLoss(game, id));
     case "exchange":
       return completeExchange(game, id, bot.botChooseExchange(game, id));
-    case "examineSelect":
-      return chooseExamineCard(game, id, bot.botChooseExamineCard(game, id));
     case "examine":
       return completeExamine(game, id, bot.botChooseExamine(game, id));
     case "embezzleResponse":

@@ -38,7 +38,7 @@ export type ActionId =
   | "embezzle"
   | "examine";
 export type ActionKind = "open" | "block" | "target" | "claim" | "targetClaim";
-export type GamePhase = "chooseFaction" | "action" | "challenge" | "block" | "prove" | "loseInfluence" | "exchange" | "examineSelect" | "examine" | "embezzleResponse" | "finished";
+export type GamePhase = "chooseFaction" | "action" | "challenge" | "block" | "prove" | "loseInfluence" | "exchange" | "examine" | "embezzleResponse" | "finished";
 
 export interface GameOptions {
   reformation?: boolean;
@@ -110,8 +110,8 @@ export interface ActionInput {
 
 export interface ExamineState {
   targetId: string;
-  slotIndex: number | null;
-  role: RoleId | null;
+  slotIndex: number;
+  role: RoleId;
 }
 
 export interface PendingState {
@@ -213,7 +213,7 @@ export interface GameView {
     blockRole: RoleId | null;
     blockRoles: RoleId[];
     draw: RoleId[] | null;
-    examine: { targetId: string; slotIndex: number | null; role: RoleId | null } | null;
+    examine: { targetId: string; slotIndex: number; role: RoleId | null } | null;
   } | null;
   challengeContext: "action" | "block" | "embezzle" | null;
   challengeRole: RoleId | null;
@@ -274,7 +274,7 @@ export const ACTIONS: ActionDefinition[] = [
   { id: "assassinate", name: "Assassinate", nameTh: "ลอบสังหาร", detail: "Pay 3 coins. Target loses an influence; Contessa may block.", detailTh: "จ่าย 3 เหรียญ บังคับเป้าหมายเปิดไพ่คว่ำ 1 ใบ · Contessa บล็อกได้", role: "assassin", kind: "targetClaim" },
   { id: "steal", name: "Steal", nameTh: "ขโมย", detail: "Claim the Captain to take up to 2 coins. Target may block.", detailTh: "อ้างว่าเป็น Captain เพื่อขโมยสูงสุด 2 เหรียญ เป้าหมายบล็อกได้", role: "captain", kind: "targetClaim" },
   { id: "exchange", name: "Exchange", nameTh: "สลับไพ่", detail: "Claim the Ambassador to draw 2 and keep your best cards.", detailTh: "อ้างว่าเป็น Ambassador จั่ว 2 ใบ แล้วเลือกเก็บไพ่ที่ต้องการ", role: "ambassador", kind: "claim" },
-  { id: "examine", name: "Examine", nameTh: "ตรวจไพ่", detail: "Claim the Inquisitor to inspect 1 rival card and force a swap or keep.", detailTh: "อ้างว่าเป็น Inquisitor ดูไพ่คว่ำคู่แข่ง 1 ใบ แล้วสั่งเปลี่ยนหรือปล่อยไว้", role: "inquisitor", kind: "targetClaim", reformationOnly: true },
+  { id: "examine", name: "Examine", nameTh: "ตรวจไพ่", detail: "Claim the Inquisitor to inspect 1 random rival card and force a swap or keep.", detailTh: "อ้างว่าเป็น Inquisitor สุ่มดูไพ่คว่ำคู่แข่ง 1 ใบ แล้วสั่งเปลี่ยนหรือปล่อยไว้", role: "inquisitor", kind: "targetClaim", reformationOnly: true },
   { id: "convertSelf", name: "Convert Self", nameTh: "เปลี่ยนฝ่ายตัวเอง", detail: "Pay 1 coin to the Reserve to switch your own faction.", detailTh: "จ่าย 1 เหรียญเข้าคลังกลาง เพื่อสลับฝ่ายของตัวเอง", kind: "open", reformationOnly: true },
   { id: "convertOther", name: "Convert Rival", nameTh: "เปลี่ยนฝ่ายคู่แข่ง", detail: "Pay 2 coins to the Reserve to switch any rival's faction.", detailTh: "จ่าย 2 เหรียญเข้าคลังกลาง เพื่อสลับฝ่ายคู่แข่ง", kind: "target", reformationOnly: true },
   { id: "embezzle", name: "Embezzle", nameTh: "ยักยอกคลังกลาง", detail: "Claim you do not have the Duke to take all Reserve coins. Anyone may challenge.", detailTh: "อ้างว่าไม่มี Duke เพื่อรับเหรียญทั้งหมดในคลังกลาง ทุกคนท้าทายได้", kind: "claim", reformationOnly: true },
@@ -327,8 +327,7 @@ const TH_LOG_PATTERNS: [RegExp, string][] = [
   [/^(.+) may concede the Embezzle challenge or show their hidden cards\.$/, "$1 เลือกยอมแพ้คำท้ายักยอกคลังกลาง หรือเปิดไพ่คว่ำเพื่อพิสูจน์ได้"],
   [/^(.+) concedes the Embezzle challenge\. The Reserve remains untouched\.$/, "$1 ยอมแพ้คำท้ายักยอกคลังกลาง คลังกลางจึงไม่ถูกยักยอก"],
   [/^(.+) shows (.+) and has no Duke\. Their cards are shuffled and replaced\.$/, "$1 เปิดไพ่ $2 และไม่มี Duke ไพ่คว่ำถูกสับกลับกองและจั่วทดแทน"],
-  [/^(.+) asks (.+) to show one hidden card\.$/, "$1 ขอให้ $2 เลือกเปิดไพ่คว่ำหนึ่งใบให้ดู"],
-  [/^(.+) shows one card to the Inquisitor\.$/, "$1 เปิดไพ่หนึ่งใบให้ Inquisitor ดู"],
+  [/^(.+) examines a random card of (.+)\.$/, "$1 สุ่มตรวจไพ่ของ $2 หนึ่งใบ"],
   [/^(.+) examines (.+)'s card\.$/, "$1 ตรวจไพ่ของ $2"],
   [/^(.+) forces (.+) to swap a card\.$/, "$1 สั่งให้ $2 เปลี่ยนไพ่ใบใหม่"],
   [/^(.+) allows (.+) to keep their card\.$/, "$1 ปล่อยให้ $2 เก็บไพ่เดิมไว้"],
@@ -372,6 +371,7 @@ const TH_ERROR_MAP: Record<string, string> = {
   "Room code not found or full.": "ไม่พบรหัสห้อง หรือห้องเต็มแล้ว",
   "This room session has expired. Create a new room.": "เซสชันห้องนี้หมดอายุแล้ว กรุณาสร้างห้องใหม่",
   "Only the host can start the game.": "หัวหน้าห้องเท่านั้นที่เริ่มเกมได้",
+  "Only the host can return the room to the lobby.": "หัวหน้าห้องเท่านั้นที่พาห้องกลับห้องรอได้",
   "Coup rooms need 2 to 10 players.": "ห้องเล่นต้องมีผู้เล่น 2–10 คน",
   "The host has not started the game.": "หัวหน้าห้องยังไม่เริ่มเกม",
   "Room session not found.": "ไม่พบเซสชันของห้องนี้",
@@ -729,6 +729,7 @@ function beginExchange(game: GameState, actorId: string): void {
   addLog(game, drawCount === 1 ? `${player.name} draws one card from the Court deck.` : `${player.name} draws two cards from the Court deck.`, [actorId]);
 }
 
+/** Chance picks the examined card, not the Inquisitor or its owner. */
 function beginExamine(game: GameState, actorId: string, targetId: string | null): void {
   const actor = playerById(game, actorId);
   const target = targetId ? playerById(game, targetId) : null;
@@ -736,30 +737,12 @@ function beginExamine(game: GameState, actorId: string, targetId: string | null)
     if (actor) finishTurn(game, actor.id);
     return;
   }
-  if (!alive(target)) {
-    finishTurn(game, actor.id);
-    return;
-  }
-  game.pending.examine = { targetId: target.id, slotIndex: null, role: null };
-  game.phase = "examineSelect";
-  game.currentResponderId = target.id;
-  addLog(game, `${actor.name} asks ${target.name} to show one hidden card.`, [actor.id, target.id]);
-}
-
-export function chooseExamineCard(game: GameState, targetId: string, slotIndex: number): void {
-  const pending = game.pending;
-  const examine = pending?.examine;
-  if (game.phase !== "examineSelect" || !pending || !examine || examine.targetId !== targetId || game.currentResponderId !== targetId) {
-    throw new Error("This player cannot choose a card to show now.");
-  }
-  const target = playerById(game, targetId);
-  const card = target?.influence[slotIndex];
-  if (!target || !card || card.faceUp) throw new Error("Choose one of your hidden influence cards.");
-  examine.slotIndex = slotIndex;
-  examine.role = card.role;
+  const hiddenSlots = target.influence.flatMap((card, index) => (card.faceUp ? [] : [index]));
+  const slotIndex = hiddenSlots[Math.floor(Math.random() * hiddenSlots.length)];
+  game.pending.examine = { targetId: target.id, slotIndex, role: target.influence[slotIndex].role };
   game.phase = "examine";
-  game.currentResponderId = pending.actorId;
-  addLog(game, `${target.name} shows one card to the Inquisitor.`, [target.id, pending.actorId]);
+  game.currentResponderId = actor.id;
+  addLog(game, `${actor.name} examines a random card of ${target.name}.`, [actor.id, target.id]);
 }
 
 /** An unclaiming move still says a little about the roles the actor chose not to use. */
@@ -1207,7 +1190,7 @@ export function completeExamine(game: GameState, actorId: string, decision: "for
   const actor = playerById(game, actorId);
   const { targetId, slotIndex } = game.pending.examine;
   const target = playerById(game, targetId);
-  if (!actor || !target || slotIndex === null) throw new Error("Player not found.");
+  if (!actor || !target) throw new Error("Player not found.");
   const card = target.influence[slotIndex];
   pushEvent(game, { type: "examine", actorId, targetId, slotIndex, role: card?.role ?? ROLE_ID.ambassador, forcedSwap: decision === "forceSwap" && Boolean(card) && !card.faceUp });
   if (decision === "forceSwap" && card && !card.faceUp) {

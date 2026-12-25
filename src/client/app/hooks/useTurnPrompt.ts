@@ -7,7 +7,7 @@ import type { SendRoom } from "./useRoomConnection";
 import type { TableActions, TableState } from "./useTableState";
 
 const URGENT_PHASES = new Set<GameView["phase"]>([
-  "block", "challenge", "prove", "loseInfluence", "examineSelect", "examine", "embezzleResponse",
+  "block", "challenge", "prove", "loseInfluence", "examine", "embezzleResponse",
 ]);
 
 /** Whose turn it is and whether the viewer has to answer. Spectators never do. */

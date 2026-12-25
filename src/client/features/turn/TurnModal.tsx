@@ -5,7 +5,7 @@ import { BlockResponsePanel } from "./BlockPanel";
 import { ChallengeResponsePanel } from "./ChallengePanel";
 import { DetailsContext } from "./verdict";
 import { EmbezzleResponsePanel, ProveResponsePanel } from "./ProofPanels";
-import { ExamineResponsePanel, ExamineSelectResponsePanel } from "./ExaminePanels";
+import { ExamineResponsePanel } from "./ExaminePanels";
 import { ExchangeResponsePanel } from "./ExchangePanel";
 import { FactionChoice } from "./FactionChoice";
 import { LoseInfluenceResponsePanel } from "./LossPanel";
@@ -23,7 +23,6 @@ function TurnResponsePanel(props: TurnResponsePanelProps) {
       <EmbezzleResponsePanel {...props} />
       <ProveResponsePanel {...props} />
       <LoseInfluenceResponsePanel {...props} />
-      <ExamineSelectResponsePanel {...props} />
       <ExamineResponsePanel {...props} />
       <ExchangeResponsePanel {...props} />
     </div>
@@ -47,7 +46,6 @@ export function TurnModal({
   onProve,
   onLoseInfluence,
   onExchange,
-  onExamineSelect,
   onExamine,
   onMinimize,
   onInspectRole,
@@ -70,7 +68,6 @@ export function TurnModal({
   onProve: (decision: "prove" | "decline", slotIndex?: number) => void;
   onLoseInfluence: (slotIndex: number) => void;
   onExchange: (selection: ExchangeSelection | null) => void;
-  onExamineSelect: (slotIndex: number) => void;
   onExamine: (decision: "forceSwap" | "keep") => void;
   onMinimize: () => void;
   onInspectRole: (role: RoleId) => void;
@@ -156,7 +153,6 @@ export function TurnModal({
               onProve={onProve}
               onLoseInfluence={onLoseInfluence}
               onExchange={onExchange}
-              onExamineSelect={onExamineSelect}
               onExamine={onExamine}
               keptPoolIndices={keptPoolIndices}
               setKeptPoolIndices={setKeptPoolIndices}

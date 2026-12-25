@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { answerChallenge, chooseExamineCard, createGame, respondChallenge, submitAction, viewGameForPlayer, type GameState, type RoleId } from "../src/shared/engine";
+import { answerChallenge, createGame, respondChallenge, submitAction, viewGameForPlayer, type GameState, type RoleId } from "../src/shared/engine";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ActionPanel } from "../src/client/features/turn/ActionPanel";
@@ -158,7 +158,7 @@ describe("actions aimed at the viewer", () => {
     expect(threatTo(declare("steal", "vela"))).toBeNull();
   });
 
-  test("the threat lasts through the block and the card choice, then ends", () => {
+  test("the threat lasts through the block and ends once the card is examined", () => {
     const steal = declare("steal", "me");
     passAll(steal);
     expect(steal.phase).toBe("block");
@@ -166,9 +166,7 @@ describe("actions aimed at the viewer", () => {
 
     const examine = declare("examine", "me");
     passAll(examine);
-    expect(examine.phase).toBe("examineSelect");
-    expect(threatTo(examine)?.actionId).toBe("examine");
-    chooseExamineCard(examine, "me", 0);
+    expect(examine.phase).toBe("examine");
     expect(threatTo(examine)).toBeNull();
   });
 
