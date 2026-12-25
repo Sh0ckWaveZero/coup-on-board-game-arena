@@ -1,7 +1,7 @@
 import { SunCoin } from "../../components/SunCoin";
 import { useTabKeys } from "../../app/hooks/useTabKeys";
 import type { CSSProperties } from "react";
-import { Award, ChevronDown, Crown, Shield, Sparkles, Swords, Zap } from "lucide-react";
+import { Award, Crown, Shield, Swords, Zap } from "lucide-react";
 import { ROLES, type GameView, type Lang } from "../../../shared/engine";
 import { roleColor } from "../../lib/theme";
 import { m } from "../../../paraglide/messages";
@@ -148,36 +148,16 @@ export function MatchSummary({
   viewerId: string;
   lang: Lang;
 }) {
-  const { summary, timelineTab, setTimelineTab, timelineItems, open, rememberOpen } = useMatchSummary(game);
-  const winnerName = game.players.find((p) => p.id === game.winnerId)?.name;
+  const { summary, timelineTab, setTimelineTab, timelineItems } = useMatchSummary(game);
 
   return (
     <section className="match-summary" aria-label={m["summary.recap_label"]()}>
       <h2 className="visually-hidden">{m["summary.title"]()}</h2>
-      <details
-        className="match-summary__details"
-        open={open}
-        onToggle={(e) => rememberOpen(e.currentTarget.open)}
-      >
-        <summary className="match-summary__head">
-          <span className="match-summary__title">
-            <span className="eyebrow"><Sparkles size={13} /> {m["summary.eyebrow"]()}</span>
-            <span className="match-summary__name">{m["summary.title"]()}</span>
-          </span>
-          <span className="match-summary__meta">
-            {winnerName && <span className="match-summary__mode match-summary__winner"><Crown size={13} /> {m["summary.winner_meta"]({ name: winnerName })}</span>}
-            <span className="match-summary__mode">
-              {m["summary.mode_meta"]({ mode: game.reformation ? "Reformation" : "Classic", players: game.players.length, turns: game.turnNumber })}
-            </span>
-            <ChevronDown size={18} className="match-summary__chevron" aria-hidden="true" />
-          </span>
-        </summary>
-        <SummaryKpis summary={summary} lang={lang} />
-        <div className="match-summary__grid">
-          <SummaryStandings standings={summary.standings} winnerId={game.winnerId} viewerId={viewerId} lang={lang} />
-          <SummaryTimeline items={timelineItems} summary={summary} lang={lang} players={game.players} tab={timelineTab} onTabChange={setTimelineTab} />
-        </div>
-      </details>
+      <SummaryKpis summary={summary} lang={lang} />
+      <div className="match-summary__grid">
+        <SummaryStandings standings={summary.standings} winnerId={game.winnerId} viewerId={viewerId} lang={lang} />
+        <SummaryTimeline items={timelineItems} summary={summary} lang={lang} players={game.players} tab={timelineTab} onTabChange={setTimelineTab} />
+      </div>
     </section>
   );
 }

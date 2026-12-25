@@ -422,8 +422,7 @@
     "recap_label": "บทสรุปเกมที่ผ่านมา",
     "eyebrow": "บทสรุปแห่งราชสำนัก",
     "title": "สรุปเหตุการณ์และอันดับผู้เล่น",
-    "mode_meta": "{mode} · {players} ผู้เล่น · {turns} ตา",
-    "winner_meta": "ผู้ชนะ: {name}"
+    "mode_meta": "{mode} · {players} ผู้เล่น · {turns} ตา"
   },
   "profile": {
     "kpi_wins": "ชนะ ({rate}%)",

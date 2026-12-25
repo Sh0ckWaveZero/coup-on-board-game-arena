@@ -17,7 +17,7 @@ export function GameTable(props: GameTableProps) {
   const { lang, reduceMotion, roomId, myId, turnDeadline, isWinner, chronicleItems } = useAppView();
   return (
     <section className="table-board" data-mood={scoreMood(game, myId)}>
-      <div className="table-board__rim">
+      <div className={`table-board__rim${isWinner ? " table-board__rim--over" : ""}`}>
         <div className="table-board__header">
           <span className="table-board__turn">
             <Crown size={14} /> {tableTurnText}

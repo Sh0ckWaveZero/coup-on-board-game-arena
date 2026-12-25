@@ -422,8 +422,7 @@
     "recap_label": "Match recap",
     "eyebrow": "COURT RECAP",
     "title": "Match summary & final standings",
-    "mode_meta": "{mode} · {players} players · {turns} turns",
-    "winner_meta": "Winner: {name}"
+    "mode_meta": "{mode} · {players} players · {turns} turns"
   },
   "profile": {
     "kpi_wins": "Wins ({rate}%)",
