@@ -14,19 +14,26 @@
     "i18n": "bun scripts/paraglide.ts"
   },
   "dependencies": {
+    "@better-auth/drizzle-adapter": "^1.7.32",
+    "better-auth": "^1.7.32",
+    "drizzle-orm": "^0.45.4",
     "livekit-client": "^2.15.0",
     "livekit-server-sdk": "^2.14.0",
     "lucide-react": "^0.511.0",
+    "pg": "^8.23.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
+    "swr": "^2.5.1",
     "three": "^0.176.0"
   },
   "devDependencies": {
     "@inlang/paraglide-js": "^3.5.1",
     "@types/bun": "latest",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@types/three": "^0.176.0",
+    "drizzle-kit": "^0.31.11",
     "playwright-core": "^1.66.1",
     "typescript": "^5.8.3"
   }
