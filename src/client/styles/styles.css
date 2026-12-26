@@ -858,7 +858,46 @@ dialog.rules-modal[open] { display: flex; flex-direction: column; overflow: hidd
 .rules-audio-bar__time { color: #d4cebc; font: var(--text-meta)/1.2 var(--mono); }
 .rules-audio-rate { display: inline-flex; align-items: center; justify-content: center; min-height: 30px; padding: 3px 9px; border: 1px solid var(--line); background: color-mix(in srgb, var(--white) 4%, transparent); color: var(--neutral-91); font: 600 var(--text-meta)/1 var(--mono); cursor: pointer; }
 .rules-audio-rate:hover { border-color: var(--gold); color: var(--gold-hi); }
-.rules-audio-scrub { width: 100%; accent-color: var(--gold-77); height: 24px; cursor: pointer; }
+input.court-slider {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 36px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  cursor: pointer;
+  background: transparent;
+  --rail: linear-gradient(to right, var(--gold) 0%, var(--gold-hi) var(--fill), var(--line-bright) var(--fill), var(--line-bright) 100%);
+}
+.audio-settings__panel .court-slider { margin-bottom: 6px; }
+.court-slider:focus-visible, .court-choices button:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 2px; }
+.court-slider::-webkit-slider-runnable-track { height: 4px; background: var(--rail); box-shadow: 0 1px 0 var(--ink); }
+.court-slider::-webkit-slider-thumb {
+  appearance: none;
+  box-sizing: border-box;
+  width: 15px;
+  height: 15px;
+  margin-top: -5.5px;
+  transform: rotate(45deg);
+  border: 1px solid var(--gold-hi);
+  border-radius: 2px;
+  background: linear-gradient(135deg, var(--gold-hi), var(--gold));
+  box-shadow: inset 0 0 0 2px var(--ink-2), 1px 1px 5px var(--ink);
+}
+.court-slider::-moz-range-track { height: 4px; background: var(--rail); box-shadow: 0 1px 0 var(--ink); }
+.court-slider::-moz-range-thumb {
+  appearance: none;
+  box-sizing: border-box;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  transform: rotate(45deg);
+  border: 1px solid var(--gold-hi);
+  border-radius: 2px;
+  background: linear-gradient(135deg, var(--gold-hi), var(--gold));
+  box-shadow: inset 0 0 0 2px var(--ink-2), 1px 1px 5px var(--ink);
+}
 .rules-audio-chapters { display: flex; flex-wrap: wrap; gap: 6px; }
 .rules-chapter-pill { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border: 1px solid color-mix(in srgb, var(--neutral-87) 20%, transparent); background: color-mix(in srgb, var(--white) 3%, transparent); color: var(--neutral-86); font: var(--text-meta)/1.3 var(--sans); cursor: pointer; transition: border-color .15s ease, background .15s ease, color .15s ease; }
 .rules-chapter-pill:hover { border-color: var(--line-bright); color: var(--paper); }
@@ -1714,14 +1753,30 @@ html:has(dialog.modal-dialog[open]) .table-live-banner__dot { animation-play-sta
 .audio-settings__label svg { color: var(--gold); }
 .audio-settings__toggle { min-width: 50px; padding: 4px 8px; border: 1px solid var(--line); background: color-mix(in srgb, var(--white) 4%, transparent); color: var(--gold-hi); font: 700 .72rem/1.25 var(--mono); cursor: pointer; }
 .audio-settings__toggle[aria-pressed="true"] { border-color: var(--line-bright); background: color-mix(in srgb, var(--gold) 16%, transparent); }
-.audio-settings__panel input[type="range"] { width: 100%; height: 24px; margin: 4px 0 12px; accent-color: var(--gold-hi); }
-.audio-settings__panel input[type="range"]:last-child { margin-bottom: 0; }
 .audio-settings__themes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 2px; }
 .audio-settings__themes .audio-settings__toggle { padding: 6px 8px; }
 .audio-settings__shuffle { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
-.audio-settings__shuffle > .audio-settings__label, .audio-settings__shuffle > .field-hint { grid-column: 1 / -1; margin: 0; }
-.audio-settings__shuffle select { min-width: 0; min-height: 36px; padding: 4px 8px; border: 1px solid color-mix(in srgb, var(--neutral-88) 45%, transparent); border-radius: 0; background: var(--ink-2); color: var(--gold-hi); font: 1rem/1.35 var(--sans); }
-.audio-settings__shuffle .audio-settings__toggle { display: inline-flex; align-items: center; gap: 5px; }
+.court-choices { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.court-choices--motion { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.court-choices button {
+  min-height: 38px;
+  padding: 5px 3px;
+  font: 600 .83rem/1.35 var(--sans);
+  color: var(--neutral-84);
+  border: 1px solid var(--line);
+  background: var(--ink-2);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.court-choices button:hover { border-color: var(--line-bright); color: var(--gold-hi); }
+.court-choices button[aria-pressed="true"] {
+  color: var(--gold-hi);
+  border-color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 15%, var(--ink-2));
+  box-shadow: inset 0 -2px var(--gold);
+}
+.audio-settings__shuffle > .field-hint { grid-column: 1 / -1; margin: 0; }
+.audio-settings__shuffle .audio-settings__toggle { min-height: 36px; display: inline-flex; align-items: center; gap: 5px; }
 .audio-settings__toggle:disabled { opacity: .45; cursor: not-allowed; }
 dialog.shuffle-preview { width: min(760px, calc(100vw - 24px)); height: min(560px, calc(100dvh - 24px)); margin: auto; padding: 14px; border: 1px solid var(--line-bright); background: var(--ink-2); overflow: hidden; }
 dialog.shuffle-preview[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 8px; }
@@ -3559,7 +3614,6 @@ body:has(.winner-banner) .court-fx-canvas { z-index: 0; }
   /* Neighbours sit closer than 44px, so these grow only as far as the space between them. */
   .lobby-seat__btn::before { width: 32px; }
   :is(.rules-chapter-pill, .audio-settings__toggle, .rules-audio-rate, .rules-audio-btn, .quick-toggle-pill, .reaction-btn, .public-rooms__refresh) { min-height: 44px; }
-  .audio-settings__shuffle select { min-height: 44px; }
 }
 
 body[data-motion="balanced"] .court-embers,
@@ -3571,3 +3625,7 @@ body.reduce-motion .table-board { animation: none !important; }
 #motion-level { grid-column: 1 / -1; }
 .settings-gyro { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 .settings-gyro button:disabled { opacity: .55; cursor: not-allowed; }
+
+@media (pointer: coarse) {
+  .court-choices button, input.court-slider, .audio-settings__panel .audio-settings__toggle { min-height: 44px; }
+}

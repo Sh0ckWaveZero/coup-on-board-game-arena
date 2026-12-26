@@ -1,5 +1,4 @@
-import { useCallback, type RefObject } from "react";
-import { m } from "../../../paraglide/messages";
+import { useCallback, useState, type RefObject } from "react";
 import type { GameView } from "../../../shared/engine";
 import { LOCAL_ID } from "../model";
 import type { LiveValues } from "./useLiveValues";
@@ -26,9 +25,11 @@ export function useLeaveTable({
   setToast: (toast: null) => void;
 }) {
   const { screen, game } = table;
-  const { roomId, isSpectator } = room;
+  const { isSpectator } = room;
+  const [leavePending, setLeavePending] = useState(false);
 
   const restartGame = useCallback(() => {
+    setLeavePending(false);
     disconnectMedia();
     leaveRoom();
     stopSolo();
@@ -66,11 +67,11 @@ export function useLeaveTable({
     const activeMatch = !isSpectator && screen === "game" && game?.phase !== "finished";
     const inLobby = !isSpectator && screen === "lobby";
     if (activeMatch || inLobby) {
-      const msg = roomId ? m["app.confirm_leave_room"]() : m["app.confirm_leave_match"]();
-      if (!window.confirm(msg)) return;
+      setLeavePending(true);
+      return;
     }
     restartGame();
-  }, [screen, game?.phase, roomId, restartGame, isSpectator]);
+  }, [screen, game?.phase, restartGame, isSpectator]);
 
-  return { restartGame, playAgainSolo, confirmLeaveAndRestart };
+  return { leavePending, setLeavePending, restartGame, playAgainSolo, confirmLeaveAndRestart };
 }

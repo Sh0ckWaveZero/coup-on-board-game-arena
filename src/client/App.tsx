@@ -1,3 +1,4 @@
+import { m } from "../paraglide/messages";
 import { Suspense, type CSSProperties } from "react";
 import "./styles/fonts.css";
 import { X } from "lucide-react";
@@ -46,10 +47,28 @@ function AppContent() {
       <LobbyScreen />
       <GameRoute />
       <AppDialogs />
+      <LeaveDialog />
       <JoinApprovals />
       <Announcements />
       <ChatDrawer />
     </>
+  );
+}
+
+function LeaveDialog() {
+  const { leavePending, setLeavePending, roomId, restartGame, t } = useAppView();
+  if (!leavePending) return null;
+  const cancel = () => setLeavePending(false);
+  return (
+    <ModalDialog className="card-dialog-modal join-wait-modal is-entering" labelledBy="leave-title" layer="top" onDismiss={cancel}>
+      <h2 id="leave-title" className="join-wait-modal__title">
+        {roomId ? m["app.confirm_leave_room"]() : m["app.confirm_leave_match"]()}
+      </h2>
+      <div className="choice-pills">
+        <button type="button" className="button button--quiet" onClick={cancel}>{t("cancel")}</button>
+        <button type="button" className="button button--primary" onClick={restartGame}>{t("restart")}</button>
+      </div>
+    </ModalDialog>
   );
 }
 

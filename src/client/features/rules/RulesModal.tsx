@@ -1,3 +1,4 @@
+import { CourtSlider } from "../../components/CourtSlider";
 import { Pause, Play, RotateCcw, Volume2, X } from "lucide-react";
 import type { Lang } from "../../../shared/engine";
 import { ModalDialog } from "../../components/ModalDialog";
@@ -104,11 +105,9 @@ function RulesAudioBar({ lang, narration }: { lang: Lang; narration: NarrationSt
   return (
     <section className={`rules-audio-bar${playing ? " is-playing" : ""}`} aria-label={m["rules.voice_guide"]()}>
       <NarrationControls lang={lang} narration={narration} />
-      <input
-        type="range"
+      <CourtSlider
         className="rules-audio-scrub"
         name="narrationTime"
-        min={0}
         max={maxDuration}
         step={0.25}
         value={Math.min(maxDuration, currentTime)}

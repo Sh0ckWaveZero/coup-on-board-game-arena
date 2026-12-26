@@ -1,3 +1,4 @@
+import { CourtSlider } from "../components/CourtSlider";
 import { Music2, Play, Shuffle, Settings, Smartphone, Sparkles, Volume2 } from "lucide-react";
 import { isGyroSupported, needsGyroPermission } from "../lib/gyro";
 import { m } from "../../paraglide/messages";
@@ -43,11 +44,8 @@ function SoundEffectsSetting() {
           {muted ? m["app.off"]() : m["app.on"]()}
         </button>
       </div>
-      <input
-        type="range"
+      <CourtSlider
         name="sfxVolume"
-        min="0"
-        max="100"
         value={sfxVolume}
         aria-label={m["app.sound_effects_volume"]()}
         onChange={(event) => setSfxVolumeState(Number(event.target.value))}
@@ -73,11 +71,8 @@ function MusicSetting() {
           {bgmEnabled ? m["app.on"]() : m["app.off"]()}
         </button>
       </div>
-      <input
-        type="range"
+      <CourtSlider
         name="bgmVolume"
-        min="0"
-        max="100"
         value={bgmVolume}
         aria-label={m["app.ambient_music_volume"]()}
         onChange={(event) => setBgmVolumeState(Number(event.target.value))}
@@ -125,14 +120,14 @@ function MotionSetting() {
   const { motionLevel, setMotionLevel } = useAppView();
   return (
     <div className="audio-settings__shuffle">
-      <label className="audio-settings__label" htmlFor="motion-level"><Sparkles size={15} /><span>{m["app.animations"]()}</span></label>
-      <select id="motion-level" value={motionLevel} onChange={({ target: { value } }) => {
-        if (value === "full" || value === "balanced" || value === "reduce") setMotionLevel(value);
-      }}>
-        <option value="full">{m["app.fx_full"]()}</option>
-        <option value="balanced">{m["app.fx_balanced"]()}</option>
-        <option value="reduce">{m["app.fx_minimal"]()}</option>
-      </select>
+      <span className="audio-settings__label" id="motion-level"><Sparkles size={15} />{m["app.animations"]()}</span>
+      <div className="court-choices court-choices--motion" role="group" aria-labelledby="motion-level">
+        {(["full", "balanced", "reduce"] as const).map(level => (
+          <button type="button" key={level} aria-pressed={motionLevel === level} onClick={() => setMotionLevel(level)}>
+            {level === "full" ? m["app.fx_full"]() : level === "balanced" ? m["app.fx_balanced"]() : m["app.fx_minimal"]()}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -141,20 +136,15 @@ function ShuffleSetting() {
   const { audioMenuRef, roomId, isHost, reduceMotion, shuffleSetting, setShuffleSetting, setShowShufflePreview } = useAppView();
   // In a room the host picks the style, so guests only turn the animation on or off.
   const choosesStyle = !roomId || isHost;
+  const options = [
+    { value: "random", label: choosesStyle ? m["app.random"]() : m["shuffle.host_choice"]() },
+    ...(choosesStyle ? SHUFFLE_STYLES.map(style => ({ value: style, label: shuffleStyleName(style) })) : []),
+    { value: "off", label: m["app.off"]() },
+  ];
+  const selected = !choosesStyle && shuffleSetting !== "off" ? "random" : shuffleSetting;
   return (
     <div className="audio-settings__shuffle">
-      <label className="audio-settings__label" htmlFor="shuffle-setting"><Shuffle size={15} /><span>{m["shuffle.setting"]()}</span></label>
-      <select
-        id="shuffle-setting"
-        name="shuffle"
-        value={!choosesStyle && shuffleSetting !== "off" ? "random" : shuffleSetting}
-        aria-describedby={roomId ? "shuffle-setting-note" : undefined}
-        onChange={(event) => setShuffleSetting(event.target.value)}
-      >
-        <option value="random">{!choosesStyle ? m["shuffle.host_choice"]() : m["app.random"]()}</option>
-        {choosesStyle && SHUFFLE_STYLES.map((style) => <option key={style} value={style}>{shuffleStyleName(style)}</option>)}
-        <option value="off">{m["app.off"]()}</option>
-      </select>
+      <span className="audio-settings__label" id="shuffle-setting"><Shuffle size={15} />{m["shuffle.setting"]()}</span>
       {choosesStyle && (
         <button
           type="button"
@@ -168,6 +158,13 @@ function ShuffleSetting() {
           <Play size={12} /> {m["shuffle.preview"]()}
         </button>
       )}
+      <div className="court-choices" role="group" aria-labelledby="shuffle-setting" aria-describedby={roomId || reduceMotion ? "shuffle-setting-note" : undefined}>
+        {options.map(({ value, label }) => (
+          <button type="button" key={value} aria-pressed={selected === value} onClick={() => setShuffleSetting(value)}>
+            {label}
+          </button>
+        ))}
+      </div>
       {(roomId || reduceMotion) && <p id="shuffle-setting-note" className="field-hint">{shuffleNote(reduceMotion, isHost)}</p>}
     </div>
   );
