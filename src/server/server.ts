@@ -1437,8 +1437,10 @@ function disconnectMember(id:string,session?:string){
    if(identity?.id===id && (!session||identity.session===session))socket.close(4003,"Session revoked");
  }
 }
-function activeRooms(id:string){
- return [...rooms.values()].filter(r=>r.players.some(p=>p.userId===id&&!p.left)).map(r=>r.id);
+function activeRooms(id: string) {
+  return [...rooms.values()]
+    .filter((room) => room.players.some((player) => !player.isBot && player.userId === id))
+    .map((room) => room.id);
 }
 async function route(request: Request, serverInstance: Server<SocketData>): Promise<Response | undefined> {
   const url = new URL(request.url);

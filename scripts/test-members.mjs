@@ -68,8 +68,28 @@ const denied = await connect(b, {
 assert.equal(denied.type, "error");
 const resumed = await connect(a, { type: "resume", roomId: seat.roomId });
 assert.equal(resumed.type, "joined");
-resumed.ws.close();
 denied.ws.close();
+const opponent = await connect(b, { type: "join", roomId: seat.roomId });
+assert.equal(opponent.type, "joined");
+const started = new Promise((resolve, reject) => {
+  const timeout = setTimeout(() => reject(Error("Game did not start")), 3000);
+  resumed.ws.onmessage = (event) => {
+    if (JSON.parse(event.data).type === "state") {
+      clearTimeout(timeout);
+      resolve();
+    }
+  };
+});
+resumed.ws.send(JSON.stringify({ type: "start", firstPlayerId: opponent.playerId }));
+await started;
+resumed.ws.close();
+await Bun.sleep(Number(process.env.DISCONNECT_GRACE_MS || 6000) + 500);
+assert.ok((await a.api()).rooms.includes(seat.roomId));
+const reclaimed = await connect(a, { type: "resume", roomId: seat.roomId });
+assert.equal(reclaimed.type, "joined");
+assert.equal(reclaimed.playerId, seat.playerId);
+reclaimed.ws.close();
+opponent.ws.close();
 await a.api("ban", "test-b");
 assert.equal((await b.api()).banned, true);
 await a.api("unban", "test-b");
