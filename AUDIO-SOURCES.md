@@ -4,14 +4,18 @@ All source recordings below are [CC0 1.0](https://creativecommons.org/publicdoma
 
 ## Music
 
-Royal Court and Chapel of Ashes are original arrangements using recorded string, horn and timpani samples from [Versilian Studios Chamber Orchestra Community Edition](https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e). The victory cue also uses trumpet. These recordings appear in: coup, assassinateHit, challenge, block, eliminated, win, defeat.
+Royal Court and Chapel of Ashes are original arrangements using recorded string, horn and timpani samples from [Versilian Studios Chamber Orchestra Community Edition](https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e). Both tracks reprise the opening progression at a lower pitch and slower tempo with octave accents. The victory cue combines the original trumpet with low strings, percussion and bell. These recordings appear in: coup, assassinateHit, challenge, proven, caught, reveal, block, eliminated, win, defeat.
 
+
+## Narration
+
+The Thai and English tracks retain their original voices and chapter timing. Both use a lower pitch, subtle early reflections and speech EQ.
 
 ## Effects
 
 Freesound recordings used in `court-foley.mp3`. The two card recordings also supply the opening deal, shuffle styles, deck settling and mid-game shuffles.
 
-| Recording | Game cues |
+| Recording | Original bank cues before remix |
 |---|---|
 | [Creaking leather.wav by guitargeorge-2](https://freesound.org/people/guitargeorge-2/sounds/611460/) | tap, tapPrimary, assassinate, examine, blockHeld, turnPass, alertPrompt |
 | [knock1.wav by florian_reinke](https://freesound.org/people/florian_reinke/sounds/63535/) | tap, taxClaim, blockHeld, alertPrompt, chatReceive |
@@ -32,3 +36,6 @@ Freesound recordings used in `court-foley.mp3`. The two card recordings also sup
 | [2018 07 campfire.flac by arseniiv](https://freesound.org/people/arseniiv/sounds/459703/) | fireTransition |
 | [Human Heartbeat (60 BPM) by FenrirFangs](https://freesound.org/people/FenrirFangs/sounds/213181/) | pulse, rush |
 | [playing_cards.aif by KevinHilt](https://freesound.org/people/KevinHilt/sounds/196541/) | fan |
+
+
+The current mix reuses the bank recordings. Proven replaces the rim shot with a leather stamp, metal and strings. Caught adds descending strings to the tear. Eliminated uses a slowed bell, strings and fire. Turn prompts use a small pitched bell, alerts use two knocks and chat uses card and leather sounds. Convert combines paper, a stamp and bell. Embezzle combines paper, coins and a closing knock.
