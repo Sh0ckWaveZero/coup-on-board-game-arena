@@ -1,5 +1,11 @@
 # Project rules
 
+## Git workflow
+
+- Never push directly to `main`, including force pushes and pushes from another local branch to remote `main`.
+- Work on a separate branch for every change, including documentation and project rules. Push only that branch and submit changes to `main` through a pull request.
+- Treat a request to "push" as permission to push the working branch only. If currently on `main`, create a separate branch first.
+
 ## React Doctor
 
 - After code changes, run `bunx react-doctor@latest --verbose` from the repository root before pushing or handing off the work.
