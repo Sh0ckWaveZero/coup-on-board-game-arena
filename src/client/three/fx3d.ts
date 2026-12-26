@@ -720,7 +720,7 @@ export class ThreeFxEngine {
       depthWrite: false,
     });
     this.ambientEmbers = new Points(geo, mat);
-    this.ambientEmbers.visible = !this.reducedMotion;
+    this.ambientEmbers.visible = this.shouldRunEmbers();
     this.scene.add(this.ambientEmbers);
     this.stokeEmbers();
   }
@@ -2239,11 +2239,11 @@ export class ThreeFxEngine {
     this.lastTime = now;
     this.lastAmbientFrame = now;
 
-    if (this.ambientEmbers && this.shouldRunEmbers()) {
+    if (this.ambientEmbers) this.ambientEmbers.visible = this.shouldRunEmbers();
+    if (this.ambientEmbers?.visible) {
       const step = dt / EMBER_FADE_SECONDS;
       this.emberGlow = Math.min(1, Math.max(0, this.emberGlow + (now < this.embersUntil ? step : -step)));
       (this.ambientEmbers.material as PointsMaterial).opacity = EMBER_OPACITY * this.emberGlow;
-      this.ambientEmbers.visible = true;
       const attr = this.ambientEmbers.geometry.getAttribute("position") as BufferAttribute;
       for (let i = 0; i < attr.count; i += 1) {
         let x = attr.getX(i) + this.emberVel[i * 2] * dt;
