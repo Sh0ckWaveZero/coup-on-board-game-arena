@@ -1,6 +1,5 @@
 import type { BotDifficulty } from "../../shared/engine";
 import type { Flair } from "../../shared/rewards";
-import type { MediaPlayerInfo } from "../features/media/MediaStrip";
 
 /** The player's id in a solo game. */
 export const LOCAL_ID = "you";
@@ -13,7 +12,6 @@ export interface LobbyData {
   hostId: string;
   isPublic?: boolean;
   botDifficulty?: BotDifficulty;
-  livekitEnabled: boolean;
   turnTimeoutSec?: number;
   reformation?: boolean;
   roundNumber?: number;
@@ -21,7 +19,7 @@ export interface LobbyData {
   history?: MatchRecord[];
   chat?: ChatEntry[];
   spectators?: { id: string; name: string }[];
-  players: (MediaPlayerInfo & { isHost: boolean; isBot?: boolean; wins?: number; flair?: Flair })[];
+  players: (RosterPlayer & { connected?: boolean; isHost: boolean; isBot?: boolean; wins?: number })[];
 }
 
 export interface RosterPlayer {

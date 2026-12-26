@@ -1,6 +1,5 @@
 import { m } from "../../../paraglide/messages";
 import { ArrowRight, Copy, Crown, Eye, Globe, Lock, X } from "lucide-react";
-import { MediaStrip } from "../media/MediaStrip";
 import { ToastMessage } from "../../components/ToastMessage";
 import { useAppView } from "../../app/appView";
 import { appBasePath } from "../../app/model";
@@ -13,8 +12,8 @@ function initials(name: string): string {
 
 export function LobbyScreen() {
   const {
-    lang, screen, roomId, myId, isHost, isSpectator, livekitEnabled, chatSheetOpen, lobby, setShowRules, media, t, sendRoom,
-    restartGame, handleToggleCamera, handleToggleMic, copyInviteLink,
+    lang, screen, roomId, myId, isHost, isSpectator, chatSheetOpen, lobby, setShowRules, t, sendRoom,
+    restartGame, copyInviteLink,
   } = useAppView();
   if (screen !== "lobby" || !lobby) return null;
   return (
@@ -57,17 +56,6 @@ export function LobbyScreen() {
           </div>
         )}
 
-        {!isSpectator && (
-          <MediaStrip
-            players={lobby.players}
-            myId={myId}
-            lang={lang}
-            livekitEnabled={livekitEnabled}
-            media={media}
-            onToggleCamera={() => void handleToggleCamera()}
-            onToggleMic={() => void handleToggleMic()}
-          />
-        )}
         <ToastMessage />
 
         <LobbySeats />

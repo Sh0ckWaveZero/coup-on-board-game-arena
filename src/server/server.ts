@@ -31,7 +31,6 @@ import {
   botChooseStartingFaction,
   botShouldChallenge,
 } from "../shared/bot";
-import { isLiveKitEnabled, RoomConference } from "./livekit";
 import { drawShuffle, parseShuffleBag, parseShuffleChoice, type ShuffleBag } from "../shared/shuffle";
 import type { Flair } from "../shared/rewards";
 import { RoomStore, type PersistedRoomSnapshot } from "./roomStore";
@@ -73,7 +72,6 @@ interface RoomPlayer {
   name: string;
   isBot: boolean;
   socket: ServerWebSocket<SocketData> | null;
-  media: { audioOn: boolean; videoOn: boolean };
   afkStrikes: number;
   autoBot: boolean;
   wins: number;
@@ -113,7 +111,6 @@ interface RoomRecord {
   /** Requester key to the time it may ask again. Never persisted. */
   joinCooldowns: Map<string, number>;
   game: GameState | null;
-  conference: RoomConference;
   turnTimer: ReturnType<typeof setTimeout> | null;
   turnDeadline: number | null;
   turnTimeoutSec: number | null;
@@ -237,7 +234,6 @@ function toSnapshot(room: RoomRecord): PersistedRoomSnapshot {
     turnTimeoutSec: room.turnTimeoutSec,
     turnDeadline: room.turnDeadline,
     lastActivity: room.lastActivity,
-    conferenceRoomName: room.conference.roomName,
     players: room.players.map((p) => ({
       id: p.id,
       name: p.name,
@@ -276,7 +272,6 @@ function restorePersistedRooms(): void {
         name: p.name,
         isBot: Boolean(p.isBot),
         socket: null,
-        media: { audioOn: false, videoOn: false },
         afkStrikes: Number(p.afkStrikes || 0),
         autoBot: Boolean(p.autoBot),
         wins: Number(p.wins || 0),
@@ -289,7 +284,6 @@ function restorePersistedRooms(): void {
       joinRequests: new Map(),
       joinCooldowns: new Map(),
       game: snap.game ?? null,
-      conference: new RoomConference(snap.id, snap.conferenceRoomName),
       turnTimer: null,
       turnDeadline: snap.turnDeadline ?? null,
       turnTimeoutSec: snap.turnTimeoutSec ?? null,
@@ -334,7 +328,6 @@ function emitLobby(room: RoomRecord): void {
     hostId: room.hostId,
     isPublic: room.isPublic,
     botDifficulty: room.botDifficulty,
-    livekitEnabled: isLiveKitEnabled(),
     turnTimeoutSec: room.turnTimeoutSec ?? 45,
     reformation: room.reformation,
     roundNumber: room.roundNumber,
@@ -349,7 +342,6 @@ function emitLobby(room: RoomRecord): void {
       isBot: player.isBot,
       connected: player.isBot || Boolean(player.socket),
       wins: player.wins,
-      media: player.media,
       flair: player.flair,
     })),
   };
@@ -361,13 +353,11 @@ function emitRoomRoster(room: RoomRecord): void {
     type: "roster",
     roomId: room.id,
     hostId: room.hostId,
-    livekitEnabled: isLiveKitEnabled(),
     spectators: room.spectators.map((s) => ({ id: s.id, name: s.name })),
     players: room.players.map((player) => ({
       id: player.id,
       name: player.name,
       connected: Boolean(player.socket),
-      media: player.media,
       flair: player.flair,
     })),
   };
@@ -404,7 +394,6 @@ function destroyRoom(room: RoomRecord): void {
     try { s.socket.close(1000, "Room closed"); } catch {}
   }
   room.spectators = [];
-  room.conference.close();
   rooms.delete(room.id);
   roomStore.remove(room.id);
 }
@@ -441,8 +430,6 @@ function returnToLobby(room: RoomRecord): void {
 
 function departPlayer(room: RoomRecord, player: RoomPlayer, explicit: boolean): void {
   clearDisconnectTimer(player);
-  room.conference.drop(player.id);
-  player.media = { audioOn: false, videoOn: false };
   if (explicit && player.socket) {
     const sock = player.socket;
     sock.data.roomId = null;
@@ -707,7 +694,6 @@ function attachPlayer(socket: ServerWebSocket<SocketData>, room: RoomRecord, pla
     sessionToken: player.sessionToken,
     isHost: player.id === room.hostId,
     isSpectator: false,
-    livekitEnabled: isLiveKitEnabled(),
   });
   if (room.game) {
     persistRoom(room);
@@ -730,20 +716,6 @@ function attachPlayer(socket: ServerWebSocket<SocketData>, room: RoomRecord, pla
   for (const request of room.joinRequests.values()) {
     if (!request.waiting) safeSend(socket, joinRequestMessage(request));
   }
-
-  if (isLiveKitEnabled()) {
-    void room.conference
-      .createTicket(player.id, player.name)
-      .then((ticket) => {
-        if (ticket && player.socket === socket) {
-          safeSend(socket, { type: "livekit-ticket", url: ticket.url, token: ticket.token });
-        }
-      })
-      .catch((err) => {
-        console.warn("LiveKit createTicket failed:", err);
-        if (player.socket === socket) sendError(socket, "Unable to connect to LiveKit media server.");
-      });
-  }
 }
 
 function attachSpectator(socket: ServerWebSocket<SocketData>, room: RoomRecord, spec: SpectatorClient): void {
@@ -756,7 +728,6 @@ function attachSpectator(socket: ServerWebSocket<SocketData>, room: RoomRecord, 
     playerId: spec.id,
     isHost: false,
     isSpectator: true,
-    livekitEnabled: isLiveKitEnabled(),
   });
   if (room.game) {
     safeSend(socket, {
@@ -784,7 +755,6 @@ function seatPlayer(room: RoomRecord, socket: ServerWebSocket<SocketData>, name:
     isBot: false,
     sessionToken: crypto.randomUUID(),
     socket,
-    media: { audioOn: false, videoOn: false },
     afkStrikes: 0,
     autoBot: false,
     wins: 0,
@@ -943,7 +913,6 @@ function handleInitial(socket: ServerWebSocket<SocketData>, message: Record<stri
       joinRequests: new Map(),
       joinCooldowns: new Map(),
       game: null,
-      conference: new RoomConference(id),
       turnTimer: null,
       turnDeadline: null,
       turnTimeoutSec: null,
@@ -961,7 +930,6 @@ function handleInitial(socket: ServerWebSocket<SocketData>, message: Record<stri
       isBot: false,
       sessionToken: crypto.randomUUID(),
       socket,
-      media: { audioOn: false, videoOn: false },
       afkStrikes: 0,
       autoBot: false,
       wins: 0,
@@ -1138,7 +1106,6 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
         name: botName,
         isBot: true,
         socket: null,
-        media: { audioOn: false, videoOn: false },
         afkStrikes: 0,
         autoBot: true,
         wins: 0,
@@ -1155,7 +1122,6 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
       if (idx < 0) return;
       const [removed] = room.players.splice(idx, 1);
       clearDisconnectTimer(removed);
-      room.conference.drop(removed.id);
       if (removed.socket) {
         safeSend(removed.socket, { type: "kicked" });
         removed.socket.data.roomId = null;
@@ -1262,30 +1228,6 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
       if (room.game) emitGame(room);
       return;
     }
-    if (message.type === "media-status") {
-      if (typeof message.audioOn !== "boolean" || typeof message.videoOn !== "boolean") throw new Error("Invalid media status.");
-      player.media = { audioOn: message.audioOn, videoOn: message.videoOn };
-      emitRoomRoster(room);
-      return;
-    }
-    if (message.type === "request-livekit-ticket") {
-      if (!isLiveKitEnabled()) {
-        sendError(socket, "LiveKit is not configured on this server.");
-        return;
-      }
-      void room.conference
-        .createTicket(player.id, player.name)
-        .then((ticket) => {
-          if (ticket && player.socket === socket) {
-            safeSend(socket, { type: "livekit-ticket", url: ticket.url, token: ticket.token });
-          }
-        })
-        .catch((err) => {
-          console.warn("LiveKit createTicket failed:", err);
-          if (player.socket === socket) sendError(socket, "Unable to connect to LiveKit media server.");
-        });
-      return;
-    }
     if (!room.game) throw new Error("The host has not started the game.");
     const game = room.game;
     if (message.type === "action") submitAction(game, player.id, (message.action as Parameters<typeof submitAction>[2]) || { id: "income" });
@@ -1385,7 +1327,7 @@ function htmlHeaders(nonce: string | null): Record<string, string> {
     "referrer-policy": "strict-origin-when-cross-origin",
     "cross-origin-opener-policy": "same-origin-allow-popups",
     "cross-origin-resource-policy": "same-origin",
-    "permissions-policy": "camera=(self), microphone=(self), accelerometer=(self), gyroscope=(self), geolocation=()",
+    "permissions-policy": "camera=(), microphone=(), accelerometer=(self), gyroscope=(self), geolocation=()",
   };
 }
 
@@ -1476,7 +1418,7 @@ async function route(request: Request, serverInstance: Server<SocketData>): Prom
     ? url.pathname.slice(basePath.length)
     : url.pathname;
   const sameOriginOnly = { "cross-origin-resource-policy": "same-origin" };
-  if (routePath === "/health") return Response.json({ ok: true, rooms: rooms.size, livekit: isLiveKitEnabled(), basePath: basePath || "/" }, { headers: sameOriginOnly });
+  if (routePath === "/health") return Response.json({ ok: true, rooms: rooms.size, basePath: basePath || "/" }, { headers: sameOriginOnly });
   if(routePath==="/api/member"||routePath.startsWith("/api/auth/")){
     try{return await membership(request,routePath,activeRooms,disconnectMember,refreshFlair);}
     catch(err){console.error("Membership unavailable",err);return Response.json({}, {status:503});}
@@ -1583,7 +1525,6 @@ const server = Bun.serve<SocketData>({
       const player = room.players.find((item) => item.id === socket.data.playerId);
       if (player?.socket === socket) {
         player.socket = null;
-        player.media = { audioOn: false, videoOn: false };
         clearDisconnectTimer(player);
         if (room) {
           player.disconnectTimer = setTimeout(() => {
@@ -1622,7 +1563,7 @@ setInterval(() => {
   }
 }, 60_000).unref();
 
-console.log(`Court of Ashes (Bun + LiveKit) running at http://localhost:${server.port}${basePath ? ` and http://localhost:${server.port}${basePath}/` : ""} (LiveKit: ${isLiveKitEnabled() ? "enabled" : "off"}, persisted rooms: ${rooms.size})`);
+console.log(`Court of Ashes running at http://localhost:${server.port}${basePath ? ` and http://localhost:${server.port}${basePath}/` : ""} (persisted rooms: ${rooms.size})`);
 
 function shutdownGracefully(): void {
   for (const room of rooms.values()) persistRoom(room);

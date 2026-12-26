@@ -62,7 +62,7 @@ test("a 3-player Bun TS WebSocket room keeps hidden hands private and advances a
   const base = `http://127.0.0.1:${port}`;
   const child = Bun.spawn(["bun", "src/server/server.ts"], {
     cwd: process.cwd(),
-    env: { ...process.env, PORT: String(port), ROOMS_DB_PATH: ":memory:", LIVEKIT_URL: "", LIVEKIT_API_KEY: "", LIVEKIT_API_SECRET: "" },
+    env: { ...process.env, PORT: String(port), ROOMS_DB_PATH: ":memory:" },
     stdout: "ignore",
     stderr: "ignore",
   });
@@ -154,9 +154,6 @@ test("AFK timeout auto-acts then hands off to Auto-Bot on 2nd strike and lets pl
     env: {
       ...process.env,
       PORT: String(port),
-      LIVEKIT_URL: "",
-      LIVEKIT_API_KEY: "",
-      LIVEKIT_API_SECRET: "",
       AFK_ACTION_MS: "160",
       AFK_RESPONSE_MS: "120",
       AFK_CHOICE_MS: "140",
@@ -214,7 +211,7 @@ test("online lobby supports adding bots, reactions, host transfer, kick, and rem
   const base = `http://127.0.0.1:${port}`;
   const child = Bun.spawn(["bun", "src/server/server.ts"], {
     cwd: process.cwd(),
-    env: { ...process.env, PORT: String(port), ROOMS_DB_PATH: ":memory:", LIVEKIT_URL: "", LIVEKIT_API_KEY: "", LIVEKIT_API_SECRET: "" },
+    env: { ...process.env, PORT: String(port), ROOMS_DB_PATH: ":memory:" },
     stdout: "ignore",
     stderr: "ignore",
   });
@@ -276,9 +273,6 @@ test("leaving or disconnecting removes dangling players and promotes the next co
     env: {
       ...process.env,
       PORT: String(port),
-      LIVEKIT_URL: "",
-      LIVEKIT_API_KEY: "",
-      LIVEKIT_API_SECRET: "",
       DISCONNECT_GRACE_MS: "180",
     },
     stdout: "ignore",
@@ -327,7 +321,7 @@ test("public rooms listing and spectator mode keep hands private and forward sta
   const base = `http://127.0.0.1:${port}`;
   const child = Bun.spawn(["bun", "src/server/server.ts"], {
     cwd: process.cwd(),
-    env: { ...process.env, PORT: String(port), ROOMS_DB_PATH: ":memory:", LIVEKIT_URL: "", LIVEKIT_API_KEY: "", LIVEKIT_API_SECRET: "" },
+    env: { ...process.env, PORT: String(port), ROOMS_DB_PATH: ":memory:" },
     stdout: "ignore",
     stderr: "ignore",
   });
@@ -410,7 +404,7 @@ test("room persistence restores active rooms and ongoing games across server res
   const base1 = `http://127.0.0.1:${port1}`;
   let server1: ReturnType<typeof Bun.spawn> | null = Bun.spawn(["bun", "src/server/server.ts"], {
     cwd: process.cwd(),
-    env: { ...process.env, PORT: String(port1), ROOMS_DB_PATH: dbPath, LIVEKIT_URL: "", LIVEKIT_API_KEY: "", LIVEKIT_API_SECRET: "" },
+    env: { ...process.env, PORT: String(port1), ROOMS_DB_PATH: dbPath },
     stdout: "ignore",
     stderr: "ignore",
   });
@@ -442,7 +436,7 @@ test("room persistence restores active rooms and ongoing games across server res
     const base2 = `http://127.0.0.1:${port2}`;
     server2 = Bun.spawn(["bun", "src/server/server.ts"], {
       cwd: process.cwd(),
-      env: { ...process.env, PORT: String(port2), ROOMS_DB_PATH: dbPath, LIVEKIT_URL: "", LIVEKIT_API_KEY: "", LIVEKIT_API_SECRET: "" },
+      env: { ...process.env, PORT: String(port2), ROOMS_DB_PATH: dbPath },
       stdout: "ignore",
       stderr: "ignore",
     });
@@ -481,7 +475,7 @@ test("resume requires the private session token, so a spectator cannot take over
   const base = `http://127.0.0.1:${port}`;
   const child = Bun.spawn(["bun", "src/server/server.ts"], {
     cwd: process.cwd(),
-    env: { ...process.env, PORT: String(port), ROOMS_DB_PATH: ":memory:", LIVEKIT_URL: "", LIVEKIT_API_KEY: "", LIVEKIT_API_SECRET: "" },
+    env: { ...process.env, PORT: String(port), ROOMS_DB_PATH: ":memory:" },
     stdout: "ignore",
     stderr: "ignore",
   });
@@ -544,9 +538,6 @@ async function withFinishedRound(
       ...process.env,
       PORT: String(port),
       ROOMS_DB_PATH: ":memory:",
-      LIVEKIT_URL: "",
-      LIVEKIT_API_KEY: "",
-      LIVEKIT_API_SECRET: "",
       AFK_ACTION_MS: duringPlay ? "1500" : "20",
       AFK_RESPONSE_MS: "20",
       AFK_CHOICE_MS: "20",
@@ -766,7 +757,7 @@ test("an unusable ROOMS_DB_PATH starts the server without persistence instead of
   const base = `http://127.0.0.1:${port}`;
   const child = Bun.spawn(["bun", "src/server/server.ts"], {
     cwd: process.cwd(),
-    env: { ...process.env, PORT: String(port), ROOMS_DB_PATH: "/dev/null/nested/rooms.sqlite", LIVEKIT_URL: "", LIVEKIT_API_KEY: "", LIVEKIT_API_SECRET: "" },
+    env: { ...process.env, PORT: String(port), ROOMS_DB_PATH: "/dev/null/nested/rooms.sqlite" },
     stdout: "ignore",
     stderr: "ignore",
   });
@@ -792,7 +783,7 @@ test("mid-game start, premature rematch, and non-object JSON frames are rejected
   const base = `http://127.0.0.1:${port}`;
   const child = Bun.spawn(["bun", "src/server/server.ts"], {
     cwd: process.cwd(),
-    env: { ...process.env, PORT: String(port), ROOMS_DB_PATH: ":memory:", LIVEKIT_URL: "", LIVEKIT_API_KEY: "", LIVEKIT_API_SECRET: "" },
+    env: { ...process.env, PORT: String(port), ROOMS_DB_PATH: ":memory:" },
     stdout: "ignore",
     stderr: "ignore",
   });
@@ -911,7 +902,7 @@ test("WebSocket origin check, security headers, nonce and invite meta escaping",
   const base = `http://127.0.0.1:${port}`;
   const child = Bun.spawn(["bun", "src/server/server.ts"], {
     cwd: process.cwd(),
-    env: { ...process.env, PORT: String(port), DIST_DIR: dist, ROOMS_DB_PATH: ":memory:", LIVEKIT_URL: "", LIVEKIT_API_KEY: "", LIVEKIT_API_SECRET: "", ALLOWED_ORIGINS: "https://friend.example, other.example", FRAME_ANCESTORS: "https://portal.example; script-src *" },
+    env: { ...process.env, PORT: String(port), DIST_DIR: dist, ROOMS_DB_PATH: ":memory:", ALLOWED_ORIGINS: "https://friend.example, other.example", FRAME_ANCESTORS: "https://portal.example; script-src *" },
     stdout: "ignore",
     stderr: "ignore",
   });
@@ -947,7 +938,7 @@ test("WebSocket origin check, security headers, nonce and invite meta escaping",
     expect(page.headers.get("cache-control")).toBe("no-cache");
     expect(page.headers.get("cross-origin-opener-policy")).toBe("same-origin-allow-popups");
     expect(page.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
-    expect(page.headers.get("permissions-policy")).toContain("camera=(self)");
+    expect(page.headers.get("permissions-policy")).toContain("camera=(), microphone=()");
     expect(page.headers.get("x-frame-options")).toBeNull();
     expect(page.headers.get("strict-transport-security")).toBeNull();
     expect(await (await fetch(`${base}/coup/`)).text()).toContain("data-cover-preload");

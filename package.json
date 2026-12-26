@@ -17,8 +17,6 @@
     "@better-auth/drizzle-adapter": "^1.7.32",
     "better-auth": "^1.7.32",
     "drizzle-orm": "^0.45.4",
-    "livekit-client": "^2.15.0",
-    "livekit-server-sdk": "^2.14.0",
     "lucide-react": "^0.511.0",
     "pg": "^8.23.1",
     "react": "^19.1.0",

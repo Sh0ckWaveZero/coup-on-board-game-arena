@@ -28,7 +28,6 @@ export interface PersistedRoomSnapshot {
   turnTimeoutSec: number | null;
   turnDeadline: number | null;
   lastActivity: number;
-  conferenceRoomName: string;
   players: PersistedPlayer[];
   game: GameState | null;
   chat: {

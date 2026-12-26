@@ -13,7 +13,6 @@
     "back_to_lobby": "กลับห้องรอ",
     "make_host_named": "ให้ {name} เป็นโฮสต์",
     "remove_player_named": "นำ {name} ออกจากห้อง",
-    "participant_video": "วิดีโอของ {name}",
     "document_title": "COUP — ราชสำนักแห่งเถ้าถ่าน (Court of Ashes)",
     "title_lobby": "ห้องรอ",
     "title_game": "กำลังเล่น",
@@ -501,11 +500,6 @@
     "phase_dealing": "แจกไพ่ให้ทุกคน",
     "phase_fate_sealed": "ชะตาถูกกำหนดแล้ว",
     "reveal_title": "เปิดไพ่อิทธิพลของคุณ"
-  },
-  "media": {
-    "hint_configure_livekit": "ตั้งค่า LIVEKIT_URL เพื่อเปิดเสียง/วิดีโอ",
-    "hint_connecting": "กำลังเชื่อมต่อเซิร์ฟเวอร์เสียง/วิดีโอ…",
-    "hint_ready_anytime": "กดเปิดไมโครโฟนหรือกล้องได้ทุกเมื่อ"
   },
   "whats_new": {
     "title": "มีอะไรใหม่",
