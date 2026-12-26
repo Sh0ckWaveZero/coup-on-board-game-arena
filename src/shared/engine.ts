@@ -286,7 +286,7 @@ export const TEXT: Record<Lang, Record<string, string>> = {
     subtitle: "Every claim has a cost. Every crown can be borrowed.",
     solo: "Solo with bots", create: "Create room", join: "Join room", name: "Your name", namePlaceholder: "Choose a court name",
     players: "Players", firstTurn: "First turn", start: "Enter the court", createRoom: "Create private room", joinRoom: "Join with code", roomCode: "Room code", roomPlaceholder: "e.g. F7KQ2",
-    chooseFirst: "Choose who moves first", rulebook: "Reference card", rules: "Rules of the court", sound: "Sound", motion: "Reduced motion", cameraOn: "Camera on", cameraOff: "Camera off", micOn: "Mic on", micOff: "Mic off", mediaTitle: "Voice & camera", mediaHint: "Optional voice & camera", audioOnly: "Audio only", noCamera: "Camera off", disconnected: "Not connected", mediaError: "Camera or microphone permission was denied.", mediaSecure: "Camera and microphone need HTTPS or localhost.", deviceMissing: "This device does not provide that media input.",
+    chooseFirst: "Choose who moves first", rulebook: "Reference card", rules: "Rules of the court", sound: "Sound", motion: "Reduced motion", mediaError: "Camera or microphone permission was denied.", mediaSecure: "Camera and microphone need HTTPS or localhost.", deviceMissing: "This device does not provide that media input.",
     treasury: "Treasury", court: "The court", yourTurn: "Your turn", activeTurn: "Current turn", nextTurn: "Up next", waiting: "The court is deciding…", waitingFor: "is choosing an action…", waitingTag: "WAITING", chooseAction: "Choose an action",
     tagClaim: "CLAIM", tagDukeBlock: "DUKE MAY BLOCK",
     joinWaiting: "Waiting for the room to approve…", joinWaitingHint: "The host or any player in the room can let you in.", joinAsks: "wants to join this room", approve: "Approve", deny: "Deny", joinLost: "Connection lost while waiting. Try joining again.", joinWaitingGame: "A game is in progress…", joinWaitingGameHint: "Wait for it to end, then the room will approve you.",
@@ -297,7 +297,7 @@ export const TEXT: Record<Lang, Record<string, string>> = {
     subtitle: "ทุกคำกล่าวอ้างมีราคา ทุกบัลลังก์ล้วนช่วงชิงได้",
     solo: "เล่นกับบอท", create: "สร้างห้อง", join: "เข้าห้อง", name: "ชื่อของคุณ", namePlaceholder: "ตั้งชื่อในราชสำนัก",
     players: "จำนวนผู้เล่น", firstTurn: "ผู้เล่นเริ่มก่อน", start: "เข้าสู่ราชสำนัก", createRoom: "สร้างห้องส่วนตัว", joinRoom: "เข้าด้วยรหัส", roomCode: "รหัสห้อง", roomPlaceholder: "เช่น F7KQ2",
-    chooseFirst: "เลือกผู้เล่นคนแรก", rulebook: "สรุปบทบาท", rules: "กติกา", sound: "เสียง", motion: "ลดการเคลื่อนไหว", cameraOn: "กล้อง: เปิด", cameraOff: "กล้อง: ปิด", micOn: "ไมโครโฟน: เปิด", micOff: "ไมโครโฟน: ปิด", mediaTitle: "เสียงและวิดีโอ", mediaHint: "เลือกเปิดกล้องและไมโครโฟนได้", audioOnly: "เสียงเท่านั้น", noCamera: "ปิดกล้อง", disconnected: "ไม่ได้เชื่อมต่อ", mediaError: "ไม่ได้รับอนุญาตให้ใช้กล้องหรือไมโครโฟน", mediaSecure: "กล้องและไมโครโฟนต้องใช้ HTTPS หรือ localhost", deviceMissing: "ไม่พบกล้องหรือไมโครโฟนในอุปกรณ์นี้",
+    chooseFirst: "เลือกผู้เล่นคนแรก", rulebook: "สรุปบทบาท", rules: "กติกา", sound: "เสียง", motion: "ลดการเคลื่อนไหว", mediaError: "ไม่ได้รับอนุญาตให้ใช้กล้องหรือไมโครโฟน", mediaSecure: "กล้องและไมโครโฟนต้องใช้ HTTPS หรือ localhost", deviceMissing: "ไม่พบกล้องหรือไมโครโฟนในอุปกรณ์นี้",
     treasury: "คลังหลวง", court: "ผู้เล่น", yourTurn: "ตาคุณ", activeTurn: "กำลังเล่น", nextTurn: "ตาถัดไป", waiting: "กำลังรอการตอบกลับ…", waitingFor: "กำลังเลือกการกระทำ…", waitingTag: "รอผู้เล่น", chooseAction: "เลือกการกระทำ",
     tagClaim: "อ้างบทบาท", tagDukeBlock: "Duke บล็อกได้",
     joinWaiting: "กำลังรอผู้เล่นในห้องอนุมัติ…", joinWaitingHint: "หัวหน้าห้องหรือผู้เล่นคนใดก็ได้ในห้องสามารถอนุญาตให้คุณเข้าร่วมได้", joinAsks: "ขอเข้าร่วมห้องนี้", approve: "อนุญาต", deny: "ปฏิเสธ", joinLost: "การเชื่อมต่อขาดหายระหว่างรออนุมัติ กรุณาลองเข้าร่วมใหม่อีกครั้ง", joinWaitingGame: "เกมกำลังดำเนินอยู่…", joinWaitingGameHint: "รอจนเกมจบลง จากนั้นผู้เล่นในห้องจะอนุญาตให้คุณเข้าร่วม",
@@ -376,7 +376,6 @@ const TH_ERROR_MAP: Record<string, string> = {
   "The host has not started the game.": "หัวหน้าห้องยังไม่เริ่มเกม",
   "Room session not found.": "ไม่พบเซสชันของห้องนี้",
   "The action could not be applied.": "ไม่สามารถดำเนินการนี้ได้",
-  "LiveKit is not configured on this server.": "ยังไม่ได้ตั้งค่า LiveKit บนเซิร์ฟเวอร์นี้",
   "You cannot target a player of the same faction while both factions remain.": "ไม่สามารถโจมตีฝ่ายเดียวกันได้ขณะที่ยังมีทั้งสองฝ่ายอยู่ในเกม",
   "Converting yourself costs 1 coin.": "การเปลี่ยนฝ่ายตัวเองต้องใช้ 1 เหรียญ",
   "Converting a rival costs 2 coins.": "การเปลี่ยนฝ่ายคู่แข่งต้องใช้ 2 เหรียญ",
@@ -384,12 +383,6 @@ const TH_ERROR_MAP: Record<string, string> = {
   "This player cannot answer the Embezzle challenge now.": "ยังไม่ถึงเวลาตอบคำท้ายักยอกคลังกลาง",
   "A player of the same faction cannot block Foreign Aid while both factions remain.": "ผู้เล่นฝ่ายเดียวกันบล็อกเงินช่วยเหลือไม่ได้ ขณะที่ยังมีทั้งสองฝ่ายอยู่ในเกม",
   "This player cannot choose the starting faction now.": "ยังไม่ถึงเวลาที่ผู้เล่นนี้จะเลือกฝ่ายเริ่มต้น",
-  "Camera and microphone require HTTPS.": "กล้องและไมโครโฟนต้องใช้งานผ่าน HTTPS หรือ localhost",
-  "Camera or microphone permission was denied.": "ไม่ได้รับอนุญาตให้ใช้กล้องหรือไมโครโฟน กรุณาตรวจสอบสิทธิ์ของเบราว์เซอร์",
-  "No camera device found.": "ไม่พบกล้องในอุปกรณ์นี้",
-  "No microphone device found.": "ไม่พบไมโครโฟนในอุปกรณ์นี้",
-  "Camera is already in use by another app.": "กล้องกำลังถูกใช้งานโดยแอปอื่น",
-  "Microphone is already in use by another app.": "ไมโครโฟนกำลังถูกใช้งานโดยแอปอื่น",
   "Room code not found or already closed.": "ไม่พบรหัสห้องหรือห้องปิดไปแล้ว",
   "Spectator capacity reached.": "มีผู้ชมเต็มจำนวนแล้ว",
   "This room is private. Only public rooms can be watched.": "ห้องนี้เป็นห้องส่วนตัว เข้าชมได้เฉพาะห้องสาธารณะเท่านั้น",
@@ -416,10 +409,6 @@ export function formatLog(line: string, lang: Lang = "en"): string {
 export function localizeError(message: string | undefined, lang: Lang = "en"): string {
   if (!message) return "";
   if (lang !== "th") return message;
-  if (message.startsWith("Unable to connect to LiveKit media server.")) {
-    const detail = message.slice("Unable to connect to LiveKit media server.".length).trim();
-    return detail ? `ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เสียงและวิดีโอได้ ${detail}` : "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เสียงและวิดีโอได้";
-  }
   const cooldown = /^Please wait (\d+)s before asking to join again\.$/.exec(message);
   if (cooldown) return `กรุณารอ ${cooldown[1]} วินาทีก่อนขอเข้าร่วมอีกครั้ง`;
   return TH_ERROR_MAP[message] ?? message;

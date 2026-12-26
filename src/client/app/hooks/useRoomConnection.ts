@@ -6,7 +6,6 @@ import { playCue } from "../../audio/audio";
 import { computeReconnectDelayMs } from "../../lib/reconnect";
 import { findSeat, forgetSeat, pruneSeats, saveSeat } from "../../lib/roomSeats";
 import { appBasePath, type ChatEntry, type LobbyData, type MatchRecord, type SetupTab } from "../model";
-import type { EnsureLiveMedia } from "./useLiveMedia";
 import type { LiveValues } from "./useLiveValues";
 import type { RoomActions } from "./useRoomState";
 import type { TableActions } from "./useTableState";
@@ -27,14 +26,13 @@ export type SendRoom = (type: string, payload?: Record<string, unknown>) => bool
 
 /** The room's WebSocket: joining, resuming after a drop, and applying what the server sends. */
 export function useRoomConnection({
-  room, roomActions, tableActions, live, setSetupTab, ensureLiveMedia, resetMatchTracking, showToast, setToast, t,
+  room, roomActions, tableActions, live, setSetupTab, resetMatchTracking, showToast, setToast, t,
 }: {
   room: { roomId: string | null; joinPending: { by: "code" | "spectator" } | null };
   roomActions: RoomActions;
   tableActions: TableActions;
   live: LiveValues;
   setSetupTab: (tab: SetupTab) => void;
-  ensureLiveMedia: EnsureLiveMedia;
   resetMatchTracking: () => void;
   showToast: ShowToast;
   setToast: (toast: null) => void;
@@ -179,7 +177,6 @@ export function useRoomConnection({
         roomActions.setRoomId(rId);
         roomActions.setMyId(pId);
         roomActions.setIsHost(Boolean(data.isHost));
-        roomActions.setLivekitEnabled(Boolean(data.livekitEnabled));
         if (!spec) {
           const token = typeof data.sessionToken === "string" ? data.sessionToken : "";
           sessionStorage.setItem("court-player-id", pId);
@@ -194,9 +191,6 @@ export function useRoomConnection({
         }
         history.replaceState(null, "", `${appBasePath()}?room=${encodeURIComponent(rId)}`);
         setToast(null);
-      } else if (data.type === "livekit-ticket") {
-        const pId = sessionPlayerId || live.current.myId || "";
-        void ensureLiveMedia().then((client) => client.connect(String(data.url), String(data.token), pId));
       } else if (data.type === "resume-declined") {
         suppressReconnectRef.current = true;
         socket.close();
@@ -213,7 +207,6 @@ export function useRoomConnection({
         roomActions.setRosterPlayers(lobbyMsg.players.map(({ id, name, flair }) => ({ id, name, flair })));
         roomActions.setRoomHostId(lobbyMsg.hostId);
         roomActions.setIsHost(!live.current.isSpectator && lobbyMsg.hostId === (sessionPlayerId || live.current.myId));
-        roomActions.setLivekitEnabled(Boolean(lobbyMsg.livekitEnabled));
         roomActions.setSpectatorCount(Array.isArray(lobbyMsg.spectators) ? lobbyMsg.spectators.length : 0);
         if (lobbyMsg.scores) roomActions.setScores(lobbyMsg.scores);
         if (typeof lobbyMsg.roundNumber === "number") roomActions.setRoundNumber(lobbyMsg.roundNumber);
@@ -229,7 +222,6 @@ export function useRoomConnection({
           roomActions.setRoomHostId(data.hostId);
           roomActions.setIsHost(!live.current.isSpectator && data.hostId === (sessionPlayerId || live.current.myId));
         }
-        if (typeof data.livekitEnabled === "boolean") roomActions.setLivekitEnabled(data.livekitEnabled);
         if (Array.isArray(data.spectators)) roomActions.setSpectatorCount(data.spectators.length);
         if (Array.isArray(data.players)) {
           roomActions.setRosterPlayers(
@@ -338,7 +330,7 @@ export function useRoomConnection({
       reconnectTimerRef.current = window.setTimeout(() => connectRoom("resume", {}), delayMs);
     });
   }, [
-    clearRoomSession, showToast, setToast, resetMatchTracking, ensureLiveMedia, setSetupTab, roomActions, tableActions, live,
+    clearRoomSession, showToast, setToast, resetMatchTracking, setSetupTab, roomActions, tableActions, live,
   ]);
 
   // Trigger an immediate resume attempt when browser connectivity recovers

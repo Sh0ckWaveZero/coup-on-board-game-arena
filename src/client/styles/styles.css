@@ -165,7 +165,6 @@ svg { display: block; }
 .icon-button svg { width: 19px; height: 19px; }
 .icon-button:hover { color: var(--gold-hi); background: color-mix(in srgb, var(--gold-84) 7%, transparent); border-color: var(--line); }
 .icon-button[aria-pressed="true"] { color: var(--gold-hi); border-color: var(--line-bright); }
-.icon-button.is-live { color: var(--neutral-91); border-color: rgba(139, 177, 137, .56); background: rgba(91, 134, 89, .3); }
 /* Tooltips exist only where hover exists: a hidden tooltip still widens the page on phones. */
 @media (hover: hover) {
   [data-tooltip] { position: relative; }
@@ -252,7 +251,7 @@ svg { display: block; }
 .button--quiet { color: #b2b3a9; border-color: var(--line); background: color-mix(in srgb, var(--white) 2.5%, transparent); }
 .button--quiet:hover:not(:disabled) { color: var(--paper); border-color: var(--line-bright); }
 /* Press feedback for plain controls only, never artwork cards. Zero specificity, so any other filter wins. */
-:where(:is(.button, .icon-button, .choice-pill, .target-pill, .reaction-btn, .quick-toggle-pill, .rules-chapter-pill, .rules-audio-btn, .media-toggle, .gyro-pill, .text-button, .details-toggle, .lobby-cancel-btn, .lobby-seat__btn, .dialog-close, .audio-settings__toggle, .mode-switch button, .whats-new-versions button):active:not(:disabled)) { filter: brightness(.85); }
+:where(:is(.button, .icon-button, .choice-pill, .target-pill, .reaction-btn, .quick-toggle-pill, .rules-chapter-pill, .rules-audio-btn, .gyro-pill, .text-button, .details-toggle, .lobby-cancel-btn, .lobby-seat__btn, .dialog-close, .audio-settings__toggle, .mode-switch button, .whats-new-versions button):active:not(:disabled)) { filter: brightness(.85); }
 .setup-form .button--primary { margin-top: 9px; }
 .setup-footnote { display: flex; align-items: center; gap: 9px; margin: auto 0 0; padding-top: 10px; color: var(--neutral-82); font: var(--text-secondary)/1.5 var(--sans); }
 .setup-footnote svg { width: 14px; height: 14px; color: var(--gold); }
@@ -441,29 +440,6 @@ svg { display: block; }
 .screen-heading p:last-child { margin: 6px 0 0; color: var(--muted); }
 .room-code { flex: 0 0 auto; color: var(--gold-hi); font: clamp(1.25rem, 4vw, 2rem)/1.25 var(--mono); letter-spacing: .12em; padding: 12px 16px; border: 1px solid var(--line-bright); background: color-mix(in srgb, var(--gold-72) 7%, transparent); }
 .lobby-panel { position: relative; padding: 28px; border: 1px solid var(--line-bright); background: linear-gradient(140deg, color-mix(in srgb, var(--panel-raised) 78%, transparent), color-mix(in srgb, var(--ink-2) 84%, transparent)); }
-.media-panel { min-width: 0; margin: 18px 0; padding: 14px; border: 1px solid color-mix(in srgb, var(--neutral-86) 16%, transparent); background: linear-gradient(140deg, color-mix(in srgb, var(--ink) 66%, transparent), color-mix(in srgb, var(--panel) 76%, transparent)); }
-.media-panel__heading { display: flex; align-items: center; justify-content: space-between; gap: 15px; margin-bottom: 12px; }
-.media-panel__heading small { display: block; margin-top: 4px; color: var(--neutral-82); font: var(--text-secondary)/1.45 var(--sans); }
-.media-controls { display: flex; flex: 0 0 auto; gap: 6px; }
-.media-toggle { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 7px 12px; color: var(--neutral-90); border: 1px solid var(--line); background: color-mix(in srgb, var(--white) 4%, transparent); font: var(--text-secondary)/1.35 var(--sans); cursor: pointer; touch-action: manipulation; transition: color .18s, border-color .18s, background .18s; }
-.media-toggle svg { width: 16px; height: 16px; }
-.media-toggle:hover { color: var(--paper); border-color: var(--line-bright); }
-.media-toggle.is-on { color: var(--neutral-91); border-color: rgba(139, 177, 137, .56); background: rgba(91, 134, 89, .16); }
-.media-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 8px; }
-.media-tile { min-width: 0; padding: 4px; border: 1px solid color-mix(in srgb, var(--neutral-90) 13%, transparent); background: color-mix(in srgb, var(--neutral-13) 40%, transparent); }
-.media-tile.is-disconnected { opacity: .52; }
-.media-tile__screen { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 10; overflow: hidden; background: radial-gradient(ellipse at 50% 0, color-mix(in srgb, var(--dim) 22%, transparent), transparent 68%), var(--ink); }
-.media-tile__screen video { width: 100%; height: 100%; object-fit: cover; }
-.media-tile.is-self .media-tile__screen video { transform: scaleX(-1); }
-.media-avatar { display: flex; flex-direction: column; align-items: center; gap: 7px; color: var(--neutral-86); }
-.media-avatar > span { width: 40px; height: 40px; display: grid; place-items: center; color: var(--gold-89); border: 1px solid rgba(201, 179, 119, .45); background: color-mix(in srgb, var(--gold-72) 10%, transparent); font: 0.75rem var(--mono); }
-.media-avatar small { color: var(--neutral-82); font: var(--text-meta)/1.35 var(--sans); text-transform: uppercase; }
-.media-tile__badge { position: absolute; inset: auto 5px 5px; display: flex; align-items: flex-start; gap: 7px; min-width: 0; padding: 6px 8px; color: var(--neutral-99); background: color-mix(in srgb, var(--neutral-15) 90%, transparent); font: var(--text-meta)/1.3 var(--sans); text-transform: uppercase; }
-.media-tile__badge > span { min-width: 0; overflow-wrap: anywhere; }
-.media-tile__badge i { display: grid; place-items: center; color: #a3a69b; font-style: normal; }
-.media-tile__badge i.mic-live { color: #b6d6a3; }
-.media-tile__badge svg { width: 12px; height: 12px; }
-.media-tile__screen audio { position: absolute; width: 0; height: 0; opacity: 0; pointer-events: none; }
 .lobby-panel__top { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px 20px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
 .lobby-panel__top > div:first-child { min-width: 0; flex: 1 1 240px; }
 .lobby-panel__actions { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; flex-wrap: wrap; }
@@ -1028,11 +1004,6 @@ input.court-slider {
   .screen-heading h1 { font-size: clamp(1.85rem, .75rem + 5.4vw, 2.35rem); }
   .room-code { width: 100%; text-align: center; padding: 10px 14px; font-size: 1.2rem; }
   .lobby-panel { padding: 14px; }
-  .media-panel { margin: 12px 0; padding: 10px; }
-  .media-panel__heading { align-items: flex-start; flex-direction: column; gap: 10px; }
-  .media-controls { width: 100%; }
-  .media-toggle { flex: 1; padding: 7px 8px; font-size: 0.78rem; white-space: nowrap; }
-  .media-tiles { grid-template-columns: repeat(auto-fit, minmax(min(136px, 100%), 1fr)); }
   .lobby-panel__top { align-items: stretch; flex-direction: column; gap: 12px; padding-bottom: 16px; }
   .lobby-panel__top > div:first-child { width: 100%; flex: 0 0 auto; }
   .lobby-panel__actions { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
@@ -1114,8 +1085,6 @@ input.court-slider {
 .button { min-height: 54px; font-size: var(--text-secondary); }
 .button svg { width: 22px; height: 22px; }
 .setup-form .button--primary { min-height: 56px; }
-.media-toggle { min-height: 48px; }
-.media-toggle svg { width: 22px; height: 22px; }
 .action-seal { width: 40px; height: 40px; }
 .action-card { grid-template-columns: 42px minmax(0, 1fr); min-height: 90px; padding: 10px 12px; }
 .target-select select { min-height: 52px; }
@@ -1923,36 +1892,8 @@ body.reduce-motion .chat-topbar-btn.has-unread { animation: none; }
   .reaction-btn { width: 31px; height: 29px; font-size: 0.9rem; }
 }
 
-.media-panel.is-compact-voice .media-panel__heading { margin-bottom: 0; }
-.media-voice-strip { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.media-voice-pill {
-  display: inline-flex; align-items: center; gap: 5px;
-  padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px;
-  background: color-mix(in srgb, var(--ink) 78%, transparent); color: var(--neutral-90); font: var(--text-meta)/1.25 var(--sans); white-space: nowrap;
-}
-.media-voice-pill.is-self { border-color: color-mix(in srgb, var(--gold-hi) 45%, transparent); color: var(--gold-hi); }
-.media-voice-pill.is-speaking { border-color: var(--green-81); background: rgba(48, 96, 54, .32); color: #e5fbe2; }
-
 /* Mobile ergonomic HUD layout: eliminate constant scrolling during gameplay */
 @media (max-width: 680px) {
-  .media-panel.is-compact-voice { margin: 6px 0 8px; padding: 7px 10px; }
-  .media-panel.is-compact-voice .media-panel__heading {
-    flex-direction: row; align-items: center; justify-content: space-between; gap: 8px;
-  }
-  .game-shell .media-panel.is-compact-voice .media-panel__heading small { display: none; }
-  .media-panel.is-compact-voice .media-controls { width: auto; flex: 0 0 auto; gap: 5px; }
-  .media-panel.is-compact-voice .media-toggle {
-    flex: 0 0 auto; min-height: 34px; padding: 5px 9px; font-size: 0.74rem; white-space: nowrap;
-  }
-  .media-panel.is-compact-voice .media-toggle svg { width: 15px; height: 15px; }
-  .media-voice-strip { flex-wrap: nowrap; overflow-x: auto; gap: 5px; margin-top: 6px; padding-bottom: 2px; }
-  .media-panel.has-video-grid { margin: 6px 0 8px; padding: 8px 10px; }
-  .media-panel.has-video-grid .media-panel__heading { gap: 6px; }
-  .media-panel.has-video-grid .media-toggle { min-height: 36px; padding: 5px 8px; font-size: 0.76rem; }
-  .media-panel.has-video-grid .media-tiles {
-    display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 6px; margin-top: 8px; padding-bottom: 2px;
-  }
-  .media-panel.has-video-grid .media-tile { flex: 0 0 108px; }
 
   .game-shell--mobile-hud { padding-bottom: calc(134px + env(safe-area-inset-bottom)); }
   .play-dock--mobile-hud .play-dock__hud {
@@ -2101,7 +2042,6 @@ body.reduce-motion .chat-topbar-btn.has-unread { animation: none; }
 .card-dialog-modal.is-entering { animation: turn-modal-pop .22s cubic-bezier(.16,.84,.44,1) both; }
 .reference-modal { width: min(460px, calc(100% - 24px)); }
 .rules-modal { width: min(820px, calc(100% - 24px)); padding: 0; }
-.media-tile.is-speaking { border-color: var(--green-81); box-shadow: 0 0 14px color-mix(in srgb, var(--green-81) 45%, transparent); }
 .toast-dismiss { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; background: transparent; vertical-align: middle; }
 /* Undoes the browser's own popover box; each user sets its place. */
 .top-layer { inset: auto; margin: 0; padding: 0; border: 0; background: none; color: inherit; overflow: visible; }
@@ -2996,10 +2936,9 @@ body.reduce-motion .court-burn-fx { display: none; }
    states here. Give each state a system-colour border or outline instead. */
 @media (forced-colors: active) {
   .button, .icon-button, .choice-pill, .target-pill, .action-card, .seat-card,
-  .rules-chapter-pill, .quick-toggle-pill, .gyro-pill, .media-toggle { border: 1px solid ButtonText; }
+  .rules-chapter-pill, .quick-toggle-pill, .gyro-pill { border: 1px solid ButtonText; }
   .action-card.is-selected, .choice-pill.is-selected, .target-pill.is-selected,
-  .rules-chapter-pill.is-active, .quick-toggle-pill.is-active, .gyro-pill.is-active,
-  .media-toggle.is-on, .chat-topbar-btn.is-open { outline: 3px solid Highlight; outline-offset: 2px; }
+  .rules-chapter-pill.is-active, .quick-toggle-pill.is-active, .gyro-pill.is-active, .chat-topbar-btn.is-open { outline: 3px solid Highlight; outline-offset: 2px; }
   .seat-card.is-active, .seat-card.is-you { outline: 2px solid Highlight; outline-offset: 2px; }
   .seat-card.is-targetable { outline: 2px dashed LinkText; outline-offset: 2px; }
   .seat-card.is-targeted, .seat-card.is-winner { outline: 3px solid Highlight; outline-offset: 2px; }
@@ -3325,13 +3264,6 @@ dialog.turn-modal:has(.verdict-panel) { width: min(980px, calc(100% - 32px)); ma
 .topbar--game .brand__word { white-space: nowrap; }
 .topbar__leave { color: #efb3a8; }
 @media (min-width: 900px) { .topbar .topbar__narrow { display: none; } }
-.topbar__media { display: none; }
-@media (min-width: 1181px) {
-  .topbar__media { display: flex; align-items: center; gap: 4px; }
-  /* The topbar holds the camera and microphone, so the strip shows only while someone uses them. */
-  .game-shell .media-panel__heading, .game-shell .media-panel.is-idle { display: none; }
-  .game-shell .media-voice-strip { margin-top: 0; }
-}
 @media (max-width: 899px) { .topbar .topbar__wide { display: none; } }
 .game-menu button { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 10px; border: 0; border-radius: 4px; background: none; color: var(--neutral-91); font: 500 .9rem/1.35 var(--sans); text-align: left; cursor: pointer; }
 .game-menu button:hover { background: color-mix(in srgb, var(--gold) 12%, transparent); color: var(--gold-hi); }
@@ -3466,8 +3398,6 @@ dialog.turn-modal:has(.verdict-panel) { width: min(980px, calc(100% - 32px)); ma
   .lobby-seat:has(.lobby-seat__actions) strong { padding-right: 28px; }
   /* The room code is already shown above, and the copy button gives the link. */
   .lobby-panel__top > div:first-child { display: none; }
-  .lobby-shell .media-panel__heading { flex-wrap: wrap; }
-  .lobby-shell .media-panel__heading > :first-child { flex: 1 1 100%; }
   /* Lets the sticky start button travel the whole panel, not only this block. */
   .lobby-controls { display: contents; }
   .lobby-controls > * { margin-top: 14px; }

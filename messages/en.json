@@ -13,7 +13,6 @@
     "back_to_lobby": "Back to lobby",
     "make_host_named": "Make {name} the host",
     "remove_player_named": "Remove {name}",
-    "participant_video": "{name}'s video",
     "document_title": "COUP — Court of Ashes",
     "title_lobby": "Waiting room",
     "title_game": "In game",
@@ -501,11 +500,6 @@
     "phase_dealing": "Dealing to the Court",
     "phase_fate_sealed": "Your Fate is Sealed",
     "reveal_title": "Reveal Your Influence"
-  },
-  "media": {
-    "hint_configure_livekit": "Configure LIVEKIT_URL for voice & video",
-    "hint_connecting": "Connecting voice & video…",
-    "hint_ready_anytime": "Mic & camera ready anytime"
   },
   "whats_new": {
     "title": "What's new",

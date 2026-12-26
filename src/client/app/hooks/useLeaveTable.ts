@@ -8,7 +8,7 @@ import type { TableActions, TableState } from "./useTableState";
 /** Leaving a room or a solo game, and starting the next solo round. */
 export function useLeaveTable({
   name, table, room, live, prevGameRef, roomActions, tableActions, stopSolo, seatOrder, startSoloGame, leaveRoom,
-  disconnectMedia, setToast,
+  setToast,
 }: {
   name: string;
   table: TableState;
@@ -21,7 +21,6 @@ export function useLeaveTable({
   seatOrder: () => string[] | undefined;
   startSoloGame: (cleanName: string, seatOrder?: string[]) => void;
   leaveRoom: () => void;
-  disconnectMedia: () => void;
   setToast: (toast: null) => void;
 }) {
   const { screen, game } = table;
@@ -30,7 +29,6 @@ export function useLeaveTable({
 
   const restartGame = useCallback(() => {
     setLeavePending(false);
-    disconnectMedia();
     leaveRoom();
     stopSolo();
     history.replaceState(null, "", location.pathname);
@@ -53,7 +51,7 @@ export function useLeaveTable({
     tableActions.setDealActive(false);
     tableActions.setScreen("setup");
     setToast(null);
-  }, [disconnectMedia, leaveRoom, stopSolo, prevGameRef, live, roomActions, tableActions, setToast]);
+  }, [leaveRoom, stopSolo, prevGameRef, live, roomActions, tableActions, setToast]);
 
   /** Another solo round keeps the same name, seats and table settings instead of going back to setup. */
   const playAgainSolo = useCallback(() => {

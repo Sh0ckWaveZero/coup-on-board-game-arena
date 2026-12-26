@@ -35,7 +35,6 @@ interface Mixer {
 let sharedCtx: AudioContext | null = null;
 let mixer: Mixer | null = null;
 let sfxVolume = 0.85;
-let audioSessionType: "" | "playback" | "play-and-record" = "";
 
 let bgmTheme: BgmTheme = "court";
 let bgmEnabled = false;
@@ -174,12 +173,11 @@ export function setSfxVolume(vol: number): void {
   }
 }
 
-export function setAudioSession(type: "playback" | "play-and-record"): void {
-  if (type === audioSessionType) return;
-  audioSessionType = type;
+/** Lets the game be heard on an iPhone whose ring switch is on silent. */
+function setPlaybackSession(): void {
   try {
     const nav = navigator as Navigator & { audioSession?: { type: string } };
-    if (nav.audioSession) nav.audioSession.type = type;
+    if (nav.audioSession) nav.audioSession.type = "playback";
   } catch {}
 }
 
@@ -654,7 +652,7 @@ function bindAudioVisibility(): void {
         bgmPausedByVisibility = true;
         stopAllBgm();
       }
-      if (sharedCtx && sharedCtx.state === "running" && audioSessionType !== "play-and-record") {
+      if (sharedCtx && sharedCtx.state === "running") {
         void sharedCtx.suspend().catch(() => {});
       }
       return;
@@ -712,7 +710,7 @@ export function setBgmEnabled(enabled: boolean): void {
 }
 
 export function unlockAudio(): void {
-  if (!audioSessionType) setAudioSession("playback");
+  setPlaybackSession();
   const ctx = getAudioContext();
   if (!ctx) return;
   void decode(ctx, bankUrl).catch(() => {});

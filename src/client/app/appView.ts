@@ -11,7 +11,6 @@ import { useTooltipDismiss } from "./hooks/useTooltipDismiss";
 import { useDocumentTitle } from "./hooks/useDocumentTitle";
 import { useLanguage } from "./hooks/useLanguage";
 import { useLeaveTable } from "./hooks/useLeaveTable";
-import { useLiveMedia, useMediaToggles } from "./hooks/useLiveMedia";
 import { useLiveValues } from "./hooks/useLiveValues";
 import { useMatchTracking } from "./hooks/useMatchTracking";
 import { useMotion } from "./hooks/useMotion";
@@ -66,7 +65,6 @@ export function useAppViewModel() {
   useTapSound(live);
   const gyro = useGyro({ table, reduceMotion, soloReformation: form.soloReformation, showToast });
   const publicRooms = usePublicRooms(table.screen, form.setupTab);
-  const { media, ensureLiveMedia, disconnectMedia } = useLiveMedia({ live, roomId, livekitEnabled: room.livekitEnabled, showToast });
   const impact = useTableEffects({ table, tableActions, prevGameRef, fxRef, myId, reduceMotion, live });
   const { soloMatchIdRef, resetMatchTracking, ...tracking } = useMatchTracking(game, room);
   const { runSoloStep, startSoloGame, restoreSolo, seatOrder, stopSolo } = useSoloGame({
@@ -74,7 +72,7 @@ export function useAppViewModel() {
     shuffleSetting: shuffle.shuffleSetting, resetMatchTracking, showToast, setToast, t,
   });
   const { sendRoom, connectRoom, resumeRoom, cancelJoin, leaveRoom } = useRoomConnection({
-    room, roomActions, tableActions, live, setSetupTab: formActions.setSetupTab, ensureLiveMedia, resetMatchTracking,
+    room, roomActions, tableActions, live, setSetupTab: formActions.setSetupTab, resetMatchTracking,
     showToast, setToast, t,
   });
   useSessionRestore(resumeRoom, restoreSolo);
@@ -82,10 +80,9 @@ export function useAppViewModel() {
   // On a phone the open chat covers the page, so everything behind it is out of reach until it closes.
   const phone = useMediaQuery("(max-width: 680px)");
   const chatSheetOpen = phone && room.chatOpen && Boolean(roomId) && table.screen !== "setup";
-  const mediaToggles = useMediaToggles(ensureLiveMedia, sendRoom);
   const leaving = useLeaveTable({
     name: form.name, table, room, live, prevGameRef, roomActions, tableActions, stopSolo, seatOrder, startSoloGame,
-    leaveRoom, disconnectMedia, setToast,
+    leaveRoom, setToast,
   });
   const handleSetupSubmit = useSetupSubmit(form, { flagField: formActions.flagField, startSoloGame, connectRoom });
 
@@ -122,9 +119,9 @@ export function useAppViewModel() {
 
   return {
     ...language, ...motion, ...audio, ...shuffle, ...form, ...formActions, ...room, ...roomActions, ...table, ...tableActions,
-    ...gyro, ...publicRooms, ...impact, ...tracking, ...chat, ...mediaToggles, ...leaving, ...turn, ...menus,
+    ...gyro, ...publicRooms, ...impact, ...tracking, ...chat, ...leaving, ...turn, ...menus,
     soloFastBots, setSoloFastBots, autoPassChallenge, setAutoPassChallenge, showProfile,
-    setShowProfile, showRules, setShowRules, showReference, setShowReference, toast, setToast, showToast, media,
+    setShowProfile, showRules, setShowRules, showReference, setShowReference, toast, setToast, showToast,
     runSoloStep, sendRoom, connectRoom, cancelJoin, handleSetupSubmit,
     sendReaction, copyInviteLink, chronicleItems, chatSheetOpen,
     showTurnModal: turn.needsMyInput && !table.turnModalHidden && !dealActive,

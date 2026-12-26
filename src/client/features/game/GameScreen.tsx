@@ -1,5 +1,4 @@
 import { ACTIONS, type ActionId, type GameView } from "../../../shared/engine";
-import { MediaStrip } from "../media/MediaStrip";
 import { useAppView } from "../../app/appView";
 import { ToastMessage } from "../../components/ToastMessage";
 import { RoomUtilities } from "../lobby/RoomUtilities";
@@ -22,8 +21,8 @@ export function GameScreen() {
 
 function GameBoard({ game }: { game: GameView }) {
   const {
-    chatSheetOpen, lang, roomId, myId, isSpectator, livekitEnabled, afkIds, selectedAction, unopenedSlots, media, t, isWinner, myTurn,
-    handleToggleCamera, handleToggleMic,
+    chatSheetOpen, lang, roomId, myId, isSpectator, afkIds, selectedAction, unopenedSlots, t, isWinner, myTurn,
+   
   } = useAppView();
   const hand = game.players.find((p) => p.id === myId);
   const handCoins = hand?.coins ?? 0;
@@ -43,18 +42,6 @@ function GameBoard({ game }: { game: GameView }) {
 
       <div className="game-layout game-layout--single">
         <section className="main-column">
-          {roomId && !isSpectator && (
-            <MediaStrip
-              players={game.players}
-              myId={myId}
-              lang={lang}
-              livekitEnabled={livekitEnabled}
-              media={media}
-              onToggleCamera={() => void handleToggleCamera()}
-              onToggleMic={() => void handleToggleMic()}
-            />
-          )}
-
           <GameTable
             game={game}
             hand={hand}

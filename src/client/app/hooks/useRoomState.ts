@@ -11,7 +11,6 @@ export function useRoomState() {
   const [isSpectator, setIsSpectator] = useState(false);
   const [spectatorCount, setSpectatorCount] = useState(0);
   const [roomHostId, setRoomHostId] = useState("");
-  const [livekitEnabled, setLivekitEnabled] = useState(false);
   const [lobby, setLobby] = useState<LobbyData | null>(null);
   const [rosterPlayers, setRosterPlayers] = useState<RosterPlayer[]>([]);
   const [lobbyFirstId, setLobbyFirstId] = useState<string>("random");
@@ -30,7 +29,7 @@ export function useRoomState() {
   const [unreadChat, setUnreadChat] = useState(0);
 
   const roomActions = useMemo(() => ({
-    setRoomId, setMyId, setIsHost, setIsSpectator, setSpectatorCount, setRoomHostId, setLivekitEnabled,
+    setRoomId, setMyId, setIsHost, setIsSpectator, setSpectatorCount, setRoomHostId,
     setLobby, setRosterPlayers, setLobbyFirstId, setJoinPending, setJoinRequests, setChatMessages,
     setMatchHistory, setTurnDeadline, setAfkIds, setScores, setRoundNumber, setSeatReactions,
     setChatOpen, setUnreadChat,
@@ -59,7 +58,7 @@ export function useRoomState() {
 
   return {
     room: {
-      roomId, myId, isHost, isSpectator, spectatorCount, roomHostId, livekitEnabled, lobby, rosterPlayers, lobbyFirstId,
+      roomId, myId, isHost, isSpectator, spectatorCount, roomHostId, lobby, rosterPlayers, lobbyFirstId,
       joinPending, joinRequests, chatMessages, matchHistory, turnDeadline, afkIds, scores, roundNumber, seatReactions,
       chatOpen, unreadChat,
     },
