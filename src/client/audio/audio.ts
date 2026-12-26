@@ -345,8 +345,9 @@ function playCut(ctx: AudioContext, buffer: AudioBuffer, cue: Cue, at: number, d
 
 // Keep repeated input below the table sounds and reserve headroom for verdicts.
 const cueLevels: Partial<Record<CueKind, number>> = {
-  tap: 0.045, tapPrimary: 0.13, turnPass: 0.045, alertPrompt: 0.2,
-  reveal: 0.19, coin: 0.24, coinPay: 0.24, blockHeld: 0.24,
+  tap: 0.045, tapPrimary: 0.13, turnPass: 0.045, alertPrompt: 0.23, turnPrompt: 0.15,
+  proven: 0.42, caught: 0.48, eliminated: 0.43, win: 0.51, defeat: 0.54,
+  reveal: 0.16, coin: 0.24, coinPay: 0.24, blockHeld: 0.24,
   bell: 0.28, fireTransition: 0.34, shuffle: 0.2, deal: 0.24,
 };
 
@@ -378,6 +379,7 @@ export function playCue(kind: CueKind = "tap", muted = false, count = 1): void {
 const CUE_LIFETIME_MS = 8000;
 const SHUFFLE_FADE_SECONDS = 0.03;
 let nextCardTime = 0;
+const heroGains = new Set<GainNode>();
 const activeGains = new Set<GainNode>();
 const shuffleVoices = new Set<GainNode>();
 
@@ -423,8 +425,13 @@ function renderCue(ctx: AudioContext, kind: CueKind, count: number): void {
     }
 
     if (cue.weight === "hero") {
-      heroUntilMs = wallMs + 850;
-      duckBgmFor(m, now, ending ? 4 : 1.4, ending ? 0 : 0.35);
+      // Let the newest verdict lead while the previous tail recedes.
+      for (const gain of heroGains) gain.gain.setTargetAtTime(0, now, 0.09);
+      heroGains.clear();
+      heroGains.add(voiceGain);
+      heroGains.add(wetGain);
+      heroUntilMs = wallMs + Math.min(1500, cue.duration * 800);
+      duckBgmFor(m, now, ending ? 4 : Math.max(1, cue.duration * 0.75), ending ? 0 : 0.35);
     }
 
     void decode(ctx, bankUrl).then(buffer => {
@@ -438,12 +445,14 @@ function renderCue(ctx: AudioContext, kind: CueKind, count: number): void {
         : cue;
       const repeats = kind === "coin" || kind === "coinPay" ? Math.min(4, Math.max(1, count)) : 1;
       for (let i = 0; i < repeats; i++) {
-        const rate = kind.startsWith("shuffle:") ? rand(0.9, 1.09) : rand(0.98, 1.02);
+        const rate = kind.startsWith("shuffle:") ? rand(0.93, 1.04) : cue.weight === "hero" ? 1 : rand(0.98, 1.02);
         playCut(ctx, buffer, cut, start + i * 0.14, voiceGain, wetGain, rate);
       }
     }).catch(() => {});
     window.setTimeout(() => {
       try { voiceGain.disconnect(); wetGain.disconnect(); } catch {}
+      heroGains.delete(voiceGain);
+      heroGains.delete(wetGain);
       activeGains.delete(voiceGain);
       activeGains.delete(wetGain);
       shuffleVoices.delete(voiceGain);
