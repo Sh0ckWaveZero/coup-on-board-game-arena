@@ -123,7 +123,10 @@ export function ProfileModal({
         <h2 id="profile-modal-title">{playerName || m["profile.default_name"]()}</h2>
       </div>
       <Member lang={lang} />
-      <ProfileKpis stats={stats} winRate={winRate} challengeAcc={challengeAcc} bluffRate={bluffRate} />
+      <section className="profile-section">
+        <h3>{m["profile.local_stats"]()}</h3>
+        <ProfileKpis stats={stats} winRate={winRate} challengeAcc={challengeAcc} bluffRate={bluffRate} />
+      </section>
       <ProfileHistory stats={stats} rankedRoles={rankedRoles} />
       <ProfileActions stats={stats} confirmReset={confirmReset} resetRef={resetRef} cancelRef={cancelRef} onConfirmReset={setConfirmReset} onReset={onReset} />
     </ModalDialog>

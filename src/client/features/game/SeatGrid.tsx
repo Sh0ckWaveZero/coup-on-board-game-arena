@@ -11,6 +11,8 @@ import { SeatWaitBadge } from "./TurnCountdown";
 import { playerColor, roleColor } from "../../lib/theme";
 import { useAppView } from "../../app/appView";
 import { useSeatGrid } from "./useSeatGrid";
+import { cardSkin, useFlair } from "../profile/useFlair";
+import { SeatLevelText, SeatPortrait } from "../profile/SeatFlair";
 
 export type Player = GameView["players"][number];
 
@@ -33,6 +35,7 @@ export function SeatGrid(props: GameTableProps) {
     lang, reduceMotion, roomId, myId, turnDeadline, scores, seatReactions, selectedTarget,
     t, handleInspectRole, isWinner, isMyAction,
   } = useAppView();
+  const flairOf = useFlair();
   const { gridRef, historyPlayerId, setHistoryPlayerId, queuedPlayers, freeCrests } = useSeatGrid(game);
   return (
     <>
@@ -47,6 +50,7 @@ export function SeatGrid(props: GameTableProps) {
           const isNext = !isWinner && player.alive && game.nextPlayerId === player.id && !active;
           const isWaiting = waitingPlayerId === player.id;
           const isYou = player.id === myId;
+          const flair = flairOf(player.id);
           const factionRestricted = game.reformation && activeFactionCount > 1 && activeActionObj.id !== "convertOther";
           const targetable = isMyAction && !isYou && player.alive && activeActionTargetsRival && (!factionRestricted || player.faction !== hand?.faction);
           const targeted = targetable && selectedTarget === player.id;
@@ -78,6 +82,7 @@ export function SeatGrid(props: GameTableProps) {
                   onClick={(e) => { e.stopPropagation(); setHistoryPlayerId(player.id); }}
                 >
                   <HouseCrest crest={player.crest} damaged={remaining < player.influence.length} winner={seatIsWinner} />
+                  <SeatPortrait flair={flair} />
                 </button>
                 <span className="crest-stats" role="tooltip" id={`crest-stats-${seatIdx}`}>
                   {m["app.crest_stats"]({ coins: player.coins, left: remaining, total: player.influence.length })}
@@ -90,6 +95,7 @@ export function SeatGrid(props: GameTableProps) {
                     </span>
                     <span className="seat-tags">
                       {isYou && <> <em>{t("you")}</em></>}
+                      <SeatLevelText flair={flair} />
                       {roomId && (scores[player.id] ?? 0) > 0 && (
                         <span className="seat-wins">★ {scores[player.id]}<span className="visually-hidden"> {m["app.wins"]()}</span></span>
                       )}
@@ -114,7 +120,7 @@ export function SeatGrid(props: GameTableProps) {
                 </div>
                 <span className="seat-coin"><SunCoin size={26} /><b>{player.coins}</b></span>
               </div>
-              <div className="influence-row">
+              <div className="influence-row" {...cardSkin(flair)}>
                 {game.reformation && player.faction && <FactionCard faction={player.faction} lang={lang} />}
                 {player.influence.map((card) =>
                   card.role ? (
@@ -155,6 +161,7 @@ export function SeatGrid(props: GameTableProps) {
         {queuedPlayers.map((qp, idx) => {
           const crest = freeCrests[idx % freeCrests.length] ?? idx;
           const isYou = qp.id === myId;
+          const flair = flairOf(qp.id);
           return (
             <article
               key={qp.id}
@@ -169,12 +176,14 @@ export function SeatGrid(props: GameTableProps) {
               <div className="seat-card__head" style={{ "--player-color": playerColor(crest) } as CSSProperties}>
                 <span className="seat-monogram" aria-hidden="true">
                   <HouseCrest crest={crest} damaged={false} winner={false} />
+                  <SeatPortrait flair={flair} />
                 </span>
                 <div className="seat-name">
                   <strong>
                     <span className="seat-player">{qp.name}</span>
                     <span className="seat-tags">
                       {isYou && <> <em>{t("you")}</em></>}
+                      <SeatLevelText flair={flair} />
                       {(scores[qp.id] ?? 0) > 0 && (
                         <span className="seat-wins">★ {scores[qp.id]}<span className="visually-hidden"> {m["app.wins"]()}</span></span>
                       )}

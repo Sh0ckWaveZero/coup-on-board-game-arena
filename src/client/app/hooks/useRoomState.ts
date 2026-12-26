@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { LOCAL_ID, type ChatEntry, type LobbyData, type MatchRecord } from "../model";
+import { LOCAL_ID, type ChatEntry, type LobbyData, type MatchRecord, type RosterPlayer } from "../model";
 
 export type RoomActions = ReturnType<typeof useRoomState>["roomActions"];
 
@@ -13,7 +13,7 @@ export function useRoomState() {
   const [roomHostId, setRoomHostId] = useState("");
   const [livekitEnabled, setLivekitEnabled] = useState(false);
   const [lobby, setLobby] = useState<LobbyData | null>(null);
-  const [rosterPlayers, setRosterPlayers] = useState<{ id: string; name: string }[]>([]);
+  const [rosterPlayers, setRosterPlayers] = useState<RosterPlayer[]>([]);
   const [lobbyFirstId, setLobbyFirstId] = useState<string>("random");
   /** Set while this client waits for the room to let it in; "code" joiners hold an unattached socket. forGame: the round is still being played. */
   const [joinPending, setJoinPending] = useState<{ by: "code" | "spectator"; forGame: boolean } | null>(null);

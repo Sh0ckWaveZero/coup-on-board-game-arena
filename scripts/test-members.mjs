@@ -69,8 +69,29 @@ assert.equal(denied.type, "error");
 const resumed = await connect(a, { type: "resume", roomId: seat.roomId });
 assert.equal(resumed.type, "joined");
 denied.ws.close();
-const opponent = await connect(b, { type: "join", roomId: seat.roomId });
+const seen = (ws, matches) =>
+  new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(Error("Flair not seen")), 3000);
+    ws.addEventListener("message", function listen(event) {
+      const message = JSON.parse(event.data);
+      const flair = message.type === "roster" && message.players[1]?.flair;
+      if (!flair || !matches(flair)) return;
+      clearTimeout(timeout);
+      ws.removeEventListener("message", listen);
+      resolve(flair);
+    });
+  });
+const joinedLook = seen(resumed.ws, () => true);
+const opponent = await connect(b, {
+  type: "join",
+  roomId: seat.roomId,
+  flair: { level: 99, card: "eclipse", effect: "aurora" },
+});
 assert.equal(opponent.type, "joined");
+assert.deepEqual(await joinedLook, { level: 2, card: "phoenix", effect: "none" });
+const changedLook = seen(resumed.ws, (flair) => flair.card === "classic");
+await b.api("card", "classic");
+await changedLook;
 const started = new Promise((resolve, reject) => {
   const timeout = setTimeout(() => reject(Error("Game did not start")), 3000);
   resumed.ws.onmessage = (event) => {

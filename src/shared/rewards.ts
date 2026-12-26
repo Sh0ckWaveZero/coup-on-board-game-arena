@@ -8,3 +8,13 @@ export const rewards = [
   { kind: "effect", id: "aurora", level: 7 },
 ] as const;
 export const matchXP = (won: boolean) => (won ? 50 : 25);
+
+type RewardId<Kind> = Extract<(typeof rewards)[number], { kind: Kind }>["id"];
+
+/** What everyone at the table can see of a signed-in member. */
+export interface Flair {
+  image?: string;
+  level: number;
+  card: RewardId<"card">;
+  effect: RewardId<"effect">;
+}

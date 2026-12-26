@@ -1,4 +1,5 @@
 import type { BotDifficulty } from "../../shared/engine";
+import type { Flair } from "../../shared/rewards";
 import type { MediaPlayerInfo } from "../features/media/MediaStrip";
 
 /** The player's id in a solo game. */
@@ -20,7 +21,14 @@ export interface LobbyData {
   history?: MatchRecord[];
   chat?: ChatEntry[];
   spectators?: { id: string; name: string }[];
-  players: (MediaPlayerInfo & { isHost: boolean; isBot?: boolean; wins?: number })[];
+  players: (MediaPlayerInfo & { isHost: boolean; isBot?: boolean; wins?: number; flair?: Flair })[];
+}
+
+export interface RosterPlayer {
+  id: string;
+  name: string;
+  /** Only signed-in members have one. */
+  flair?: Flair;
 }
 
 export interface PublicRoomSummary {

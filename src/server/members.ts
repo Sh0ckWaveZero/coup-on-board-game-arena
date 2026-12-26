@@ -4,7 +4,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "./authSchema";
 import { profiles, results } from "./memberSchema";
-import { levelFor, matchXP, rewards } from "../shared/rewards";
+import { levelFor, matchXP, rewards, type Flair } from "../shared/rewards";
 
 const env = process.env;
 const pool = new Pool({
@@ -92,6 +92,14 @@ export async function recordMatch(
   );
   if (rows.length) await db.insert(results).values(rows).onConflictDoNothing();
 }
+export async function loadFlair(id: string): Promise<Flair | undefined> {
+  const { rows: [row] } = await pool.query(
+    'select p.card,p.effect,u.image,(select coalesce(sum(xp),0)::int from results where member=p.id) xp from profiles p join "user" u using(id) where p.id=$1',
+    [id]
+  );
+  if (!row) return;
+  return { image: row.image ?? undefined, level: levelFor(row.xp), card: row.card, effect: row.effect };
+}
 const json = (value: unknown, status = 200) =>
   Response.json(value, { status, headers: { "cache-control": "no-store" } });
 async function totals(id: string) {
@@ -106,7 +114,8 @@ export async function membership(
   req: Request,
   path: string,
   active: (id: string) => string[],
-  disconnect: (id: string, session?: string) => void
+  disconnect: (id: string, session?: string) => void,
+  flairChanged: (id: string) => void
 ) {
   if (!auth) return json({ enabled: false });
   if (path.startsWith("/api/auth/")) {
@@ -140,13 +149,15 @@ export async function membership(
     const item = rewards.find(
       (r) => r.id === target && r.kind === action && r.level <= level
     );
-    if (item)
+    if (item) {
       await pool.query(
         item.kind === "card"
           ? "update profiles set card=$2 where id=$1"
           : "update profiles set effect=$2 where id=$1",
         [id, target]
       );
+      flairChanged(id);
+    }
     else if (action === "rename")
       await pool.query("update profiles set nickname=$2 where id=$1", [
         id,

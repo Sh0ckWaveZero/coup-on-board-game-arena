@@ -1,3 +1,5 @@
+import type { Flair } from "../../../shared/rewards";
+import { cardBackUrl, cardSkin } from "../profile/useFlair";
 import { cardBackArt } from "../../lib/cardArt";
 import type { CSSProperties } from "react";
 import { m } from "../../../paraglide/messages";
@@ -19,12 +21,14 @@ const REPLACEMENT_STEP_COPY: Record<ReplacementPhase, () => string> = {
 /** One card from start to finish: it leaves the deck, then turns over in place. */
 export function ReplacementDrawModal({
   draw,
+  flair,
   muted,
   reduceMotion,
   onReveal,
   onKeep,
 }: {
   draw: { id: number; slotIndex: number; role: RoleId };
+  flair: Flair | undefined;
   muted: boolean;
   reduceMotion: boolean;
   onReveal: (slotIndex: number) => void;
@@ -48,9 +52,9 @@ export function ReplacementDrawModal({
       <div className={`ritual-stage is-${phase}`} style={{ "--role-color": roleColor(draw.role) } as CSSProperties}>
         <span className="ritual-deck" aria-hidden="true" />
         <span className="ritual-deck" aria-hidden="true" />
-        <div className="ritual-card" data-no-tap>
+        <div className="ritual-card" data-no-tap {...cardSkin(flair)}>
           <div className={`ritual-card__turn${faceUp ? " is-face-up" : ""}`}>
-            <div className="ritual-card__face" aria-hidden="true"><img src={cardBackArt} alt="" draggable={false} /></div>
+            <div className="ritual-card__face" aria-hidden="true"><img src={(flair && cardBackUrl(flair.card)) ?? cardBackArt} alt="" draggable={false} /></div>
             {faceUp && <div className="ritual-card__face ritual-card__face--front"><RolePortrait role={draw.role} /></div>}
           </div>
           <button type="button" className="ritual-card__tap" tabIndex={-1} aria-hidden="true"

@@ -1,3 +1,5 @@
+import { useAppView } from "../../app/appView";
+import { cardSkin, useFlair } from "../profile/useFlair";
 import { useId } from "react";
 import { ArrowRight, ChevronsRight, Crown } from "lucide-react";
 import { ROLES, TEXT, type GameView, type Lang } from "../../../shared/engine";
@@ -102,10 +104,12 @@ function RevealCards({ cards, flipped, lang, muted, reduceMotion, onFlip }: {
 }) {
   const opened = cards.filter((_, index) => flipped[index]);
   const stage = useNextCardFocus(opened.length);
+  const { myId } = useAppView();
+  const flairOf = useFlair();
   return (
     <div className="deal-flip-stage" ref={stage}>
       <p className="visually-hidden" aria-live="polite">{opened.map((card) => ROLES[card.role].name).join(", ")}</p>
-      <div className="deal-flip-grid">
+      <div className="deal-flip-grid" {...cardSkin(flairOf(myId))}>
         {cards.map((card, index) => (
           <FlipCard key={card.index} card={card} index={index} flipped={Boolean(flipped[index])} lang={lang} muted={muted} reduceMotion={reduceMotion} onFlip={onFlip} />
         ))}
