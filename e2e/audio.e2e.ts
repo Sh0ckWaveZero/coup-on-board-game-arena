@@ -282,6 +282,8 @@ async function gameplaySuite(browser: Browser): Promise<void> {
   }
   const missingCore = CORE_CUES.filter((k) => !log.includes(k));
   check(log.some((k) => k.startsWith("shuffle:")), "the opening shuffle played its own sound");
+  const dealt = log.filter(k => k === "deal").length;
+  check(dealt === games.length * Number(PLAYERS) * 2, `one sound per dealt card (${dealt})`);
   check(missingCore.length === 0, `core cues rendered${missingCore.length ? `; missing ${missingCore.join(", ")}` : ""}`);
   check(meter.frames > 0 && meter.maxPeak > 0.01, `audio reached the destination (peak ${(20 * Math.log10(meter.maxPeak || 1e-9)).toFixed(1)} dBFS)`);
   check(meter.clipped === 0, `no clipped frames (${meter.clipped}/${meter.frames})`);
@@ -329,11 +331,11 @@ async function musicSuite(browser: Browser): Promise<void> {
   const court = await listen(6000);
   check(court.activeFraction > 0.5 && court.cues === 0, `court theme plays on its own (${Math.round(court.activeFraction * 100)}% of frames, peak ${court.maxDb.toFixed(1)} dBFS)`);
 
-  await page.getByRole("button", { name: "Space", exact: true }).click();
+  await page.getByRole("button", { name: "Chapel of Ashes", exact: true }).click();
   await page.waitForTimeout(2500);
   const space = (await media())[0];
   // 0.45 default volume x 0.52 ambient scale.
-  check(Boolean(space) && !space.paused && Math.abs(space.volume - 0.234) < 0.02, `space theme streams its track (volume ${space?.volume.toFixed(3) ?? "n/a"})`);
+  check(Boolean(space) && !space.paused && Math.abs(space.volume - 0.234) < 0.02, `chapel theme streams its track (volume ${space?.volume.toFixed(3) ?? "n/a"})`);
 
   await page.getByRole("button", { name: /Royal Court/ }).click();
   await page.waitForTimeout(800);

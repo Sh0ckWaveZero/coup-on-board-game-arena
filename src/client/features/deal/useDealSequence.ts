@@ -67,7 +67,6 @@ function useShuffleSequence(
     const host = deckStageRef.current;
     const players = playersRef.current;
     const myIndex = Math.max(0, players.findIndex((player) => player.id === viewerId));
-    playCue("deal", mutedRef.current);
     let cancelled = false;
     let cleanup: (() => void) | undefined;
     void import("../../three/deck3d")

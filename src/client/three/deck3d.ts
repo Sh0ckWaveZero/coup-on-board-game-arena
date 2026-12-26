@@ -580,7 +580,9 @@ export function startThreeDeckShuffle(
   const { beats } = MOTIONS[style];
   let lastPhase = -1;
   let nextBeat = 0;
-  let lastDeal = -1;
+  let nextCard = 0;
+  const dealDelayFor = (card: (typeof cards)[number]) =>
+    card.seatIdx * DEAL_PLAYER_INTERVAL_SECONDS + card.cardIdx * DEAL_CARD_STAGGER_SECONDS;
 
   function draw() {
     const t = Math.min((performance.now() - start) / 1000, endsAt);
@@ -592,25 +594,19 @@ export function startThreeDeckShuffle(
       node.dataset.phase = String(phase);
       onPhaseChange?.(phase);
     }
-    if (phase === 1) {
-      let due: ShuffleBeat | null = null;
-      while (nextBeat < beats.length && beats[nextBeat].at <= t - SPIN_START_SECONDS) {
-        due = beats[nextBeat];
-        nextBeat += 1;
-      }
-      // After a stall only the latest beat sounds, not every one that was missed.
-      if (due) onSound(due.cue, due.step);
-    } else if (phase === 2) {
-      const step = Math.floor((t - DEAL_START_SECONDS) / DEAL_PLAYER_INTERVAL_SECONDS);
-      while (lastDeal < step && lastDeal + 1 < players.length) {
-        lastDeal += 1;
-        onSound("deal", lastDeal);
+    while (nextBeat < beats.length && beats[nextBeat].at <= t - SPIN_START_SECONDS) {
+      const beat = beats[nextBeat++];
+      onSound(beat.cue, beat.step);
+    }
+    if (until === "hand") {
+      while (nextCard < cards.length && dealDelayFor(cards[nextCard]) <= t - DEAL_START_SECONDS) {
+        onSound("deal", nextCard++);
       }
     }
 
     cards.forEach((card, i) => {
       const entry = entryProgress(i, t);
-      const dealDelay = card.seatIdx * DEAL_PLAYER_INTERVAL_SECONDS + card.cardIdx * DEAL_CARD_STAGGER_SECONDS;
+      const dealDelay = dealDelayFor(card);
       const fly = ease((t - DEAL_START_SECONDS - dealDelay) / DEAL_CARD_TRAVEL_SECONDS);
       const pick = ease((t - timing.pickupStartsAt) / DEAL_PICKUP_SECONDS);
 

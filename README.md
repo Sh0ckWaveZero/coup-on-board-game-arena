@@ -11,7 +11,7 @@
 - **บอทที่อ่านเกมได้**: บอทติดตามบทบาทที่แต่ละคนอ้าง ไพ่ที่ถูกจับได้ว่าโกหก และไพ่ที่ยังไม่ปรากฏ แล้วตัดสินใจด้วยการจำลองเกมล่วงหน้า ระดับ Hard ชนะบอทรุ่นเดิมราว 80% ในโต๊ะ 4 คน (วัดด้วย `bun run sim` ดูแนวคิดที่ `docs/ai-bots.md`)
 - **3D Visuals & Audio**:
   - เหรียญทอง 3D แปดเหลี่ยม (Shared WebGL Renderer), พิธีแจกไพ่ 3D, เอฟเฟกต์โจมตี/ขโมย/ท้าทาย/บล็อก/ชนะด้วย Three.js
-  - เสียงเหรียญและเพลงบรรยากาศ (**Ambient BGM**) จาก Pixabay ผสมเสียงประกอบสังเคราะห์สำหรับเอฟเฟกต์อื่น ๆ ปรับระดับเสียงแยก BGM / SFX ได้
+  - เพลงบรรยากาศสองแนวและเอฟเฟกต์ 41 แบบ ปรับระดับเสียง BGM และ SFX แยกกันได้
   - ผู้เล่นกดสุ่มจั่วไพ่และแตะพลิกเปิดดูเองทั้งตอนเริ่มเกม, หลังพิสูจน์สำเร็จ, และตอนใช้ Ambassador / Inquisitor
 - **ห้องออนไลน์ (Multiplayer)**:
   - รองรับ 2–10 คนตามกติกาจำนวนไพ่ 15 / 20 / 25 ใบ, เติมบอทในห้องออนไลน์, โอนหัวหน้าห้อง, นำผู้เล่นออก, เล่นรอบใหม่ในห้องเดิม (Rematch) พร้อม Scoreboard
@@ -24,8 +24,7 @@
 
 ## เครดิตเสียง
 
-- “Coin drop metallic clink sound effect” โดย Universfield ผ่าน Pixabay, ใช้ภายใต้ Pixabay Content License: [ต้นฉบับ](https://pixabay.com/sound-effects/film-special-effects-coin-drop-229314/)
-- “Ambient Soundscapes 003 - Space Atmosphere” โดย audiopapkin ผ่าน Pixabay, ใช้ภายใต้ Pixabay Content License: [ต้นฉบับ](https://pixabay.com/sound-effects/film-special-effects-ambient-soundscapes-003-space-atmosphere-303242/)
+- เพลงที่เรียบเรียงจากเสียงเครื่องดนตรี VSCO Community Edition และเสียงบันทึกจาก Freesound (CC0) ดู [แหล่งที่มาแยกตามเหตุการณ์](AUDIO-SOURCES.md)
 
 ## การติดตั้งและรัน
 
