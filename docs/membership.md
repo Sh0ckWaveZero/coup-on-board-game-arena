@@ -27,7 +27,9 @@ Solo games and guests retain local stats only. Each 100 XP adds a level.
 The monthly board ranks by XP since the start of the UTC month, breaking ties by wins and user ID.
 Lifetime XP persists across months. The profile shows the last 50 online results.
 The Phoenix and Eclipse backs unlock at levels 2 and 5. Embers and Aurora unlock at levels 3 and 7.
-Cosmetics change the local view of hidden cards. They do not change role abilities.
+Each player's hidden cards use the card back and effect that player equipped, and everyone at the table sees them.
+Member seats also show the avatar and level. The server reads these from the profile; clients cannot set them.
+The court deck, bots and guests use the classic back. Cosmetics do not change role abilities.
 
 ## Integration test
 

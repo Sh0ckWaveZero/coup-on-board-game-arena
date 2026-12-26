@@ -4,6 +4,7 @@ import { playCue } from "../../audio/audio";
 import { SunCoin } from "../../components/SunCoin";
 import { CardBack, holoPointerLeave, holoPointerMove, RoleCard } from "../../components/RoleCard";
 import { useAppView } from "../../app/appView";
+import { cardSkin, useFlair } from "../profile/useFlair";
 import type { Player } from "./SeatGrid";
 
 interface PlayerHandPanelProps {
@@ -13,7 +14,8 @@ interface PlayerHandPanelProps {
 }
 
 export function PlayerHandPanel({ hand, handCoins, unopenedSlotSet }: PlayerHandPanelProps) {
-  const { lang, muted, reduceMotion, setUnopenedSlots, t, handleInspectRole, isWinner } = useAppView();
+  const { lang, muted, reduceMotion, setUnopenedSlots, t, handleInspectRole, isWinner, myId } = useAppView();
+  const flairOf = useFlair();
   return (
     <section className="hand-panel">
       <div className="hand-heading">
@@ -26,7 +28,7 @@ export function PlayerHandPanel({ hand, handCoins, unopenedSlotSet }: PlayerHand
           <span className="hand-count">{hand?.influence.filter((c) => !c.faceUp).length ?? 0} / 2</span>
         </div>
       </div>
-      <div className="hand-cards">
+      <div className="hand-cards" {...cardSkin(flairOf(myId))}>
         {(hand?.influence ?? []).map((card) =>
           card.role && !card.faceUp && !isWinner && unopenedSlotSet.has(card.index) ? (
             <div className="hand-flip" key={card.index}>

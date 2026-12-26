@@ -7,6 +7,7 @@ import { DealOverlay } from "../deal/DealOverlay";
 import { ReplacementDrawModal } from "../deal/ReplacementDrawModal";
 import { TurnModal } from "../turn/TurnModal";
 import { TurnTimerBadge } from "./TurnCountdown";
+import { useFlair } from "../profile/useFlair";
 import { useTurnActions } from "./useTurnActions";
 
 /** Everything that can cover the table: the turn dialog, a replacement card, and the deal. */
@@ -15,6 +16,7 @@ export function GameDialogs({ game }: { game: GameView }) {
     lang, muted, reduceMotion, shuffleSetting, myId, dealActive, setDealActive, setUnopenedSlots,
     replacementDraw, setReplacementDraw, isWinner, showTurnModal,
   } = useAppView();
+  const flairOf = useFlair();
   return (
     <>
       {showTurnModal && <TurnDialog game={game} />}
@@ -23,6 +25,7 @@ export function GameDialogs({ game }: { game: GameView }) {
         <ReplacementDrawModal
           key={replacementDraw.id}
           draw={replacementDraw}
+          flair={flairOf(myId)}
           muted={muted}
           reduceMotion={reduceMotion}
           onReveal={(slotIndex) => setUnopenedSlots((cur) => cur.filter((i) => i !== slotIndex))}

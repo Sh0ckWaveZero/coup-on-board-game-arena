@@ -1,4 +1,4 @@
-import {enabled,invalidSessions,identify,membership,recordMatch,type Identity} from "./members";
+import {enabled,invalidSessions,identify,loadFlair,membership,recordMatch,type Identity} from "./members";
 import { existsSync } from "node:fs";
 import { dirname, extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,6 +33,7 @@ import {
 } from "../shared/bot";
 import { isLiveKitEnabled, RoomConference } from "./livekit";
 import { drawShuffle, parseShuffleBag, parseShuffleChoice, type ShuffleBag } from "../shared/shuffle";
+import type { Flair } from "../shared/rewards";
 import { RoomStore, type PersistedRoomSnapshot } from "./roomStore";
 
 interface SocketData {
@@ -66,6 +67,8 @@ interface SpectatorClient {
 
 interface RoomPlayer {
   userId?: string;
+  /** Read from the member's profile, never from the client. Not persisted: a resume reads it again. */
+  flair?: Flair;
   id: string;
   name: string;
   isBot: boolean;
@@ -169,6 +172,7 @@ async function flushResults() {
       await recordMatch(...entry);
       roomStore.acknowledgeResult(id);
       pending.delete(id);
+      for (const { userId } of entry[2]) if (userId) void refreshFlair(userId);
     }));
     const failed = writes.find(write => write.status === "rejected");
     if (failed) throw failed.reason;
@@ -346,6 +350,7 @@ function emitLobby(room: RoomRecord): void {
       connected: player.isBot || Boolean(player.socket),
       wins: player.wins,
       media: player.media,
+      flair: player.flair,
     })),
   };
   broadcastRoom(room, message);
@@ -363,9 +368,25 @@ function emitRoomRoster(room: RoomRecord): void {
       name: player.name,
       connected: Boolean(player.socket),
       media: player.media,
+      flair: player.flair,
     })),
   };
   broadcastRoom(room, message);
+}
+
+/** Shows a member's current look and level at every table where they have a seat. */
+async function refreshFlair(userId: string): Promise<void> {
+  try {
+    const flair = await loadFlair(userId);
+    for (const room of rooms.values()) {
+      const seats = room.players.filter((player) => player.userId === userId);
+      if (!seats.length) continue;
+      for (const seat of seats) seat.flair = flair;
+      emitRoomRoster(room);
+    }
+  } catch (error) {
+    console.warn("Member flair unavailable", error);
+  }
 }
 
 function clearDisconnectTimer(player: RoomPlayer): void {
@@ -705,6 +726,7 @@ function attachPlayer(socket: ServerWebSocket<SocketData>, room: RoomRecord, pla
     });
   } else emitLobby(room);
   emitRoomRoster(room);
+  if (player.userId) void refreshFlair(player.userId);
   for (const request of room.joinRequests.values()) {
     if (!request.waiting) safeSend(socket, joinRequestMessage(request));
   }
@@ -1456,7 +1478,7 @@ async function route(request: Request, serverInstance: Server<SocketData>): Prom
   const sameOriginOnly = { "cross-origin-resource-policy": "same-origin" };
   if (routePath === "/health") return Response.json({ ok: true, rooms: rooms.size, livekit: isLiveKitEnabled(), basePath: basePath || "/" }, { headers: sameOriginOnly });
   if(routePath==="/api/member"||routePath.startsWith("/api/auth/")){
-    try{return await membership(request,routePath,activeRooms,disconnectMember);}
+    try{return await membership(request,routePath,activeRooms,disconnectMember,refreshFlair);}
     catch(err){console.error("Membership unavailable",err);return Response.json({}, {status:503});}
   }
   if (routePath === "/api/rooms") {

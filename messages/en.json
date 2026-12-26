@@ -451,7 +451,8 @@
     "reset_confirm": "Confirm",
     "reset_cancel": "Cancel",
     "close": "Close stats",
-    "eyebrow": "LOCAL PLAYER PROFILE",
+    "eyebrow": "Player profile",
+    "local_stats": "Stats on this device",
     "default_name": "Court Player"
   },
   "crests": {

@@ -1,3 +1,4 @@
+import type { Flair } from "../../../shared/rewards";
 import { useCallback, useEffect, useRef } from "react";
 import { m } from "../../../paraglide/messages";
 import { TEXT, localizeError, type BotDifficulty, type GameView } from "../../../shared/engine";
@@ -209,7 +210,7 @@ export function useRoomConnection({
         const lobbyMsg = data as unknown as LobbyData;
         roomActions.setRoomId(lobbyMsg.roomId);
         roomActions.setLobby(lobbyMsg);
-        roomActions.setRosterPlayers(lobbyMsg.players.map((p) => ({ id: p.id, name: p.name })));
+        roomActions.setRosterPlayers(lobbyMsg.players.map(({ id, name, flair }) => ({ id, name, flair })));
         roomActions.setRoomHostId(lobbyMsg.hostId);
         roomActions.setIsHost(!live.current.isSpectator && lobbyMsg.hostId === (sessionPlayerId || live.current.myId));
         roomActions.setLivekitEnabled(Boolean(lobbyMsg.livekitEnabled));
@@ -232,9 +233,9 @@ export function useRoomConnection({
         if (Array.isArray(data.spectators)) roomActions.setSpectatorCount(data.spectators.length);
         if (Array.isArray(data.players)) {
           roomActions.setRosterPlayers(
-            (data.players as { id?: unknown; name?: unknown }[])
+            (data.players as { id?: unknown; name?: unknown; flair?: Flair }[])
               .filter((p) => typeof p.id === "string" && typeof p.name === "string")
-              .map((p) => ({ id: String(p.id), name: String(p.name) })),
+              .map((p) => ({ id: String(p.id), name: String(p.name), flair: p.flair })),
           );
         }
       } else if (data.type === "kicked") {
