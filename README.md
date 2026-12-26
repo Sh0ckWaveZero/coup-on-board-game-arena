@@ -43,6 +43,7 @@ bun run start
 | `PORT` | `3211` | พอร์ตของเซิร์ฟเวอร์ |
 | `HOST` | `::` | Bind ทั้ง IPv4 และ IPv6 |
 | `BASE_PATH` | `/coup` | พาธย่อยสำหรับ Reverse Proxy / Cloudflare Tunnel |
+| `DATABASE_URL` | — | PostgreSQL ที่รันแยกจากโปรเจกต์ (DEV: `coup_dev`, PROD: `coup_prod`) จำเป็นเมื่อรันด้วย Docker |
 | `LIVEKIT_URL` | — | WebSocket URL ของ LiveKit (เช่น `wss://xxx.livekit.cloud`) |
 | `LIVEKIT_API_KEY` | — | LiveKit API Key |
 | `LIVEKIT_API_SECRET` | — | LiveKit API Secret |
@@ -53,7 +54,7 @@ bun run start
 ## รันด้วย Docker
 
 ```bash
-cp .env.example .env
+cp .env.example .env   # ใส่ DATABASE_URL ของ PostgreSQL ที่รันอยู่แล้ว
 docker compose up -d --build
 ```
 
