@@ -25,11 +25,14 @@ function usePrologueSequence(
   setCountdown: (seconds: number) => void,
   setBeat: (beat: number) => void,
 ) {
+  const mutedRef = useRef(muted);
+  useLayoutEffect(() => { mutedRef.current = muted; }, [muted]);
   useEffect(() => {
     if (stage !== "prologue") return;
+    if (reduceMotion) { setStage("reveal"); return; }
     void import("../../three/deck3d").catch(() => {});
     const started = performance.now();
-    playCue("bell", muted);
+    playCue("bell", mutedRef.current);
     const stopCanvas = canvasRef.current ? drawCitadel(canvasRef.current, started, PROLOGUE_MS, reduceMotion) : () => {};
     const interval = window.setInterval(() => {
       const elapsed = performance.now() - started;
@@ -42,7 +45,7 @@ function usePrologueSequence(
       window.clearTimeout(timer);
       stopCanvas();
     };
-  }, [stage, next, muted, reduceMotion, canvasRef, setStage, setCountdown, setBeat]);
+  }, [stage, next, reduceMotion, canvasRef, setStage, setCountdown, setBeat]);
 }
 
 function useShuffleSequence(

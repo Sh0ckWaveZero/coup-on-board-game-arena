@@ -1242,7 +1242,7 @@ button.role-card:focus-visible { outline: 3px solid var(--gold-hi); outline-offs
 .table-board.fx-board-shake-heavy { animation: fx-board-shake-heavy .4s cubic-bezier(.36, .07, .19, .97); }
 .table-board.fx-board-assassination { animation: fx-board-assassination .48s cubic-bezier(.22, .61, .36, 1); }
 .seat-card.fx-hit { animation: fx-shake .34s ease-out; border-color: var(--gold-77) !important; box-shadow: 0 0 20px rgba(232, 184, 83, .38), inset 0 0 12px rgba(204, 151, 55, .16); }
-.seat-card.fx-threat { animation: fx-assassination-threat .96s ease-out both; border-color: #79313a !important; box-shadow: 0 0 20px color-mix(in srgb, var(--red-35) 34%, transparent), inset 0 0 14px color-mix(in srgb, var(--red-28) 18%, transparent); }
+.seat-card.fx-threat { animation: fx-assassination-threat .8s ease-out both; border-color: #79313a !important; box-shadow: 0 0 20px color-mix(in srgb, var(--red-35) 34%, transparent), inset 0 0 14px color-mix(in srgb, var(--red-28) 18%, transparent); }
 .seat-card.fx-assassination-hit { animation: fx-assassination-hit .48s cubic-bezier(.22, .61, .36, 1) both; border-color: #b0444b !important; }
 .seat-card.fx-steal-hit { animation: fx-shake .4s ease; border-color: #53ccff !important; box-shadow: 0 0 26px rgba(72, 200, 255, .56), inset 0 0 18px rgba(72, 200, 255, .22); }
 .seat-card.fx-challenge-hit { animation: fx-shake .42s ease; border-color: var(--gold-81) !important; box-shadow: 0 0 28px color-mix(in srgb, var(--gold-81) 62%, transparent), inset 0 0 18px rgba(255, 165, 52, .24); }
@@ -3561,3 +3561,13 @@ body:has(.winner-banner) .court-fx-canvas { z-index: 0; }
   :is(.rules-chapter-pill, .audio-settings__toggle, .rules-audio-rate, .rules-audio-btn, .quick-toggle-pill, .reaction-btn, .public-rooms__refresh) { min-height: 44px; }
   .audio-settings__shuffle select { min-height: 44px; }
 }
+
+body[data-motion="balanced"] .court-embers,
+body[data-motion="balanced"] .court-burn-fx,
+body[data-motion="balanced"] .duel-fx,
+body.reduce-motion .duel-fx { display: none; }
+body.reduce-motion .seat-card,
+body.reduce-motion .table-board { animation: none !important; }
+#motion-level { grid-column: 1 / -1; }
+.settings-gyro { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.settings-gyro button:disabled { opacity: .55; cursor: not-allowed; }

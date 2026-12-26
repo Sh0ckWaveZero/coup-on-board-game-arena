@@ -453,7 +453,7 @@ export class ThreeFxEngine {
   }
 
   private shouldRunEmbers(): boolean {
-    if (!this.ambientEmbers || this.reducedMotion || this.coarsePointer) return false;
+    if (document.body.dataset.motion === "balanced" || !this.ambientEmbers || this.reducedMotion || this.coarsePointer) return false;
     return this.emberGlow > 0 || performance.now() < this.embersUntil;
   }
 
@@ -511,6 +511,10 @@ export class ThreeFxEngine {
 
   setReducedMotion(value: boolean): void {
     this.reducedMotion = value;
+    if (value) {
+      for (const animation of this.animations) animation.dispose();
+      this.animations.length = 0;
+    }
     this.loadSlashSheets();
     this.stokeEmbers();
     if (this.ambientEmbers) this.ambientEmbers.visible = this.shouldRunEmbers();
@@ -716,7 +720,7 @@ export class ThreeFxEngine {
       depthWrite: false,
     });
     this.ambientEmbers = new Points(geo, mat);
-    this.ambientEmbers.visible = !this.reducedMotion;
+    this.ambientEmbers.visible = this.shouldRunEmbers();
     this.scene.add(this.ambientEmbers);
     this.stokeEmbers();
   }
@@ -811,6 +815,7 @@ export class ThreeFxEngine {
 
   /** 3D tumbling crystal/metallic shards bursting from an impact */
   private spawnShards(point: ScreenPoint, color: number, count = 10, speed = 220): void {
+    if (document.body.dataset.motion === "balanced") count = Math.ceil(count / 2);
     if (!this.renderer || this.reducedMotion) return;
     const origin = this.toWorld(point);
     for (let i = 0; i < count; i += 1) {
@@ -2168,6 +2173,7 @@ export class ThreeFxEngine {
   }
 
   spawnBurst(point: ScreenPoint, color: number, count = 24, speed = 150, size = 10, duration = 0.62): void {
+    if (document.body.dataset.motion === "balanced") count = Math.ceil(count / 2);
     if (!this.renderer || this.reducedMotion) return;
     const origin = this.toWorld(point);
     const positions = new Float32Array(count * 3);
@@ -2233,11 +2239,11 @@ export class ThreeFxEngine {
     this.lastTime = now;
     this.lastAmbientFrame = now;
 
-    if (this.ambientEmbers && this.shouldRunEmbers()) {
+    if (this.ambientEmbers) this.ambientEmbers.visible = this.shouldRunEmbers();
+    if (this.ambientEmbers?.visible) {
       const step = dt / EMBER_FADE_SECONDS;
       this.emberGlow = Math.min(1, Math.max(0, this.emberGlow + (now < this.embersUntil ? step : -step)));
       (this.ambientEmbers.material as PointsMaterial).opacity = EMBER_OPACITY * this.emberGlow;
-      this.ambientEmbers.visible = true;
       const attr = this.ambientEmbers.geometry.getAttribute("position") as BufferAttribute;
       for (let i = 0; i < attr.count; i += 1) {
         let x = attr.getX(i) + this.emberVel[i * 2] * dt;

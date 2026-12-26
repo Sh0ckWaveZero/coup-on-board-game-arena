@@ -6,6 +6,9 @@
     "reload_page": "Reload page"
   },
   "app": {
+    "fx_full": "Full",
+    "fx_balanced": "Balanced",
+    "fx_minimal": "Minimal",
     "animations": "Animations",
     "back_to_lobby": "Back to lobby",
     "make_host_named": "Make {name} the host",
@@ -20,7 +23,7 @@
     "ambient_music": "Ambient music",
     "ambient_music_volume": "Ambient music volume",
     "ambient_theme": "Ambient theme",
-    "audio_settings": "Sound and shuffle settings",
+    "settings": "Settings",
     "auto_pass_title": "Auto-pass challenge prompts (never blocks, card losses or attacks on your faction)",
     "bgm_theme_royal_court": "Royal Court",
     "bgm_theme_space": "Space",
@@ -65,8 +68,6 @@
     "faction_loyalist": "Loyalist",
     "faction_reformist": "Reformist",
     "fast_bots_title": "Speed up Solo bot turns",
-    "fx_toast_off": "FX & intro off (reduced motion)",
-    "fx_toast_on": "FX & intro enabled",
     "game_over": "Game over",
     "gyro_enable": "Enable Gyro",
     "gyro_permission_denied": "Gyroscope permission denied",

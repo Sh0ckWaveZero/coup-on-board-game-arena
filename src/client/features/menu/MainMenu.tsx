@@ -1,23 +1,15 @@
 import { coverImage } from "../../lib/cardArt";
 import { m } from "../../../paraglide/messages";
-import { ArrowRight, Crown, Smartphone } from "lucide-react";
+import { ArrowRight, Crown } from "lucide-react";
 import { REFORMATION_ROLE_IDS, ROLE_IDS } from "../../../shared/engine";
 import { WhatsNew } from "./WhatsNew";
 import { CrestGallery } from "../../components/HouseCrest";
 import { FactionCard, TreasuryReserveCard } from "../../components/RoleCard";
 import { RoleCarousel } from "./RoleCarousel";
 import { GalleryGuide } from "../rules/GalleryGuide";
-import { isGyroSupported, needsGyroPermission } from "../../lib/gyro";
 import { useAppView } from "../../app/appView";
 import { useCoverParallax } from "./useCoverParallax";
 import { useSlidingThumb } from "./useSlidingThumb";
-
-function gyroToggleLabel(gyroGranted: boolean): string {
-  if (!gyroGranted && needsGyroPermission()) {
-    return m["app.gyro_enable"]();
-  }
-  return m["app.gyro"]();
-}
 
 function SetupGallery() {
   const { lang, soloReformation, reduceMotion, handleInspectRole } = useAppView();
@@ -151,7 +143,6 @@ export function MainMenu({
         <h2 id="collection-title">{m["app.collection_title"]()}</h2>
         <CardSetSwitch />
         <SetupGallery />
-        <GyroToggle />
         <button
           type="button"
           data-no-tap
@@ -185,21 +176,5 @@ export function MainMenu({
         </div>
       )}
     </main>
-  );
-}
-
-function GyroToggle() {
-  const { reduceMotion, gyroEnabled, gyroGranted, handleGyroToggle } = useAppView();
-  if (reduceMotion || !isGyroSupported()) return null;
-  return (
-    <button
-      type="button"
-      className={`gyro-pill${gyroEnabled && gyroGranted ? " is-active" : ""}`}
-      aria-pressed={gyroEnabled && gyroGranted}
-      onClick={() => void handleGyroToggle()}
-    >
-      <Smartphone size={13} />
-      <span>{gyroToggleLabel(gyroGranted)}{(gyroGranted || !needsGyroPermission()) && <span aria-hidden="true">: {(gyroEnabled ? m["app.on"]() : m["app.off"]()).toUpperCase()}</span>}</span>
-    </button>
   );
 }

@@ -304,7 +304,7 @@ async function musicSuite(browser: Browser): Promise<void> {
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(BASE);
 
-  await page.locator("summary[aria-label='Sound and shuffle settings']").click();
+  await page.locator("summary[aria-label='Settings']").click();
   const panel = page.locator(".audio-settings");
   const musicToggle = panel.locator("button[aria-pressed]").nth(1);
 
