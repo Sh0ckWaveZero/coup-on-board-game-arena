@@ -319,6 +319,12 @@ export function useRoomConnection({
         showToast(TEXT[live.current.lang].joinLost);
         return;
       }
+      if (ev.code === 4003) {
+        suppressReconnectRef.current = true;
+        clearRoomSession();
+        location.replace(appBasePath());
+        return;
+      }
       if (ev.code === 4001 || ev.code === 4002 || ev.reason === "Session resumed in another tab" || ev.reason === "Removed by host") {
         suppressReconnectRef.current = true;
         return;
@@ -372,6 +378,13 @@ export function useRoomConnection({
   const resumeRoom = useCallback(() => {
     const urlRoom = (new URL(location.href).searchParams.get("room") || "").trim().toUpperCase();
     const sessionRoom = (sessionStorage.getItem("court-room-id") || "").trim().toUpperCase();
+    const destination = new URL(location.href);
+    if(urlRoom && destination.searchParams.get("resume")==="member"){
+      destination.searchParams.delete("resume");
+      history.replaceState(null,"",destination);
+      connectRoom("resume",{roomId:urlRoom,sessionToken:"member"});
+      return true;
+    }
     pruneSeats(urlRoom || sessionRoom);
     const sessionPlayer = sessionStorage.getItem("court-player-id");
     const sessionToken = sessionStorage.getItem("court-session-token");

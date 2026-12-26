@@ -1,0 +1,117 @@
+.membership {
+  padding: 10px;
+  color: #efd8b0;
+  background: #171312;
+  border: 1px solid #735334;
+  border-radius: 10px;
+  max-height: 50dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.membership :is(button, input) {
+  font: inherit;
+  color: #ffdfaa;
+  background: #271e17;
+  border: 1px solid #997348;
+  border-radius: 7px;
+  min-height: 44px;
+  padding: 6px 10px;
+  margin: 3px;
+  max-width: 100%;
+}
+.membership button {
+  cursor: pointer;
+  text-transform: capitalize;
+}
+.membership button:is(:hover, [aria-pressed="true"]) {
+  background: #65421f;
+  border-color: #ffcb72;
+}
+.membership button:disabled {
+  cursor: default;
+  color: #baa994;
+  background: #201d1b;
+  border-color: #51473b;
+}
+.membership :focus-visible {
+  outline: 2px solid #ffd886;
+  outline-offset: 1px;
+}
+.membership strong,
+.friend-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.membership img {
+  vertical-align: middle;
+  border-radius: 6px;
+}
+.xp-line {
+  background: #413932;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 6px 0;
+}
+.xp-line div {
+  height: 6px;
+  background: linear-gradient(90deg, #ae4724, #ffd683);
+}
+.collectibles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(108px, 1fr));
+}
+.collectibles button {
+  display: grid;
+  place-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.collectibles span {
+  font-size: 40px;
+}
+:root:is([data-card="phoenix"], [data-card="eclipse"]) .card-back {
+  background: var(--bg-card-back) center/cover;
+}
+:root:is([data-card="phoenix"], [data-card="eclipse"]) .card-back__art {
+  visibility: hidden;
+}
+[data-effect="embers"] .card-back,
+.collectibles .embers {
+  --light: #ff6923;
+}
+[data-effect="aurora"] .card-back,
+.collectibles .aurora {
+  --light: #61d7fa;
+}
+[data-effect]:not([data-effect="none"]) .card-back,
+.collectibles :is(.embers, .aurora) {
+  box-shadow: 0 0 14px var(--light);
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-effect]:not([data-effect="none"]) .card-back::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(
+      115deg,
+      transparent 35%,
+      var(--light),
+      transparent 65%
+    );
+    animation: court-shimmer 4s infinite;
+    opacity: 0.34;
+  }
+}
+@keyframes court-shimmer {
+  0% {
+    transform: translateX(-110%);
+  }
+  60%,
+  100% {
+    transform: translateX(110%);
+  }
+}
+body.reduce-motion .card-back::after { animation: none; display: none; }

@@ -1,13 +1,43 @@
 services:
   coup:
     build: .
-    container_name: coup-court-of-ashes
     restart: unless-stopped
     ports:
-      - "3211:3211"
+      - "${APP_PORT:-3211}:3211"
     env_file:
       - .env
     environment:
       PORT: "3211"
       HOST: "::"
-      BASE_PATH: "/coup"
+      BASE_PATH: "${BASE_PATH:-/coup}"
+      DATABASE_URL: postgres://court:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/court
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - rooms:/app/data
+  postgres:
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_USER: court
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: court
+    volumes:
+      - members:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U court -d court"]
+      interval: 3s
+      retries: 20
+  migrate:
+    build:
+      context: .
+      target: builder
+    command: ["bunx", "drizzle-kit", "migrate"]
+    environment:
+      DATABASE_URL: postgres://court:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/court
+    depends_on:
+      postgres:
+        condition: service_healthy
+volumes:
+  members:
+  rooms:

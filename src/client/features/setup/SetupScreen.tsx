@@ -1,3 +1,4 @@
+import { Member } from "../profile/Member";
 import { m } from "../../../paraglide/messages";
 import { ArrowRight, Eye, Zap } from "lucide-react";
 import { ToastMessage } from "../../components/ToastMessage";
@@ -29,7 +30,7 @@ export function SetupScreen() {
 }
 
 function GameSetup({ onBack }: { onBack: () => void }) {
-  const { setupTab, setSetupTab, playerCount, setToast, setShowRules, t } = useAppView();
+  const { lang,setShowProfile,setupTab, setSetupTab, playerCount, setToast, setShowRules, t } = useAppView();
   const onTabKeyDown = useTabKeys();
   return (
     <main id="main-content" className="page-shell setup-form-shell" tabIndex={-1}>
@@ -43,6 +44,7 @@ function GameSetup({ onBack }: { onBack: () => void }) {
           <span className="panel-line" />
           <span className="panel-index">{playerCount <= 6 ? 15 : playerCount <= 8 ? 20 : 25} · 05</span>
         </div>
+        <Member lang={lang} compact onOpen={()=>setShowProfile(true)} />
         <div className="mode-switch" role="tablist" aria-label={t("gameMode")} onKeyDown={onTabKeyDown}>
           {(["solo", "create", "join"] as SetupTab[]).map((tab) => (
             <button

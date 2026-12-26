@@ -8,3 +8,6 @@ data/
 .DS_Store
 src/paraglide/
 project.inlang/cache/
+
+.env.dev
+.env.prod

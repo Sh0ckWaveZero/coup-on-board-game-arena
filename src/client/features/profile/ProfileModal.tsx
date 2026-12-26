@@ -1,3 +1,4 @@
+import { Member } from "./Member";
 import type { CSSProperties, RefObject } from "react";
 import { Shield, Sparkles, Swords, Trash2, Trophy, X } from "lucide-react";
 import { ROLES, type Lang, type RoleId } from "../../../shared/engine";
@@ -121,6 +122,7 @@ export function ProfileModal({
         <p className="eyebrow">{m["profile.eyebrow"]()}</p>
         <h2 id="profile-modal-title">{playerName || m["profile.default_name"]()}</h2>
       </div>
+      <Member lang={lang} />
       <ProfileKpis stats={stats} winRate={winRate} challengeAcc={challengeAcc} bluffRate={bluffRate} />
       <ProfileHistory stats={stats} rankedRoles={rankedRoles} />
       <ProfileActions stats={stats} confirmReset={confirmReset} resetRef={resetRef} cancelRef={cancelRef} onConfirmReset={setConfirmReset} onReset={onReset} />

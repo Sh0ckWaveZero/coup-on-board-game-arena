@@ -1,3 +1,4 @@
+import {enabled,invalidSessions,identify,membership,recordMatch,type Identity} from "./members";
 import { existsSync } from "node:fs";
 import { dirname, extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,6 +36,7 @@ import { drawShuffle, parseShuffleBag, parseShuffleChoice, type ShuffleBag } fro
 import { RoomStore, type PersistedRoomSnapshot } from "./roomStore";
 
 interface SocketData {
+  identity?: Identity;
   roomId: string | null;
   playerId: string | null;
   isSpectator?: boolean;
@@ -63,6 +65,7 @@ interface SpectatorClient {
 }
 
 interface RoomPlayer {
+  userId?: string;
   id: string;
   name: string;
   isBot: boolean;
@@ -96,6 +99,7 @@ export interface MatchRecord {
 }
 
 interface RoomRecord {
+  matchId?: string;
   id: string;
   hostId: string;
   isPublic: boolean;
@@ -149,6 +153,35 @@ const rawBasePath = (process.env.BASE_PATH ?? "/coup").trim();
 const basePath = rawBasePath && rawBasePath !== "/" ? `/${rawBasePath.replace(/^\/+|\/+$/g, "")}` : "";
 const rooms = new Map<string, RoomRecord>();
 const roomStore = new RoomStore();
+type PendingResult = Parameters<typeof recordMatch>;
+const pending = new Map<string, PendingResult>();
+let flushing = false;
+async function flushResults() {
+  if (flushing || !enabled) return;
+  flushing = true;
+  try {
+    for (const row of roomStore.pendingResults()) {
+      const entry: PendingResult = JSON.parse(row.payload);
+      pending.set(entry[0], entry);
+    }
+    const batch = [...pending].slice(0, 20);
+    const writes = await Promise.allSettled(batch.map(async ([id, entry]) => {
+      await recordMatch(...entry);
+      roomStore.acknowledgeResult(id);
+      pending.delete(id);
+    }));
+    const failed = writes.find(write => write.status === "rejected");
+    if (failed) throw failed.reason;
+  } catch (error) {
+    console.warn("Will retry pending match results", error);
+  } finally {
+    flushing = false;
+  }
+}
+if (enabled) {
+  void flushResults();
+  setInterval(() => void flushResults(), 15000).unref();
+}
 const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
 const contentTypes: Record<string, string> = {
@@ -189,6 +222,7 @@ function scoresMap(room: RoomRecord): Record<string, number> {
 
 function toSnapshot(room: RoomRecord): PersistedRoomSnapshot {
   return {
+    matchId: room.matchId,
     id: room.id,
     hostId: room.hostId,
     isPublic: room.isPublic,
@@ -208,6 +242,7 @@ function toSnapshot(room: RoomRecord): PersistedRoomSnapshot {
       autoBot: p.autoBot,
       wins: p.wins,
       left: p.left,
+      userId: p.userId,
       sessionToken: p.sessionToken,
     })),
     game: room.game,
@@ -227,6 +262,7 @@ function restorePersistedRooms(): void {
   for (const snap of snapshots) {
     if (rooms.has(snap.id)) continue;
     const room: RoomRecord = {
+      matchId: snap.matchId,
       id: snap.id,
       hostId: snap.hostId,
       isPublic: Boolean(snap.isPublic),
@@ -242,6 +278,7 @@ function restorePersistedRooms(): void {
         wins: Number(p.wins || 0),
         left: Boolean(p.left),
         disconnectTimer: null,
+        userId: p.userId,
         sessionToken: typeof p.sessionToken === "string" ? p.sessionToken : undefined,
       })),
       spectators: [],
@@ -556,6 +593,21 @@ function emitGame(room: RoomRecord): void {
   room.lastActivity = Date.now();
   if (room.game.phase === "finished" && room.game.winnerId && !room.scoredRound) {
     room.scoredRound = true;
+    if (room.matchId && enabled) {
+      const seated = room.players
+        .filter(p => p.userId && room.game?.players.some(g => g.id === p.id))
+        .map(({ id, userId }) => ({ id, userId }));
+      if (seated.length) {
+        const result: PendingResult = [room.matchId, room.reformation ? "reformation" : "classic", seated, room.game.winnerId, Date.now()];
+        pending.set(room.matchId, result);
+        try {
+          roomStore.queueResult(room.matchId, JSON.stringify(result));
+        } catch (error) {
+          console.warn("Result queued in memory only", error);
+        }
+        void flushResults();
+      }
+    }
     const winner = room.players.find((p) => p.id === room.game!.winnerId);
     if (winner) {
       winner.wins += 1;
@@ -620,6 +672,7 @@ function sendError(socket: ServerWebSocket<SocketData>, message: string): void {
 }
 
 function attachPlayer(socket: ServerWebSocket<SocketData>, room: RoomRecord, player: RoomPlayer): void {
+  player.userId ??= socket.data.identity?.id;
   clearDisconnectTimer(player);
   player.left = false;
   socket.data.roomId = room.id;
@@ -702,6 +755,7 @@ function attachSpectator(socket: ServerWebSocket<SocketData>, room: RoomRecord, 
 }
 
 function seatPlayer(room: RoomRecord, socket: ServerWebSocket<SocketData>, name: string): void {
+  if (socket.data.identity && room.players.some(p=>p.userId===socket.data.identity?.id)) return sendError(socket,"Resume your existing seat.");
   const player: RoomPlayer = {
     id: crypto.randomUUID(),
     name,
@@ -881,7 +935,7 @@ function handleInitial(socket: ServerWebSocket<SocketData>, message: Record<stri
     };
     const player: RoomPlayer = {
       id: hostId,
-      name: String(message.name || "Guest").trim().slice(0, 22) || "Guest",
+      name: String(socket.data.identity?.name || message.name || "Guest").trim().slice(0, 22) || "Guest",
       isBot: false,
       sessionToken: crypto.randomUUID(),
       socket,
@@ -901,7 +955,7 @@ function handleInitial(socket: ServerWebSocket<SocketData>, message: Record<stri
       sendError(socket, "Room code not found or full.");
       return;
     }
-    const name = String(message.name || "Guest").trim().slice(0, 22) || "Guest";
+    const name = String(socket.data.identity?.name || message.name || "Guest").trim().slice(0, 22) || "Guest";
     if (room.game) requestJoin(room, socket, name, null);
     else seatPlayer(room, socket, name);
     return;
@@ -933,7 +987,9 @@ function handleInitial(socket: ServerWebSocket<SocketData>, message: Record<stri
   if (message.type === "resume") {
     const room = rooms.get(String(message.roomId || "").toUpperCase());
     const token = typeof message.sessionToken === "string" ? message.sessionToken : "";
-    const player = token ? room?.players.find((item) => !item.isBot && item.sessionToken === token) : undefined;
+    const uid = socket.data.identity?.id;
+    const ownedSeat = uid && room?.players.find(p => !p.isBot && p.userId === uid);
+    const player = ownedSeat || (token && room?.players.find(p => !p.isBot && !p.userId && p.sessionToken === token));
     if (!room || !player) {
       sendError(socket, "This room session has expired. Create a new room.");
       return;
@@ -1153,6 +1209,7 @@ function handleRoomMessage(socket: ServerWebSocket<SocketData>, message: Record<
         room.botDifficulty = message.botDifficulty;
       }
       if (message.type === "rematch") room.roundNumber += 1;
+      room.matchId=crypto.randomUUID();
       room.scoredRound = false;
       const requestedFirst = typeof message.firstPlayerId === "string" ? message.firstPlayerId : "random";
       const firstPlayerId =
@@ -1360,6 +1417,29 @@ async function renderIndexHtml(request: Request, url: URL, filePath: string): Pr
 
 restorePersistedRooms();
 
+const memberSockets=new Set<ServerWebSocket<SocketData>>();
+if (enabled) {
+  setInterval(async () => {
+    const sessions = [...memberSockets].map(socket => socket.data.identity!.session);
+    try {
+      const invalid = new Set(await invalidSessions(sessions));
+      for (const socket of memberSockets) {
+        if (invalid.has(socket.data.identity!.session)) socket.close(4003, "Session revoked");
+      }
+    } catch {
+      for (const socket of memberSockets) socket.close(4003, "Cannot verify session");
+    }
+  }, 30000).unref();
+}
+function disconnectMember(id:string,session?:string){
+ for(const socket of memberSockets){
+   const identity=socket.data.identity;
+   if(identity?.id===id && (!session||identity.session===session))socket.close(4003,"Session revoked");
+ }
+}
+function activeRooms(id:string){
+ return [...rooms.values()].filter(r=>r.players.some(p=>p.userId===id&&!p.left)).map(r=>r.id);
+}
 async function route(request: Request, serverInstance: Server<SocketData>): Promise<Response | undefined> {
   const url = new URL(request.url);
   if (basePath && url.pathname === basePath) {
@@ -1373,6 +1453,10 @@ async function route(request: Request, serverInstance: Server<SocketData>): Prom
     : url.pathname;
   const sameOriginOnly = { "cross-origin-resource-policy": "same-origin" };
   if (routePath === "/health") return Response.json({ ok: true, rooms: rooms.size, livekit: isLiveKitEnabled(), basePath: basePath || "/" }, { headers: sameOriginOnly });
+  if(routePath==="/api/member"||routePath.startsWith("/api/auth/")){
+    try{return await membership(request,routePath,activeRooms,disconnectMember);}
+    catch(err){console.error("Membership unavailable",err);return Response.json({}, {status:503});}
+  }
   if (routePath === "/api/rooms") {
     // The lobby list is for this site's own page. A client that sends no Sec-Fetch-Site is let through.
     const headers = { ...sameOriginOnly, "cache-control": "no-store", vary: "Sec-Fetch-Site" };
@@ -1398,7 +1482,14 @@ async function route(request: Request, serverInstance: Server<SocketData>): Prom
     if (!isAllowedOrigin(request, url)) return new Response("Forbidden", { status: 403 });
     const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0].trim().slice(0, 64);
     const address = forwarded || serverInstance.requestIP(request)?.address;
-    if (serverInstance.upgrade(request, { data: { roomId: null, playerId: null, address } })) return undefined;
+    let identity: Identity | undefined;
+    try {
+      identity = await identify(request.headers);
+    } catch {
+      return new Response("Cannot verify session", { status: 503 });
+    }
+    if(identity?.banned)return new Response("Forbidden",{status:403});
+    if (serverInstance.upgrade(request, { data: { identity, roomId: null, playerId: null, address } })) return undefined;
     return new Response("WebSocket upgrade required", { status: 426 });
   }
   let pathname: string;
@@ -1436,8 +1527,9 @@ const server = Bun.serve<SocketData>({
   websocket: {
     idleTimeout: 120,
     sendPings: true,
-    open() {},
+    open(socket) {if(socket.data.identity)memberSockets.add(socket);},
     message(socket, raw) {
+      if(socket.data.identity && socket.data.identity.expires<=Date.now())return socket.close(4003,"Session expired");
       if (String(raw).length > 128_000) return sendError(socket, "Message is too large.");
       let parsed: unknown;
       try { parsed = JSON.parse(String(raw)); } catch { return sendError(socket, "Invalid message."); }
@@ -1451,6 +1543,7 @@ const server = Bun.serve<SocketData>({
       else handleRoomMessage(socket, message);
     },
     close(socket) {
+      memberSockets.delete(socket);
       // Before the room lookup: a code joiner who is still waiting belongs to no room yet.
       cancelJoinRequest(socket);
       const room = roomFor(socket);

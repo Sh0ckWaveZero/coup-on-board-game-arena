@@ -1,3 +1,4 @@
+import {loadMember} from "../../features/profile/Member";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import type { BotDifficulty } from "../../../shared/engine";
 import { appBasePath, type PublicRoomSummary, type ScreenMode, type SetupTab } from "../model";
@@ -18,6 +19,7 @@ export function useSetupForm() {
   const [createBotDifficulty, setCreateBotDifficulty] = useState<BotDifficulty>("normal");
   const [firstSeat, setFirstSeat] = useState(-1);
   const [name, setName] = useState("");
+  useEffect(()=>{void loadMember("member?summary").then(data=>{if(data.me)setName(old=>old||data.me!.nickname);}).catch(()=>{});},[]);
   const [roomCodeInput, setRoomCodeInput] = useState(() => (new URL(location.href).searchParams.get("room") || "").toUpperCase());
 
   const [emptyFields, setEmptyFields] = useState<readonly SetupField[]>([]);

@@ -5,6 +5,7 @@ import type { BotDifficulty, GameState } from "../shared/engine";
 import type { ShuffleBag } from "../shared/shuffle";
 
 export interface PersistedPlayer {
+  userId?: string;
   id: string;
   name: string;
   isBot: boolean;
@@ -16,6 +17,7 @@ export interface PersistedPlayer {
 }
 
 export interface PersistedRoomSnapshot {
+  matchId?: string;
   id: string;
   hostId: string;
   isPublic: boolean;
@@ -97,6 +99,7 @@ export class RoomStore {
         db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
       }
       db.exec(`
+        CREATE TABLE IF NOT EXISTS pending_results (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS rooms (
           id TEXT PRIMARY KEY,
           payload TEXT NOT NULL,
@@ -114,6 +117,18 @@ export class RoomStore {
       console.warn("Room persistence disabled (SQLite open failed):", err instanceof Error ? err.message : err);
       this.db = null;
     }
+  }
+
+  queueResult(id: string, payload: string) {
+    this.db?.query("INSERT OR IGNORE INTO pending_results VALUES (?, ?)").run(id, payload);
+  }
+
+  pendingResults() {
+    return this.db?.query<{payload:string}, []>("SELECT payload FROM pending_results ORDER BY rowid LIMIT 100").all() ?? [];
+  }
+
+  acknowledgeResult(id: string) {
+    this.db?.query("DELETE FROM pending_results WHERE id=?").run(id);
   }
 
   save(snapshot: PersistedRoomSnapshot): void {
