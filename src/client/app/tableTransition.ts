@@ -117,7 +117,17 @@ function centerOf(el: Element | null): ScreenPoint | null {
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }
 
-export function spawnTransitionFx(fx: ThreeFxEngine, prev: GameView, game: GameView, myId: string, change: TableTransition) {
+const pulseTimers = new WeakMap<Element, number>();
+
+function clearPulseAfter(element: Element, cls: string, duration: number) {
+  window.clearTimeout(pulseTimers.get(element));
+  pulseTimers.set(element, window.setTimeout(() => {
+    element.classList.remove(cls);
+    pulseTimers.delete(element);
+  }, duration));
+}
+
+export function spawnTransitionFx(fx: ThreeFxEngine | null, prev: GameView, game: GameView, myId: string, change: TableTransition) {
   const {
     gainers, losers, revealedIds, eliminatedIds, reserveDelta, isStealTransfer, newTargetedAct,
     newNonTargetClaim, newForeignAid, factionShifts, challengeVisual, enteredExchange, assassinateLanded,
@@ -130,7 +140,7 @@ export function spawnTransitionFx(fx: ThreeFxEngine, prev: GameView, game: GameV
     return centerOf(sub ? seat?.querySelector(sub) ?? seat ?? null : seat);
   };
   // Phones hide the hand's coin count and show coins on the seat only.
-  const handCoinPt = centerOf(document.querySelector(".hand-coins")) ?? seatPt(myId, ".seat-coin");
+  const handCoinPt = centerOf(document.querySelector(".hand-coins"));
   const pulseSeat = (id: string, cls: string) => {
     const seat = document.querySelector(`[data-seat-player="${CSS.escape(id)}"]`);
     if (!seat) return;
@@ -148,58 +158,59 @@ export function spawnTransitionFx(fx: ThreeFxEngine, prev: GameView, game: GameV
       "fx-proven",
       "fx-bluff-caught",
     );
-    void (seat as HTMLElement).offsetWidth;
+    if (fx) void (seat as HTMLElement).offsetWidth;
     seat.classList.add(cls);
-    const duration = cls === "fx-threat" ? 1050 : cls === "fx-assassination-hit" ? 760 : 640;
-    setTimeout(() => seat.classList.remove(cls), duration);
+    const duration = cls === "fx-threat" ? 850 : cls === "fx-assassination-hit" ? 700 : cls === "fx-gain" ? 420 : 600;
+    clearPulseAfter(seat, cls, duration);
   };
   const shakeBoard = (heavy = false, smoothAssassination = false) => {
+    if (!fx || document.body.dataset.motion !== "full") return;
     const board = document.querySelector(".table-board");
     if (!board) return;
     board.classList.remove("fx-board-shake", "fx-board-shake-heavy", "fx-board-assassination");
     void (board as HTMLElement).offsetWidth;
     const cls = smoothAssassination ? "fx-board-assassination" : heavy ? "fx-board-shake-heavy" : "fx-board-shake";
     board.classList.add(cls);
-    setTimeout(() => board.classList.remove(cls), smoothAssassination ? 620 : 420);
+    clearPulseAfter(board, cls, smoothAssassination ? 500 : 420);
   };
 
   const reservePayer = reserveDelta > 0 ? losers.find((p) => p.diff === reserveDelta) : undefined;
   const reserveTaker = reserveDelta < 0 ? gainers.find((p) => p.diff === -reserveDelta) : undefined;
   if (reserve && reservePayer) {
     const from = seatPt(reservePayer.id, ".seat-coin");
-    if (from) fx.spawnCoins(from, reserve, reserveDelta, "loss");
+    if (from) fx?.spawnCoins(from, reserve, reserveDelta, "loss");
   }
   if (reserve && reserveTaker) {
     const to = seatPt(reserveTaker.id, ".seat-coin");
-    if (to) fx.spawnCoins(reserve, to, -reserveDelta, "gain");
+    if (to) fx?.spawnCoins(reserve, to, -reserveDelta, "gain");
   }
 
   for (const revId of revealedIds) {
     if (assassinateLanded && game.loss?.playerId === revId) continue;
     const pt = seatPt(revId);
     pulseSeat(revId, "fx-hit");
-    if (pt) fx.spawnAshDissolve(pt, eliminatedIds.has(revId));
+    if (pt) fx?.spawnAshDissolve(pt, eliminatedIds.has(revId));
   }
 
   if (isStealTransfer) {
     const from = seatPt(losers[0].id, ".seat-coin");
     const to = seatPt(gainers[0].id, ".seat-coin");
-    if (from && to) fx.spawnCoins(from, to, gainers[0].diff, "steal");
-    if (gainers[0].id === myId && from && handCoinPt) fx.spawnCoins(from, handCoinPt, gainers[0].diff, "steal");
+    if (from && to) fx?.spawnCoins(from, to, gainers[0].diff, "steal");
+    if (gainers[0].id === myId && from && handCoinPt) fx?.spawnCoins(from, handCoinPt, gainers[0].diff, "steal");
     pulseSeat(gainers[0].id, "fx-gain");
     pulseSeat(losers[0].id, "fx-hit");
   } else {
     for (const g of gainers) {
       if (reserveTaker?.id === g.id) continue;
       const to = seatPt(g.id, ".seat-coin");
-      if (treasury && to) fx.spawnCoins(treasury, to, g.diff, "gain");
-      if (g.id === myId && treasury && handCoinPt) fx.spawnCoins(treasury, handCoinPt, g.diff, "gain");
+      if (treasury && to) fx?.spawnCoins(treasury, to, g.diff, "gain");
+      if (g.id === myId && treasury && handCoinPt) fx?.spawnCoins(treasury, handCoinPt, g.diff, "gain");
       pulseSeat(g.id, "fx-gain");
     }
     for (const l of losers) {
       if (reservePayer?.id === l.id) continue;
       const from = seatPt(l.id, ".seat-coin");
-      if (from && treasury) fx.spawnCoins(from, treasury, l.diff, "loss");
+      if (from && treasury) fx?.spawnCoins(from, treasury, l.diff, "loss");
     }
   }
 
@@ -209,59 +220,66 @@ export function spawnTransitionFx(fx: ThreeFxEngine, prev: GameView, game: GameV
     const targetId = newTargetedAct.action.targetId;
     const from = seatPt(actorId);
     const to = seatPt(targetId);
+    const board = document.querySelector(".table-board");
+    const onImpact = (run: () => void, delay: number) => {
+      if (!fx) return run();
+      window.setTimeout(() => {
+        if (board?.isConnected && !document.body.classList.contains("reduce-motion")) run();
+      }, delay);
+    };
     if (actId === "coup") {
-      if (from && to) fx.spawnCoup(from, to);
-      setTimeout(() => {
+      if (from && to) fx?.spawnCoup(from, to);
+      onImpact(() => {
         pulseSeat(targetId, "fx-hit");
         shakeBoard(true);
       }, 320);
     } else if (actId === "assassinate") {
-      if (from && to) fx.spawnAssassinate(from, to);
-      setTimeout(() => pulseSeat(targetId, "fx-threat"), 440);
+      if (from && to) fx?.spawnAssassinate(from, to);
+      onImpact(() => pulseSeat(targetId, "fx-threat"), 440);
     } else if (actId === "steal") {
-      if (from && to) fx.spawnSteal(from, to);
-      setTimeout(() => pulseSeat(targetId, "fx-steal-hit"), 180);
-      setTimeout(() => pulseSeat(actorId, "fx-gain"), 540);
+      if (from && to) fx?.spawnSteal(from, to);
+      onImpact(() => pulseSeat(targetId, "fx-steal-hit"), 180);
+      onImpact(() => pulseSeat(actorId, "fx-gain"), 540);
     } else if (actId === "examine") {
-      if (from && to) fx.spawnExamine(from, to);
-      else if (to) fx.spawnRoleAura(to, 0xe69c4c);
-      setTimeout(() => pulseSeat(targetId, "fx-challenge-hit"), 280);
+      if (from && to) fx?.spawnExamine(from, to);
+      else if (to) fx?.spawnRoleAura(to, 0xe69c4c);
+      onImpact(() => pulseSeat(targetId, "fx-challenge-hit"), 280);
     }
   }
 
   if (newForeignAid) {
     const pt = seatPt(newForeignAid.actorId);
-    if (pt) fx.spawnForeignAidPulse(pt);
+    if (pt) fx?.spawnForeignAidPulse(pt);
   }
 
   if (newNonTargetClaim) {
     const pt = seatPt(newNonTargetClaim.actorId);
     if (pt) {
       if (newNonTargetClaim.action.id === "embezzle") {
-        if (reserve) fx.spawnEmbezzle(reserve, pt);
-        else fx.spawnRoleAura(pt, 0xe69c4c);
+        if (reserve) fx?.spawnEmbezzle(reserve, pt);
+        else fx?.spawnRoleAura(pt, 0xe69c4c);
       } else {
         const aura = newNonTargetClaim.action.id === "taxes" ? 0xa967d7 : 0x76b874;
-        fx.spawnRoleAura(pt, aura);
+        fx?.spawnRoleAura(pt, aura);
       }
     }
   }
 
   for (const shift of factionShifts) {
     const pt = seatPt(shift.id);
-    if (pt) fx.spawnFactionShift(pt, shift.faction);
+    if (pt) fx?.spawnFactionShift(pt, shift.faction);
     pulseSeat(shift.id, shift.faction === "loyalist" ? "fx-faction-loyalist" : "fx-faction-reformist");
   }
 
   if (enteredExchange && game.pending) {
     const pt = seatPt(game.pending.actorId);
-    if (treasury && pt) fx.spawnExchangeSwirl(treasury, pt);
-    else if (pt) fx.spawnRoleAura(pt, 0x76b874);
+    if (treasury && pt) fx?.spawnExchangeSwirl(treasury, pt);
+    else if (pt) fx?.spawnRoleAura(pt, 0x76b874);
   }
 
   if (assassinateLanded && game.loss) {
     const to = seatPt(game.loss.playerId);
-    if (to) fx.spawnAssassinateSlash(to);
+    if (to) fx?.spawnAssassinateSlash(to);
     pulseSeat(game.loss.playerId, "fx-assassination-hit");
     shakeBoard(false, true);
   }
@@ -269,7 +287,7 @@ export function spawnTransitionFx(fx: ThreeFxEngine, prev: GameView, game: GameV
   if (newChallenge) {
     const from = seatPt(newChallenge.challengerId);
     const to = seatPt(newChallenge.claimantId);
-    if (from && to) fx.spawnChallenge(from, to);
+    if (from && to) fx?.spawnChallenge(from, to);
     pulseSeat(newChallenge.claimantId, "fx-challenge-hit");
     pulseSeat(newChallenge.challengerId, "fx-challenger");
   }
@@ -277,29 +295,29 @@ export function spawnTransitionFx(fx: ThreeFxEngine, prev: GameView, game: GameV
   if (challengeVisual) {
     const pt = seatPt(challengeVisual.playerId);
     if (challengeVisual.kind === "proven") {
-      if (pt) fx.spawnProofSeal(pt);
+      if (pt) fx?.spawnProofSeal(pt);
       pulseSeat(challengeVisual.playerId, "fx-proven");
     } else {
-      if (pt) fx.spawnBluffShatter(pt);
+      if (pt) fx?.spawnBluffShatter(pt);
       pulseSeat(challengeVisual.playerId, "fx-bluff-caught");
     }
   }
 
   if (newBlockerId) {
     const pt = seatPt(newBlockerId);
-    if (pt) fx.spawnBlockShield(pt);
+    if (pt) fx?.spawnBlockShield(pt);
     pulseSeat(newBlockerId, "fx-shield");
   }
 
   if (blockHeld && prev.pending?.blockerId) {
     const pt = seatPt(prev.pending.blockerId);
-    if (pt) fx.spawnBlockHeld(pt);
+    if (pt) fx?.spawnBlockHeld(pt);
     pulseSeat(prev.pending.blockerId, "fx-shield");
   }
 
   if (justFinished && game.winnerId) {
     const winPt = seatPt(game.winnerId);
-    if (!iLost) fx.spawnVictory(winPt);
+    if (!iLost) fx?.spawnVictory(winPt);
     pulseSeat(game.winnerId, "fx-gain");
   }
 }

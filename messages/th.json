@@ -6,6 +6,9 @@
     "reload_page": "โหลดหน้าเว็บใหม่"
   },
   "app": {
+    "fx_full": "เต็มรูปแบบ",
+    "fx_balanced": "สมดุล",
+    "fx_minimal": "น้อยที่สุด",
     "animations": "ภาพเคลื่อนไหว",
     "back_to_lobby": "กลับห้องรอ",
     "make_host_named": "ให้ {name} เป็นโฮสต์",
@@ -20,7 +23,7 @@
     "ambient_music": "เพลงบรรยากาศ",
     "ambient_music_volume": "ระดับเพลงบรรยากาศ",
     "ambient_theme": "แนวเพลงบรรยากาศ",
-    "audio_settings": "ตั้งค่าเสียงและการสับไพ่",
+    "settings": "ตั้งค่า",
     "auto_pass_title": "ผ่านการท้าทายโดยอัตโนมัติ (ไม่ข้ามจังหวะบล็อก เลือกเสียไพ่ หรือเมื่อฝ่ายเราถูกโจมตี)",
     "bgm_theme_royal_court": "ราชสำนัก",
     "bgm_theme_space": "อวกาศ",
@@ -65,8 +68,6 @@
     "faction_loyalist": "ฝ่ายผู้ภักดี",
     "faction_reformist": "ฝ่ายปฏิรูป",
     "fast_bots_title": "เร่งจังหวะการคิดของบอทให้เร็วขึ้น",
-    "fx_toast_off": "ปิดเอฟเฟกต์และบทนำ (โหมดลดการเคลื่อนไหว)",
-    "fx_toast_on": "เปิดเอฟเฟกต์และบทนำแล้ว",
     "game_over": "จบเกม",
     "gyro_enable": "เปิด Gyroscope",
     "gyro_permission_denied": "ไม่ได้รับสิทธิ์เข้าถึง Gyroscope",

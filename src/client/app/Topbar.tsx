@@ -1,11 +1,11 @@
 import { m } from "../../paraglide/messages";
-import { BarChart3, BookOpen, Copy, Crown, Eye, Globe, HelpCircle, Menu, MessageCircle, RefreshCw, Sparkles, ZapOff } from "lucide-react";
+import { BarChart3, BookOpen, Copy, Crown, Eye, Globe, HelpCircle, Menu, MessageCircle, RefreshCw } from "lucide-react";
 import type { GameView } from "../../shared/engine";
 import { TopbarMediaButtons } from "../features/media/TopbarMediaButtons";
-import { AudioMenu } from "./AudioMenu";
+import { SettingsMenu } from "./AudioMenu";
 import { useAppView } from "./appView";
 import { closeMenu } from "./hooks/useHeaderMenus";
-import { useChatToggle, useLanguageToggle, useMotionToggle } from "./hooks/useTopbarToggles";
+import { useChatToggle, useLanguageToggle } from "./hooks/useTopbarToggles";
 
 export function Topbar() {
   const { screen, game } = useAppView();
@@ -25,8 +25,7 @@ function MenuTopbar() {
         <span className="table-chip"><i className="live-dot" />{online ? t("online") : t("local")}</span>
         <ChatButton />
         <LanguageButton />
-        <AudioMenu />
-        <MotionButton />
+        <SettingsMenu />
         <ProfileButton />
         <RulesButton />
       </div>
@@ -51,11 +50,10 @@ function GameTopbar({ game }: { game: GameView }) {
           <InviteButton />
           <ProfileButton />
           <LanguageButton />
-          <MotionButton />
         </div>
         <TopbarMediaButtons />
         <ChatButton />
-        <AudioMenu />
+        <SettingsMenu />
         <button type="button" className="icon-button" onClick={() => setShowReference(true)} aria-label={t("reference")} data-tooltip={t("reference")}>
           <BookOpen size={18} />
         </button>
@@ -90,9 +88,8 @@ function GameStamps({ game }: { game: GameView }) {
 
 /** The narrow-screen menu that holds what wide screens show as separate buttons. */
 function GameMenu({ finished }: { finished: boolean }) {
-  const { t, roomId, reduceMotion, gameMenuRef, copyInviteLink, confirmLeaveAndRestart, setShowProfile } = useAppView();
+  const { t, roomId, gameMenuRef, copyInviteLink, confirmLeaveAndRestart, setShowProfile } = useAppView();
   const toggleLanguage = useLanguageToggle();
-  const toggleMotion = useMotionToggle();
   const fromMenu = (action: () => void) => () => {
     closeMenu(gameMenuRef.current);
     action();
@@ -107,9 +104,6 @@ function GameMenu({ finished }: { finished: boolean }) {
         <button type="button" onClick={fromMenu(() => setShowProfile(true))}><BarChart3 size={16} />{m["app.player_stats"]()}</button>
         <button type="button" onClick={toggleLanguage}>
           <Globe size={16} />{m["app.lang_toggle_title"]()}<b>{m["app.lang_badge"]()}</b>
-        </button>
-        <button type="button" aria-pressed={reduceMotion} onClick={toggleMotion}>
-          {reduceMotion ? <ZapOff size={16} /> : <Sparkles size={16} />}{t("motion")}<b aria-hidden="true">{reduceMotion ? m["app.on"]() : m["app.off"]()}</b>
         </button>
         {!finished && (
           <button type="button" className="is-leave" onClick={fromMenu(confirmLeaveAndRestart)}><RefreshCw size={16} />{t("restart")}</button>
@@ -167,17 +161,6 @@ function LanguageButton() {
   return (
     <button type="button" className="icon-button" onClick={toggleLanguage} aria-label={m["app.lang_toggle_label"]()} data-tooltip={m["app.lang_toggle_title"]()}>
       {m["app.lang_badge"]()}
-    </button>
-  );
-}
-
-function MotionButton() {
-  const { reduceMotion } = useAppView();
-  const toggleMotion = useMotionToggle();
-  return (
-    <button type="button" className="icon-button" aria-pressed={!reduceMotion} onClick={toggleMotion} aria-label={m["app.animations"]()}
-      data-tooltip={m["app.animations"]()}>
-      {reduceMotion ? <ZapOff size={18} /> : <Sparkles size={18} />}
     </button>
   );
 }

@@ -10,7 +10,7 @@ export function useFxEngine({ screen, dealActive }: TableState, reduceMotion: bo
   const fxRef = useRef<ThreeFxEngine | null>(null);
 
   useEffect(() => {
-    if (screen !== "game" || fxRef.current) return;
+    if (screen !== "game" || reduceMotion || fxRef.current) return;
     let cancelled = false;
     void import("../../three/fx3d")
       .then(({ ThreeFxEngine }) => {
@@ -22,7 +22,7 @@ export function useFxEngine({ screen, dealActive }: TableState, reduceMotion: bo
     return () => {
       cancelled = true;
     };
-  }, [screen, live]);
+  }, [screen, live, reduceMotion]);
 
   useEffect(() => {
     fxRef.current?.setPaused(dealActive);
@@ -56,6 +56,16 @@ export function useTableEffects({ table, tableActions, prevGameRef, fxRef, myId,
   const [assassinationImpactId, setAssassinationImpactId] = useState(0);
   const replacementDrawSequenceRef = useRef(0);
 
+  const pendingFrames = useRef(new Set<number>());
+  const inGame = table.screen === "game";
+  useEffect(() => {
+    const frames = pendingFrames.current;
+    return () => {
+      frames.forEach(cancelAnimationFrame);
+      frames.clear();
+    };
+  }, [inGame, myId, reduceMotion, dealActive]);
+
   useEffect(() => {
     const prev = prevGameRef.current;
     prevGameRef.current = game;
@@ -76,11 +86,14 @@ export function useTableEffects({ table, tableActions, prevGameRef, fxRef, myId,
       }
     }
 
-    const fx = fxRef.current;
-    if (!fx || reduceMotion) return;
-    const raf = requestAnimationFrame(() => spawnTransitionFx(fx, prev, game, myId, change));
-    return () => cancelAnimationFrame(raf);
-  }, [game, myId, reduceMotion, dealActive, prevGameRef, fxRef, live, tableActions]);
+    const fx = reduceMotion ? null : fxRef.current;
+    if (!inGame || game === prev) return;
+    const raf = requestAnimationFrame(() => {
+      pendingFrames.current.delete(raf);
+      spawnTransitionFx(fx, prev, game, myId, change);
+    });
+    pendingFrames.current.add(raf);
+  }, [game, inGame, myId, reduceMotion, dealActive, prevGameRef, fxRef, live, tableActions]);
 
   useEffect(() => {
     if (dealActive || game?.phase === "finished" || replacementDraw || replacementQueue.length === 0) return;

@@ -1,4 +1,5 @@
-import { Music2, Play, Shuffle, Volume2, VolumeX } from "lucide-react";
+import { Music2, Play, Shuffle, Settings, Smartphone, Sparkles, Volume2 } from "lucide-react";
+import { isGyroSupported, needsGyroPermission } from "../lib/gyro";
 import { m } from "../../paraglide/messages";
 import { SHUFFLE_STYLES } from "../../shared/shuffle";
 import { shuffleStyleName } from "../features/deal/ShufflePreview";
@@ -6,17 +7,19 @@ import { useAppView } from "./appView";
 import { useAudioToggles } from "./hooks/useAudioToggles";
 import { closeMenu } from "./hooks/useHeaderMenus";
 
-export function AudioMenu() {
-  const { audioMenuRef, muted, bgmEnabled } = useAppView();
+export function SettingsMenu() {
+  const { audioMenuRef } = useAppView();
   return (
     <details ref={audioMenuRef} name="topbar-menu" className="audio-settings">
-      <summary className="icon-button" aria-label={m["app.audio_settings"]()} data-tooltip={m["app.audio_settings"]()}>
-        {muted && !bgmEnabled ? <VolumeX size={18} /> : <Volume2 size={18} />}
+      <summary className="icon-button" aria-label={m["app.settings"]()} data-tooltip={m["app.settings"]()}>
+        <Settings size={18} aria-hidden="true" />
       </summary>
       <div className="audio-settings__panel">
         <SoundEffectsSetting />
         <MusicSetting />
+        <MotionSetting />
         <ShuffleSetting />
+        <GyroSetting />
       </div>
     </details>
   );
@@ -98,6 +101,39 @@ function MusicSetting() {
         </button>
       </div>
     </>
+  );
+}
+
+function GyroSetting() {
+  const { reduceMotion, gyroEnabled, gyroGranted, handleGyroToggle } = useAppView();
+  if (!isGyroSupported()) return null;
+  const needsPermission = !gyroGranted && needsGyroPermission();
+  const active = !reduceMotion && gyroEnabled && !needsPermission;
+  return (
+    <div className="audio-settings__row settings-gyro">
+      <span className="audio-settings__label"><Smartphone size={15} />{m["app.gyro"]()}</span>
+      <button type="button" className="audio-settings__toggle" disabled={reduceMotion}
+        aria-label={needsPermission ? m["app.gyro_enable"]() : m["app.gyro"]()}
+        aria-pressed={active} onClick={() => void handleGyroToggle()}>
+        {active ? m["app.on"]() : needsPermission && !reduceMotion ? m["app.gyro_enable"]() : m["app.off"]()}
+      </button>
+    </div>
+  );
+}
+
+function MotionSetting() {
+  const { motionLevel, setMotionLevel } = useAppView();
+  return (
+    <div className="audio-settings__shuffle">
+      <label className="audio-settings__label" htmlFor="motion-level"><Sparkles size={15} /><span>{m["app.animations"]()}</span></label>
+      <select id="motion-level" value={motionLevel} onChange={({ target: { value } }) => {
+        if (value === "full" || value === "balanced" || value === "reduce") setMotionLevel(value);
+      }}>
+        <option value="full">{m["app.fx_full"]()}</option>
+        <option value="balanced">{m["app.fx_balanced"]()}</option>
+        <option value="reduce">{m["app.fx_minimal"]()}</option>
+      </select>
+    </div>
   );
 }
 
